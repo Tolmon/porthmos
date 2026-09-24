@@ -14,28 +14,24 @@ pub struct SshConfigHost {
     pub identity_file: Option<PathBuf>,
 }
 
-pub fn default_path() -> Option<PathBuf> {
-    std::env::var("HOME").ok().map(|home| PathBuf::from(home).join(".ssh").join("config"))
-}
-
-pub fn load() -> Result<Vec<SshConfigHost>> {
-    let Some(path) = default_path() else {
+pub fn load(home: Option<&Path>) -> Result<Vec<SshConfigHost>> {
+    let Some(home) = home else {
         return Ok(Vec::new());
     };
-    load_from(&path)
+    load_from(&home.join(".ssh").join("config"), Some(home))
 }
 
-fn load_from(path: &Path) -> Result<Vec<SshConfigHost>> {
+fn load_from(path: &Path, home: Option<&Path>) -> Result<Vec<SshConfigHost>> {
     let contents = match fs::read_to_string(path) {
         Ok(contents) => contents,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => return Err(err.into()),
     };
 
-    Ok(parse(&contents))
+    Ok(parse(&contents, home))
 }
 
-pub fn parse(contents: &str) -> Vec<SshConfigHost> {
+pub fn parse(contents: &str, home: Option<&Path>) -> Vec<SshConfigHost> {
     let mut hosts: Vec<SshConfigHost> = Vec::new();
     let mut group_start = 0;
 
@@ -77,7 +73,7 @@ pub fn parse(contents: &str) -> Vec<SshConfigHost> {
                 }
             }
             "identityfile" => {
-                let path = expand_home(value);
+                let path = expand_home(value, home);
                 set_group(&mut hosts, group_start, |host| host.identity_file = Some(path.clone()));
             }
             _ => {}
@@ -112,15 +108,14 @@ fn split_directive(line: &str) -> Option<(&str, &str)> {
     Some((keyword, value))
 }
 
-fn expand_home(path: &str) -> PathBuf {
+fn expand_home(path: &str, home: Option<&Path>) -> PathBuf {
     if let Some(rest) = path.strip_prefix("~/")
-        && let Ok(home) = std::env::var("HOME")
+        && let Some(home) = home
     {
-        return PathBuf::from(home).join(rest);
+        return home.join(rest);
     }
     PathBuf::from(path)
 }
 
 #[cfg(test)]
-#[path = "../../tests/connection/ssh_config_test.rs"]
 mod tests;

@@ -10,143 +10,22 @@ use russh::{ChannelMsg, client::Handle};
 use russh_sftp::client::SftpSession;
 use tokio::sync::mpsc;
 
-use super::Entry;
-use crate::{connection::client::TermConnectHandler, filesystem::remote::join};
+use termconnect_vfs::Entry;
+pub use termconnect_vfs::SearchEvent;
+use termconnect_vfs::{SearchQuery, glob_match, join_remote, path_to_remote_string};
 
-const MAX_DEPTH: usize = 16;
-const MAX_RESULTS: usize = 1000;
-
-pub enum SearchEvent {
-    Found(Entry),
-    Done { truncated: bool },
-    Failed(String),
-}
-
-pub fn glob_match(pattern: &str, name: &str) -> bool {
-    let pattern: Vec<char> = pattern.to_lowercase().chars().collect();
-    let name: Vec<char> = name.to_lowercase().chars().collect();
-    match_from(&pattern, &name)
-}
-
-fn match_from(pattern: &[char], name: &[char]) -> bool {
-    let (mut p, mut n) = (0, 0);
-    let mut star: Option<(usize, usize)> = None;
-
-    while n < name.len() {
-        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == name[n]) {
-            p += 1;
-            n += 1;
-        } else if p < pattern.len() && pattern[p] == '*' {
-            star = Some((p, n));
-            p += 1;
-        } else if let Some((star_p, star_n)) = star {
-            p = star_p + 1;
-            n = star_n + 1;
-            star = Some((star_p, n));
-        } else {
-            return false;
-        }
-    }
-
-    while pattern.get(p) == Some(&'*') {
-        p += 1;
-    }
-
-    p == pattern.len()
-}
-
-pub async fn search_local(
-    root: PathBuf, pattern: String, tx: mpsc::UnboundedSender<SearchEvent>, cancel: Arc<AtomicBool>,
-) {
-    search_local_with_limits(root, pattern, tx, cancel, MAX_DEPTH, MAX_RESULTS).await;
-}
-
-async fn search_local_with_limits(
-    root: PathBuf, pattern: String, tx: mpsc::UnboundedSender<SearchEvent>, cancel: Arc<AtomicBool>, max_depth: usize,
-    max_results: usize,
-) {
-    let mut found = 0usize;
-    let mut truncated = false;
-    let mut stack: Vec<(PathBuf, usize)> = vec![(root, 0)];
-    let mut is_root = true;
-
-    while let Some((dir, depth)) = stack.pop() {
-        if cancel.load(Ordering::Relaxed) {
-            return;
-        }
-        if depth > max_depth {
-            continue;
-        }
-
-        let mut read_dir = match tokio::fs::read_dir(&dir).await {
-            Ok(read_dir) => read_dir,
-            Err(err) => {
-                if is_root {
-                    let _ = tx.send(SearchEvent::Failed(err.to_string()));
-                    return;
-                }
-                continue;
-            }
-        };
-        is_root = false;
-
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                return;
-            }
-
-            let dir_entry = match read_dir.next_entry().await {
-                Ok(Some(entry)) => entry,
-                Ok(None) => break,
-                Err(_) => break,
-            };
-
-            if found >= max_results {
-                truncated = true;
-                break;
-            }
-
-            let name = dir_entry.file_name().to_string_lossy().into_owned();
-            let path = dir_entry.path();
-            let is_dir = dir_entry.file_type().await.map(|t| t.is_dir()).unwrap_or(false);
-
-            if glob_match(&pattern, &name) {
-                let size = dir_entry.metadata().await.map(|m| m.len()).unwrap_or(0);
-                let _ =
-                    tx.send(SearchEvent::Found(Entry { name, path: path.clone(), is_dir, size, permissions: None }));
-                found += 1;
-            }
-
-            if is_dir {
-                stack.push((path, depth + 1));
-            }
-        }
-
-        if found >= max_results {
-            truncated = true;
-            break;
-        }
-    }
-
-    let _ = tx.send(SearchEvent::Done { truncated });
-}
+use crate::client::TermConnectHandler;
 
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
 pub async fn search_remote(
-    handle: &Handle<TermConnectHandler>, sftp: &SftpSession, root: String, pattern: String,
+    handle: &Handle<TermConnectHandler>, sftp: &SftpSession, query: SearchQuery,
     tx: mpsc::UnboundedSender<SearchEvent>, cancel: Arc<AtomicBool>,
 ) {
-    search_remote_with_limits(handle, sftp, root, pattern, tx, cancel, MAX_DEPTH, MAX_RESULTS).await;
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn search_remote_with_limits(
-    handle: &Handle<TermConnectHandler>, sftp: &SftpSession, root: String, pattern: String,
-    tx: mpsc::UnboundedSender<SearchEvent>, cancel: Arc<AtomicBool>, max_depth: usize, max_results: usize,
-) {
+    let root = path_to_remote_string(&query.root);
+    let SearchQuery { pattern, max_depth, max_results, .. } = query;
     match run_find(handle, &root, &pattern, max_depth, &cancel).await {
         Some(paths) => {
             let mut found = 0usize;
@@ -251,7 +130,7 @@ async fn search_remote_walk(
 
             let name = dir_entry.file_name();
             let metadata = dir_entry.metadata();
-            let path = join(&dir, &name);
+            let path = join_remote(&dir, &name);
 
             if glob_match(&pattern, &name) {
                 let _ = tx.send(SearchEvent::Found(Entry {
@@ -279,5 +158,4 @@ async fn search_remote_walk(
 }
 
 #[cfg(test)]
-#[path = "../../tests/filesystem/search_test.rs"]
 mod tests;

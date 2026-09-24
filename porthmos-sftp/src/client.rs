@@ -11,12 +11,10 @@ use russh::{
     },
 };
 
-use super::ConnectionEntry;
-
 const SFTP_REQUEST_TIMEOUT_SECS: u64 = 60;
 const SFTP_MAX_CONCURRENT_READS: usize = 8;
-pub(crate) const SFTP_MAX_CONCURRENT_WRITES: usize = 16;
-pub(crate) const SFTP_MAX_WRITE_PACKET_LEN: u32 = 32 * 1024;
+pub const SFTP_MAX_CONCURRENT_WRITES: usize = 16;
+pub const SFTP_MAX_WRITE_PACKET_LEN: u32 = 32 * 1024;
 
 pub struct TermConnectHandler {
     host: String,
@@ -74,20 +72,20 @@ pub async fn connect(host: &str, port: u16) -> Result<Handle<TermConnectHandler>
 }
 
 pub async fn authenticate_non_interactive(
-    handle: &mut Handle<TermConnectHandler>, entry: &ConnectionEntry,
+    handle: &mut Handle<TermConnectHandler>, username: &str, identity_file: Option<&Path>, password: Option<&str>,
 ) -> Result<bool> {
-    if authenticate_with_agent(handle, &entry.username).await? {
+    if authenticate_with_agent(handle, username).await? {
         return Ok(true);
     }
 
-    if let Some(identity_file) = &entry.identity_file
-        && authenticate_with_key_file(handle, &entry.username, identity_file).await?
+    if let Some(identity_file) = identity_file
+        && authenticate_with_key_file(handle, username, identity_file).await?
     {
         return Ok(true);
     }
 
-    if let Some(password) = &entry.password
-        && authenticate_password(handle, &entry.username, password).await?
+    if let Some(password) = password
+        && authenticate_password(handle, username, password).await?
     {
         return Ok(true);
     }

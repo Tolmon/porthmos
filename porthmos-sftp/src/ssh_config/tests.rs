@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 
 #[test]
@@ -9,7 +11,7 @@ Host production
     Port 2222
     IdentityFile ~/.ssh/id_ed25519
 ";
-    let hosts = parse(config);
+    let hosts = parse(config, Some(Path::new("/home/test")));
 
     assert_eq!(hosts.len(), 1);
     assert_eq!(hosts[0].name, "production");
@@ -27,7 +29,7 @@ Host *
 Host staging
     HostName staging.example.com
 ";
-    let hosts = parse(config);
+    let hosts = parse(config, Some(Path::new("/home/test")));
 
     assert_eq!(hosts.len(), 1);
     assert_eq!(hosts[0].name, "staging");
@@ -39,7 +41,7 @@ fn one_host_line_with_multiple_aliases_shares_settings() {
 Host a b
     HostName shared.example.com
 ";
-    let hosts = parse(config);
+    let hosts = parse(config, Some(Path::new("/home/test")));
 
     assert_eq!(hosts.len(), 2);
     assert_eq!(hosts[0].name, "a");
@@ -56,7 +58,7 @@ Host production # trailing comment
     HostName server.example.com
 
 ";
-    let hosts = parse(config);
+    let hosts = parse(config, Some(Path::new("/home/test")));
 
     assert_eq!(hosts.len(), 1);
     assert_eq!(hosts[0].name, "production");
@@ -70,8 +72,15 @@ Host production
     ProxyJump bastion
     HostName server.example.com
 ";
-    let hosts = parse(config);
+    let hosts = parse(config, Some(Path::new("/home/test")));
 
     assert_eq!(hosts.len(), 1);
     assert_eq!(hosts[0].host_name.as_deref(), Some("server.example.com"));
+}
+
+#[test]
+fn identity_files_expand_the_tilde_against_the_given_home() {
+    let hosts = parse("Host a\n    IdentityFile ~/.ssh/id\n", Some(Path::new("/home/test")));
+
+    assert_eq!(hosts[0].identity_file, Some(std::path::PathBuf::from("/home/test/.ssh/id")));
 }
