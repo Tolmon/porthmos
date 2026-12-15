@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --no-fail-fast
+      - name: Dependency boundaries
+        if: runner.os == 'Linux'
+        run: |
+          # the terminal is headless: no UI crate, no other porthmos crate
+          if cargo tree --workspace -e normal | grep -E 'porthmos-|iced|russh' | grep -vE '^porthmos-term '; then
+            echo "porthmos-term must not depend on a UI crate, russh or another porthmos crate"
+            exit 1
+          fi
