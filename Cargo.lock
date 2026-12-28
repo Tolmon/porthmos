@@ -5238,7 +5238,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-gui"
-version = "2026.5.0-dev.7"
+version = "2026.5.0-dev.8"
 dependencies = [
  "anyhow",
  "chrono",
