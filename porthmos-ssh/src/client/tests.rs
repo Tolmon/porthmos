@@ -299,3 +299,59 @@ fn an_auth_socket_that_is_not_a_pipe_falls_back_to_the_default_pipe() {
 fn an_empty_auth_socket_falls_back_to_the_default_pipe() {
     assert_eq!(agent_pipe_path(Some(OsStr::new(""))), OsString::from(r"\\.\pipe\openssh-ssh-agent"));
 }
+
+/// A connection that has passed the host key check and not logged in yet.
+#[cfg(unix)]
+async fn session_for_login(server: &crate::testing::SshServer) -> Handle<PorthmosHandler> {
+    let (questions, mut asked) = mpsc::channel::<HostKeyQuestion>(1);
+    tokio::spawn(async move {
+        while let Some(question) = asked.recv().await {
+            let _ = question.reply.send(true);
+        }
+    });
+    let check = HostKeyCheck::new("127.0.0.1", server.port, Some(server.known_hosts()), questions);
+    let (handle, _) = connect(check).await.unwrap();
+    handle
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn rsa_and_ed25519_log_in_from_a_key_file_and_through_an_agent() {
+    use crate::testing::{Options, SshServer, USER};
+
+    let server = SshServer::start(Options { public_keys: true, ..Options::default() }).await;
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("agent");
+    let _agent = tokio::process::Command::new("ssh-agent")
+        .arg("-D")
+        .arg("-a")
+        .arg(&socket)
+        .stdout(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    while !socket.exists() {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    for kind in ["rsa", "ed25519"] {
+        let path = dir.path().join(kind);
+        let made =
+            std::process::Command::new("ssh-keygen").args(["-q", "-t", kind, "-N", "", "-f"]).arg(&path).status();
+        assert!(made.unwrap().success());
+
+        assert!(
+            authenticate_with_key_file(&mut session_for_login(&server).await, USER, &path).await.unwrap(),
+            "{kind} key file"
+        );
+
+        let added = std::process::Command::new("ssh-add").arg("-q").arg(&path).env("SSH_AUTH_SOCK", &socket).status();
+        assert!(added.unwrap().success());
+        let mut agent = AgentClient::connect_uds(&socket).await.unwrap();
+        assert!(
+            authenticate_with_agent_client(&mut session_for_login(&server).await, USER, &mut agent).await.unwrap(),
+            "{kind} through the agent"
+        );
+        let emptied = std::process::Command::new("ssh-add").args(["-q", "-D"]).env("SSH_AUTH_SOCK", &socket).status();
+        assert!(emptied.unwrap().success());
+    }
+}
