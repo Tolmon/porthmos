@@ -105,7 +105,7 @@ async fn discard_empty_part(destination: &dyn FileSystem, part: &VfsPath) {
     }
 }
 
-pub(crate) fn resume_offset(
+pub fn resume_offset(
     part_len: u64, source_len: u64, part_modified: Option<u64>, source_modified: Option<u64>, backoff: u64,
 ) -> u64 {
     let (Some(part_modified), Some(source_modified)) = (part_modified, source_modified) else {

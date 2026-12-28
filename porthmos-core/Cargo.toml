@@ -29,6 +29,7 @@ serde.workspace = true
 sha2 = "0.10"
 similar.workspace = true
 porthmos-kernel.workspace = true
+porthmos-transfers.workspace = true
 porthmos-error.workspace = true
 porthmos-lfs.workspace = true
 porthmos-vfs.workspace = true
@@ -69,6 +70,7 @@ apple-native-keyring-store = { version = "1.0.2", optional = true, features = ["
 windows-native-keyring-store = { version = "1.1.0", optional = true, default-features = false }
 
 [dev-dependencies]
+porthmos-transfers = { workspace = true, features = ["testing"] }
 porthmos-scp.workspace = true
 porthmos-provider = { workspace = true, features = ["testing"] }
 porthmos-ssh = { workspace = true, features = ["testing"] }

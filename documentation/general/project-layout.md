@@ -30,6 +30,10 @@ The repository is a Cargo workspace:
   `SessionId`, the supervised task registry (`Tasks`, `Scope`) and `Reporter`.
   It depends on no other Porthmos crate and not on `iced`; `porthmos-core`
   re-exports it, and feature crates depend on it.
+- `porthmos-transfers` — the transfer engine: copy plans, name conflicts, the
+  queue, the speed limit and the copy loop. It depends only on the kernel and
+  `porthmos-vfs` and has no translated text; `porthmos-core` re-exports it as
+  `porthmos_core::transfer`.
 - `porthmos-feature-settings`, `porthmos-feature-terminal`,
   `porthmos-feature-tunnels` — the engine half of one feature each, used by
   `porthmos-gui`, which plugs the terminal and tunnels ones into the engine.

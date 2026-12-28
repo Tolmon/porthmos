@@ -76,11 +76,15 @@ jobs:
             echo "porthmos-kernel must not depend on any other porthmos crate"
             exit 1
           fi
+          if [ "$(cargo tree -p porthmos-transfers -e normal | sed 's/ (.*//' | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vxE 'porthmos-(transfers|kernel|vfs)')" != "" ]; then
+            echo "porthmos-transfers must depend on porthmos-kernel and porthmos-vfs only"
+            exit 1
+          fi
           for manifest in porthmos-*/Cargo.toml protocols/*/Cargo.toml; do
             crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
-            case "$crate" in porthmos-core|porthmos-kernel|porthmos-feature-*) continue ;; esac
+            case "$crate" in porthmos-core|porthmos-kernel|porthmos-transfers|porthmos-feature-*) continue ;; esac
             if cargo tree -p "$crate" -e normal --depth 1 | sed 's/ (.*//' | grep -oE 'porthmos-[a-z0-9]+' | grep -qx 'porthmos-kernel'; then
-              echo "$crate must not depend on porthmos-kernel; only porthmos-core and feature crates may"
+              echo "$crate must not depend on porthmos-kernel; only porthmos-core, porthmos-transfers and feature crates may"
               exit 1
             fi
           done

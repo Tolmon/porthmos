@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use porthmos_vfs::VfsPath;
 
 use super::*;
-use crate::transfer::plan::{DirectoryPlan, ExistingFile, PlannedFile};
+use crate::plan::{DirectoryPlan, ExistingFile, PlannedFile};
 
 fn taken(names: &[&str]) -> HashSet<String> {
     names.iter().map(|name| name.to_string()).collect()

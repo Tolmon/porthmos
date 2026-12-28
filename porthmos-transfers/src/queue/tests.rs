@@ -958,7 +958,7 @@ fn the_cost_of_a_snapshot_does_not_grow_with_the_number_of_jobs() {
             queue.get_mut(id).unwrap().status = JobStatus::InProgress;
             queue.startable_limited(16, |_| Some(6));
             queue.has_pending(1, Direction::Upload);
-            std::hint::black_box(crate::transfer::TransferSnapshot::of(&queue, &[]));
+            std::hint::black_box(crate::TransferSnapshot::of(&queue, &[]));
             queue.take_changes();
         }
         start.elapsed().as_secs_f64() / events as f64
@@ -1875,7 +1875,7 @@ fn a_failed_job_row_keeps_the_summary_and_cause_apart() {
     let id = queue_with_one_job(&mut queue);
     queue.get_mut(id).unwrap().attempts = 3;
 
-    queue.fail_or_retry(id, crate::error::failure_report("Could not copy a.txt", &"disk full"));
+    queue.fail_or_retry(id, crate::Message::with_cause("Could not copy a.txt", &"disk full"));
 
     let row = queue.rows().into_iter().next().unwrap();
     let message = row.failure.unwrap().message;

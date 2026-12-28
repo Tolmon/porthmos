@@ -753,8 +753,8 @@ impl TransferQueue {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn assert_consistent(&self) {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn assert_consistent(&self) {
         let mut running = BTreeSet::new();
         let mut queued = BTreeSet::new();
         let mut ready_by_session: HashMap<u64, BTreeSet<(u64, u64)>> = HashMap::new();
