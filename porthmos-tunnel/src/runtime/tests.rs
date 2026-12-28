@@ -49,7 +49,7 @@ impl PortForwarder for Loopback {
         self.asked.lock().unwrap().push((host.to_string(), port));
         let stream = TcpStream::connect(self.address)
             .await
-            .map_err(|err| ProtocolError::new(ErrorKind::Connect, anyhow::anyhow!(err.to_string())))?;
+            .map_err(|err| ProtocolError::new(ErrorKind::Connect, err.to_string()))?;
         Ok(Box::new(stream))
     }
 }
@@ -59,7 +59,7 @@ struct Refusing;
 #[async_trait]
 impl PortForwarder for Refusing {
     async fn connect(&self, host: &str, port: u16) -> Result<ForwardStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Connect, anyhow::anyhow!("refused {host}:{port}")))
+        Err(ProtocolError::new(ErrorKind::Connect, format!("refused {host}:{port}")))
     }
 }
 
@@ -68,7 +68,7 @@ struct Prohibiting;
 #[async_trait]
 impl PortForwarder for Prohibiting {
     async fn connect(&self, _host: &str, _port: u16) -> Result<ForwardStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("forwarding is not allowed")))
+        Err(ProtocolError::new(ErrorKind::Unsupported, "forwarding is not allowed"))
     }
 }
 
@@ -77,7 +77,7 @@ struct Broken;
 #[async_trait]
 impl PortForwarder for Broken {
     async fn connect(&self, _host: &str, _port: u16) -> Result<ForwardStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("something else")))
+        Err(ProtocolError::new(ErrorKind::Other, "something else"))
     }
 }
 

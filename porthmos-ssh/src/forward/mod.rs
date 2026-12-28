@@ -1,6 +1,5 @@
 use std::{net::IpAddr, sync::Arc};
 
-use anyhow::anyhow;
 use porthmos_vfs::{
     ErrorKind, ForwardStream, ListenerCloser, PortForwarder, ProtocolError, RemoteListener, async_trait,
 };
@@ -43,7 +42,7 @@ fn granted_port(requested: u16, answered: u32) -> Result<u16, ProtocolError> {
     match u16::try_from(answered) {
         Ok(0) | Err(_) => Err(ProtocolError::new(
             ErrorKind::Connect,
-            anyhow!("the server did not say which port it chose (it answered {answered})"),
+            format!("the server did not say which port it chose (it answered {answered})"),
         )),
         Ok(port) => Ok(port),
     }
@@ -53,9 +52,9 @@ fn listen_error(error: russh::Error) -> ProtocolError {
     match error {
         russh::Error::RequestDenied => ProtocolError::new(
             ErrorKind::Unsupported,
-            anyhow!("the server did not allow the remote forward (it may be disabled or the port may be in use)"),
+            "the server did not allow the remote forward (it may be disabled or the port may be in use)",
         ),
-        other => ProtocolError::new(ErrorKind::Connect, anyhow!("could not ask the server to listen: {other}")),
+        other => ProtocolError::new(ErrorKind::Connect, format!("could not ask the server to listen: {other}")),
     }
 }
 
@@ -65,9 +64,9 @@ impl PortForwarder for SshForwarder {
         match self.session.handle().channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0).await {
             Ok(channel) => Ok(Box::new(channel.into_stream())),
             Err(russh::Error::ChannelOpenFailure(ChannelOpenFailure::AdministrativelyProhibited)) => {
-                Err(ProtocolError::new(ErrorKind::Unsupported, anyhow!("the server does not allow port forwarding")))
+                Err(ProtocolError::new(ErrorKind::Unsupported, "the server does not allow port forwarding"))
             }
-            Err(err) => Err(ProtocolError::new(ErrorKind::Connect, anyhow!("could not reach {host}:{port}: {err}"))),
+            Err(err) => Err(ProtocolError::new(ErrorKind::Connect, format!("could not reach {host}:{port}: {err}"))),
         }
     }
 
@@ -80,7 +79,7 @@ impl PortForwarder for SshForwarder {
             if registry.route(&address, requested).is_some() {
                 return Err(ProtocolError::new(
                     ErrorKind::Unsupported,
-                    anyhow!("this connection is already listening on {address}:{port}"),
+                    format!("this connection is already listening on {address}:{port}"),
                 ));
             }
             registry.register(&address, requested, sender.clone());
