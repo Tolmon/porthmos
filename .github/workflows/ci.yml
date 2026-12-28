@@ -26,20 +26,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - name: Dependency boundaries
-        run: |
-          # vfs depends on no Porthmos crate; lfs on vfs only; neither on a UI crate
-          if [ "$(cargo tree -p porthmos-vfs -e normal | grep -oE 'porthmos-[a-z0-9]+' | sort -u)" != "porthmos-vfs" ]; then
-            echo "porthmos-vfs must not depend on other Porthmos crates"
-            exit 1
-          fi
-          if [ "$(cargo tree -p porthmos-lfs -e normal | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vxE 'porthmos-lfs|porthmos-vfs')" != "" ]; then
-            echo "porthmos-lfs must depend on porthmos-vfs only"
-            exit 1
-          fi
-          if cargo tree --workspace -e normal | grep -qE 'porthmos-(core|gui|ui|broker|ssh|term|agent|provider|common)|iced'; then
-            echo "the file system layer must not depend on a consumer or a UI crate"
-            exit 1
-          fi
+        run: python3 scripts/layers.py
 
   os:
     # macOS runners are scarce, so it runs after the merge and on demand, not on pull requests.
