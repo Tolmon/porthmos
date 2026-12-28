@@ -5,7 +5,6 @@ mod wire;
 
 use std::{sync::Arc, time::Duration};
 
-use anyhow::anyhow;
 use porthmos_ssh::{ConnectOptions, DEFAULT_PORT, exec};
 use porthmos_vfs::{
     ConnectionForm, Environment, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
@@ -40,10 +39,7 @@ impl Scp {
 }
 
 fn no_shell() -> ProtocolError {
-    ProtocolError::new(
-        ErrorKind::SessionStart,
-        anyhow!("the server does not allow running commands (SCP needs a shell)"),
-    )
+    ProtocolError::new(ErrorKind::SessionStart, "the server does not allow running commands (SCP needs a shell)")
 }
 
 #[async_trait]
