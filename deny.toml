@@ -28,6 +28,8 @@ ignore = [
 ]
 
 [licenses]
+# Porthmos's own crates are PolyForm Strict and never published; the list below is for dependencies.
+private = { ignore = true }
 allow = [
     "MIT",
     "Apache-2.0",
