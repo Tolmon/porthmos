@@ -1,4 +1,4 @@
-//! The shared states of a page: loading, empty, error, unreachable, no Node and old Node.
+//! The shared states of a page: loading, empty, error, unreachable, warning and notice.
 //!
 //! Every text comes in as a string, so the app keeps its own translations. A state is described once
 //! ([`State`]) and drawn in the placement that fits: [`page`] (whole body), [`inline`] (one panel) or
@@ -22,28 +22,29 @@ const PAGE_WIDTH: f32 = 480.0;
 const PAGE_ICON: f32 = 32.0;
 const EDGE: f32 = 2.0;
 
+/// What a state says; decides its colour and icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Kind {
-    /// The server works over plain SSH and has no Node.
-    NoNode,
     /// It works and there is nothing here yet.
     Empty,
     /// Something failed and we know what.
     Error,
     /// The server or the control plane cannot be reached.
     Unreachable,
-    /// The Node is older than this app needs.
-    OldNode,
-    /// A neutral notice, for example a Node newer than this app understands.
+    /// It works, but something needs attention, for example a version that is too old.
+    Warning,
+    /// A neutral notice.
     Info,
 }
 
 impl Kind {
+    /// The colour of the icon and the banner edge.
     pub fn color(self, palette: &Palette) -> Color {
         match self {
-            Kind::NoNode | Kind::Empty => palette.fg_dim,
+            Kind::Empty => palette.fg_dim,
             Kind::Error => palette.err,
-            Kind::Unreachable | Kind::OldNode => palette.warn,
+            Kind::Unreachable | Kind::Warning => palette.warn,
             Kind::Info => palette.info,
         }
     }
@@ -87,19 +88,27 @@ impl<M> Action<M> {
 
 /// The raw message and code behind an error, folded until the user opens it.
 pub struct Details<M> {
+    /// The words of the fold link.
     pub label: String,
+    /// The raw message.
     pub text: String,
+    /// Whether the raw message is shown.
     pub open: bool,
+    /// Sent when the link is pressed.
     pub toggle: M,
 }
 
 /// Folds a banner to one line. `label` is the word for the action that is available now (Show or Hide).
 pub struct Collapse<M> {
+    /// Whether the banner shows everything.
     pub open: bool,
+    /// The word on the link.
     pub label: String,
+    /// Sent when the link is pressed.
     pub press: M,
 }
 
+/// One state to draw with [`page`], [`inline`] or [`banner`].
 pub struct State<M> {
     kind: Kind,
     title: String,
@@ -111,6 +120,7 @@ pub struct State<M> {
 }
 
 impl<M> State<M> {
+    /// A state with a title and nothing else.
     pub fn new(kind: Kind, title: impl Into<String>) -> Self {
         Self { kind, title: title.into(), lines: Vec::new(), primary: None, secondary: None, details: None, icon: None }
     }
@@ -121,16 +131,19 @@ impl<M> State<M> {
         self
     }
 
+    /// The first button.
     pub fn primary(mut self, action: Action<M>) -> Self {
         self.primary = Some(action);
         self
     }
 
+    /// The second button or link.
     pub fn secondary(mut self, action: Action<M>) -> Self {
         self.secondary = Some(action);
         self
     }
 
+    /// Adds the foldable raw message.
     pub fn details(mut self, details: Details<M>) -> Self {
         self.details = Some(details);
         self
@@ -142,6 +155,7 @@ impl<M> State<M> {
         self
     }
 
+    /// The kind given to [`State::new`].
     pub fn kind(&self) -> Kind {
         self.kind
     }
@@ -149,29 +163,28 @@ impl<M> State<M> {
 
 /// What the page body shows when several things are true at once. The first that applies wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Pick {
+    /// The first data has not arrived.
     Loading,
+    /// The source cannot be reached.
     Unreachable,
+    /// Loading failed.
     Error,
-    NoNode,
-    OldNode,
+    /// There is nothing to show.
     Empty,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Node {
-    #[default]
-    Ready,
-    Missing,
-    TooOld,
-}
-
+/// What is true of a page right now; the input of [`pick`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Facts {
+    /// The first data has not arrived.
     pub loading: bool,
+    /// The source cannot be reached.
     pub unreachable: bool,
+    /// Loading failed.
     pub error: bool,
-    pub node: Node,
+    /// There is nothing to show.
     pub empty: bool,
 }
 
@@ -183,10 +196,6 @@ pub fn pick(facts: Facts) -> Option<Pick> {
         Some(Pick::Unreachable)
     } else if facts.error {
         Some(Pick::Error)
-    } else if facts.node == Node::Missing {
-        Some(Pick::NoNode)
-    } else if facts.node == Node::TooOld {
-        Some(Pick::OldNode)
     } else if facts.empty {
         Some(Pick::Empty)
     } else {

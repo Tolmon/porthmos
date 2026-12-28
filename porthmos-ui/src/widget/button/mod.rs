@@ -17,23 +17,36 @@ const DISABLED_FILL: f32 = 0.5;
 const DISABLED_ICON: f32 = 0.4;
 const OUTLINE: f32 = 1.0;
 
+/// The emphasis of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Kind {
+    /// No background until hovered.
     Ghost,
+    /// A raised background; the default look of a command.
     Subtle,
+    /// Filled with the accent. The one recommended action of a view.
     Primary,
+    /// A destructive action.
     Danger,
+    /// The selected one of a group.
     Chosen,
 }
 
+/// The height of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Size {
+    /// [`size::CONTROL_LARGE`](crate::size::CONTROL_LARGE).
     Large,
+    /// [`size::CONTROL`](crate::size::CONTROL).
     Medium,
+    /// [`size::CONTROL_SMALL`](crate::size::CONTROL_SMALL).
     Small,
 }
 
 impl Size {
+    /// The height in pixels.
     pub fn height(self) -> f32 {
         match self {
             Size::Large => size::CONTROL_LARGE,
@@ -77,6 +90,7 @@ fn fill(palette: &Palette, kind: Kind, status: Status) -> Color {
     }
 }
 
+/// The style of a button of this kind in this status, for use with a plain iced button.
 pub fn face(palette: &Palette, kind: Kind, status: Status) -> Style {
     let disabled = matches!(status, Status::Disabled);
     let text_color = match kind {
@@ -96,6 +110,7 @@ pub fn face(palette: &Palette, kind: Kind, status: Status) -> Style {
     }
 }
 
+/// A button being built. Start with [`button`] and finish with [`Button::view`].
 pub struct Button<M> {
     label: Option<String>,
     icon: Option<svg::Handle>,
@@ -105,41 +120,49 @@ pub struct Button<M> {
     press: Option<M>,
 }
 
+/// A medium [`Kind::Ghost`] button with a label. It is disabled until it gets a message.
 pub fn button<M>(label: impl Into<String>) -> Button<M> {
     Button { label: Some(label.into()), icon: None, kind: Kind::Ghost, size: Size::Medium, padding: None, press: None }
 }
 
 impl<M: Clone> Button<M> {
+    /// Adds an icon before the label.
     pub fn icon(mut self, icon: svg::Handle) -> Self {
         self.icon = Some(icon);
         self
     }
 
+    /// Replaces the label with an icon.
     pub fn icon_only(mut self, icon: svg::Handle) -> Self {
         self.label = None;
         self.icon(icon)
     }
 
+    /// Sets the emphasis.
     pub fn kind(mut self, kind: Kind) -> Self {
         self.kind = kind;
         self
     }
 
+    /// Sets the height.
     pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
 
+    /// Sets the space left and right of the content, instead of the default for the size.
     pub fn padding(mut self, horizontal: f32) -> Self {
         self.padding = Some(horizontal);
         self
     }
 
+    /// The message to send on press; `None` greys the button.
     pub fn on_press_maybe(mut self, press: Option<M>) -> Self {
         self.press = press;
         self
     }
 
+    /// Builds the widget.
     pub fn view<'a>(self, palette: &Palette) -> Element<'a, M>
     where
         M: 'a,

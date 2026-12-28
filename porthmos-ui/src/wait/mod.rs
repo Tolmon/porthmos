@@ -13,14 +13,21 @@ pub const RETRY_EVERY: Duration = Duration::from_secs(5);
 /// Automatic retries stop once the failure is this old; after that only the user retries.
 pub const RETRY_UNTIL: Duration = Duration::from_secs(60);
 
+/// What a waiting view shows, depending on how long it has waited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Phase {
+    /// Nothing yet.
     Hidden,
+    /// A spinner.
     Spinning,
+    /// A spinner and a note that it is taking longer than usual.
     Slow,
+    /// The wait is over; show an error or an unreachable state.
     GaveUp,
 }
 
+/// The phase after waiting this long.
 pub fn phase(waited: Duration) -> Phase {
     if waited < SHOW_AFTER {
         Phase::Hidden

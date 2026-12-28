@@ -6,6 +6,7 @@ use crate::{size, spacing};
 
 const HAIRLINE: f32 = 1.0;
 
+/// The header row of a table, with a hairline under it.
 pub fn column_header<'a, M: 'a>(line: impl Into<Element<'a, M>>, palette: &Palette) -> Element<'a, M> {
     let color = palette.line;
     let titles = container(line)
@@ -21,10 +22,12 @@ pub fn column_header<'a, M: 'a>(line: impl Into<Element<'a, M>>, palette: &Palet
     column![titles, rule].width(Length::Fill).into()
 }
 
+/// The background of a row: [`Palette::row_focus`] when selected, else none.
 pub fn row_background(selected: bool, palette: &Palette) -> Color {
     if selected { palette.row_focus } else { Color::TRANSPARENT }
 }
 
+/// A fixed-height row that clips its content.
 pub fn table_row<'a, M: 'a>(line: impl Into<Element<'a, M>>, selected: bool, palette: &Palette) -> Container<'a, M> {
     let background = row_background(selected, palette);
     container(line)

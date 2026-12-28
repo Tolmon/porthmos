@@ -5,6 +5,7 @@ use crate::font::SANS;
 use crate::palette::Palette;
 use crate::{spacing, text as scale};
 
+/// A label and optional help beside a control, or above it when `stacked`.
 pub fn form_row<'a, M: 'a>(
     label: String, help: Option<String>, control: Element<'a, M>, stacked: bool, palette: &Palette,
 ) -> Element<'a, M> {

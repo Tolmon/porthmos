@@ -11,6 +11,8 @@ fn visible(character: char) -> char {
     if character.is_control() || is_invisible_format(character) { REPLACEMENT } else { character }
 }
 
+/// `name` cut to at most `max_cells` monospace columns, ending in `…` if cut. Control and
+/// bidirectional formatting characters are shown as `·`, so a name cannot disguise itself.
 pub fn fit(name: &str, max_cells: usize) -> String {
     if max_cells == 0 {
         return String::new();
@@ -44,6 +46,7 @@ pub fn fit(name: &str, max_cells: usize) -> String {
     shown
 }
 
+/// Like [`fit`] without the cut: keeps line breaks, expands tabs and replaces control characters.
 pub fn multiline(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     for character in text.replace("\r\n", "\n").chars() {
@@ -56,6 +59,7 @@ pub fn multiline(text: &str) -> String {
     shown
 }
 
+/// The whole cleaned text for a tooltip, if [`fit`] would change it.
 pub fn full_text_hint(text: &str, max_cells: usize) -> Option<String> {
     (fit(text, max_cells) != text).then(|| text.chars().map(visible).collect())
 }
