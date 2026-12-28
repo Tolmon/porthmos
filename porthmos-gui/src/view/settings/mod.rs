@@ -1,9 +1,12 @@
+use std::sync::LazyLock;
+
 use iced::widget::{button, checkbox, column, container, pick_list, row, scrollable, space, text_input, tooltip};
 use iced::{Alignment, Element, Length};
 use porthmos_core::RefreshTab;
 use porthmos_core::i18n;
 use porthmos_core::i18n::label as tr;
 use porthmos_core::theme::Rgb;
+use porthmos_core::update::{InstallOrigin, install_origin};
 use porthmos_feature_settings::theme::ACCENT_CHOICES;
 use porthmos_ui::SANS;
 use porthmos_ui::card::{card, heading};
@@ -222,6 +225,17 @@ fn startup_group<'a>(app: &'a App, state: &'a SettingsState) -> Group<'a> {
     )
 }
 
+fn origin_label() -> String {
+    // Asked once: it touches the disk, and the view is rebuilt on every frame.
+    static ORIGIN: LazyLock<InstallOrigin> = LazyLock::new(install_origin);
+    match *ORIGIN {
+        InstallOrigin::Installer => tr("Installed app"),
+        InstallOrigin::Package => tr("Package"),
+        InstallOrigin::Portable => tr("Portable copy"),
+        InstallOrigin::Managed => tr("Managed outside Porthmos"),
+    }
+}
+
 fn updates_group<'a>(app: &'a App) -> Group<'a> {
     let palette = app.palette();
     let control = choices(
@@ -237,6 +251,7 @@ fn updates_group<'a>(app: &'a App) -> Group<'a> {
         vec![
             item(tr("Check for new versions"), None, control),
             item(tr("Current version"), Some(env!("CARGO_PKG_VERSION").to_string()), now),
+            item(tr("Installed as"), None, label(origin_label(), palette.fg_muted)),
         ],
     );
     shown.note = restart_note();

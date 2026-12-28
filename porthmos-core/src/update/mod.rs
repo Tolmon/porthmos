@@ -8,7 +8,12 @@ mod identity;
 #[cfg(feature = "update")]
 pub mod legacy;
 #[cfg(feature = "update")]
+pub mod origin;
+#[cfg(feature = "update")]
 mod release;
+
+#[cfg(feature = "update")]
+pub use origin::{InstallOrigin, install_origin};
 
 #[cfg(feature = "update")]
 pub use backend::{ReleaseUpdater, Updater};

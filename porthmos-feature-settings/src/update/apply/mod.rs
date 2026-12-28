@@ -2,9 +2,9 @@ use std::{path::Path, time::Duration};
 
 use porthmos_core::{
     Paths, UpdateMode,
-    update::{AppIdentity, record::UpdateRecord},
+    update::{AppIdentity, origin::install_place, record::UpdateRecord},
 };
-use porthmos_update::{InstallError, InstallPlace, UpdateDir, find_staged, install, install_place};
+use porthmos_update::{InstallError, InstallPlace, UpdateDir, find_staged, install};
 
 const INSTALL_BUDGET: Duration = Duration::from_secs(5);
 

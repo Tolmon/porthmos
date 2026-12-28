@@ -2,9 +2,9 @@ use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
 
 use porthmos_core::{
     Paths, UpdateMode,
-    update::{AppIdentity, Outcome, ReleaseUpdater, UpdateInfo, Updater, legacy},
+    update::{AppIdentity, Outcome, ReleaseUpdater, UpdateInfo, Updater, legacy, origin::install_place},
 };
-use porthmos_update::{InstallPlace, UpdateDir, find_staged, install_place};
+use porthmos_update::{InstallPlace, UpdateDir, find_staged};
 
 use super::{ApplyOutcome, apply::apply_with};
 
