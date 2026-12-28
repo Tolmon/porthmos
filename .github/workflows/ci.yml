@@ -53,64 +53,18 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Dependency boundaries
         run: |
+          # which Porthmos crate may use which, and where iced may appear
+          python3 scripts/layers.py
+          # these depend on the features or targets asked for, so cargo tree answers them
           forbid_dependency() {
+            # fail, not pass, if the crate has been renamed
+            cargo tree -p "$1" --depth 0 >/dev/null
             if cargo tree "${@:3}" -p "$1" -e normal -i "$2" 2>/dev/null | grep -q "^$2 "; then
               echo "$1 must not depend on $2"
               exit 1
             fi
           }
-          forbid_workspace_crates() {
-            if cargo tree -p "$1" -e normal | sed 's/ (.*//' | grep -qE "$2"; then
-              echo "$1 depends on a workspace crate it must not use"
-              exit 1
-            fi
-          }
           forbid_dependency porthmos-core russh --no-default-features
-          forbid_workspace_crates porthmos-tls 'porthmos-(core|lfs|ssh|sftp|ftp|webdav|s3|scp|provider|agent)'
-          forbid_workspace_crates porthmos-monitor 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|update|release|gui|provider|agent)'
-          forbid_workspace_crates porthmos-highlight 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|monitor|update|release|gui|provider|agent)'
-          forbid_workspace_crates porthmos-broker 'porthmos-(core|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|highlight|keys|update|release|gui|provider|agent)'
-          forbid_workspace_crates porthmos-provider 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|monitor|highlight|keys|update|release|gui|audit|redact|broker|agent)'
-          forbid_workspace_crates porthmos-agent 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|monitor|highlight|keys|update|release|gui|audit|redact|broker)'
-          if [ "$(cargo tree -p porthmos-kernel -e normal | sed 's/ (.*//' | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vx 'porthmos-kernel')" != "" ]; then
-            echo "porthmos-kernel must not depend on any other porthmos crate"
-            exit 1
-          fi
-          if [ "$(cargo tree -p porthmos-transfers -e normal | sed 's/ (.*//' | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vxE 'porthmos-(transfers|kernel|vfs)')" != "" ]; then
-            echo "porthmos-transfers must depend on porthmos-kernel and porthmos-vfs only"
-            exit 1
-          fi
-          for manifest in porthmos-*/Cargo.toml protocols/*/Cargo.toml; do
-            crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
-            case "$crate" in porthmos-core|porthmos-kernel|porthmos-transfers|porthmos-feature-*) continue ;; esac
-            if cargo tree -p "$crate" -e normal --depth 1 | sed 's/ (.*//' | grep -oE 'porthmos-[a-z0-9]+' | grep -qx 'porthmos-kernel'; then
-              echo "$crate must not depend on porthmos-kernel; only porthmos-core, porthmos-transfers and feature crates may"
-              exit 1
-            fi
-          done
-          for manifest in protocols/*/Cargo.toml; do
-            crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
-            if [ "$(cargo tree -p "$crate" -e normal | sed 's/ (.*//' | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vxE "$crate|porthmos-vfs|porthmos-tls|porthmos-ssh|porthmos-exec|porthmos-exec-runner|porthmos-error|porthmos-ops")" != "" ]; then
-              echo "$crate must depend on porthmos-vfs, porthmos-tls, porthmos-ssh and the exec crates only"
-              exit 1
-            fi
-          done
-          for frontend in porthmos-gui; do
-            if [ "$(cargo tree -p "$frontend" -e normal --depth 1 | sed 's/ (.*//' | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vxE "$frontend|porthmos-core|porthmos-ssh|porthmos-term|porthmos-ui|porthmos-feature")" != "" ]; then
-              echo "$frontend must depend on porthmos-core, porthmos-ssh, porthmos-term, porthmos-ui and feature crates only"
-              exit 1
-            fi
-          done
-          for manifest in porthmos-*/Cargo.toml protocols/*/Cargo.toml; do
-            crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
-            case "$crate" in porthmos-gui|porthmos-ui) ;; *) forbid_dependency "$crate" iced ;; esac
-            [ "$crate" = porthmos-gui ] || forbid_dependency "$crate" porthmos-gui
-            if [ "$crate" != porthmos-gui ] && cargo tree -p "$crate" -e normal --depth 1 | sed 's/ (.*//' | grep -oE 'porthmos-feature-[a-z0-9]+' | grep -vx "$crate" | grep -q .; then
-              echo "$crate must not depend on a feature crate; only porthmos-gui, which plugs them in, may"
-              exit 1
-            fi
-          done
-          forbid_dependency porthmos-core iced
           forbid_dependency porthmos-core onig --target all
           forbid_dependency porthmos-gui onig --target all
       - name: No local link committed
