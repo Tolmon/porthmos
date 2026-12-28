@@ -943,3 +943,16 @@ fn a_multi_line_server_error_is_shown_unchanged_in_the_failed_removal_status() {
     };
     assert_eq!(status.to_string(), "copied, but the original couldn't be removed: 550-a\n550 b");
 }
+
+#[tokio::test]
+async fn settle_waits_for_a_folder_cleanup_that_outlasts_the_quiet_period() {
+    let mut t = test_engine();
+    let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = finished.clone();
+    t.engine.tasks.spawn(REMOVE_MOVED_FOLDERS, porthmos_kernel::tasks::Scope::Background, move |_| async move {
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    t.settle().await;
+    assert!(finished.load(std::sync::atomic::Ordering::SeqCst));
+}
