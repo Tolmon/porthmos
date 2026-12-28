@@ -11,7 +11,6 @@ keywords = ["vfs", "filesystem", "async", "local"]
 categories = ["filesystem", "asynchronous"]
 
 [dependencies]
-anyhow.workspace = true
 porthmos-vfs.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
 tracing.workspace = true

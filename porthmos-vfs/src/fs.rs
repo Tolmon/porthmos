@@ -27,7 +27,7 @@ pub trait FileSystem: Send + Sync {
     async fn remove_dir(&self, _path: &VfsPath) -> Result<(), ProtocolError> {
         Err(ProtocolError::new(
             ErrorKind::Unsupported,
-            anyhow::anyhow!("this connection can't remove a folder without deleting what is inside it"),
+            "this connection can't remove a folder without deleting what is inside it",
         ))
     }
     async fn home(&self) -> Result<VfsPath, ProtocolError>;
@@ -45,10 +45,10 @@ pub trait FileSystem: Send + Sync {
     async fn open_shell(
         &self, _term: &str, _size: ShellSize, _env: &[(&str, &str)],
     ) -> Result<ShellStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("this connection can't open a terminal")))
+        Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't open a terminal"))
     }
     async fn open_command(&self, _command: &str, _term: &str, _size: ShellSize) -> Result<ShellStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("this connection can't open a terminal")))
+        Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't open a terminal"))
     }
     fn can_forward(&self) -> bool {
         false
@@ -69,7 +69,7 @@ pub trait FileSystem: Send + Sync {
         None
     }
     async fn set_modified(&self, _path: &VfsPath, _seconds: u64) -> Result<(), ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("this connection can't set modification times")))
+        Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't set modification times"))
     }
 
     fn can_set_modified(&self) -> bool {
@@ -77,7 +77,7 @@ pub trait FileSystem: Send + Sync {
     }
 
     async fn set_permissions(&self, _path: &VfsPath, _mode: u32) -> Result<(), ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("this connection can't set permissions")))
+        Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't set permissions"))
     }
 
     fn can_set_permissions(&self) -> bool {

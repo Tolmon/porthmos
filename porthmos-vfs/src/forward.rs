@@ -1,6 +1,5 @@
 use std::net::IpAddr;
 
-use anyhow::anyhow;
 use async_trait::async_trait;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -46,6 +45,6 @@ pub trait PortForwarder: Send + Sync {
     async fn connect(&self, host: &str, port: u16) -> Result<ForwardStream, ProtocolError>;
 
     async fn listen(&self, _bind: IpAddr, _port: u16) -> Result<RemoteListener, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, anyhow!("this connection cannot listen for remote forwards")))
+        Err(ProtocolError::new(ErrorKind::Unsupported, "this connection cannot listen for remote forwards"))
     }
 }

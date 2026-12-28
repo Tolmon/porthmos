@@ -24,7 +24,7 @@ pub(crate) fn explain(error: io::Error) -> ProtocolError {
     match in_use_message(error.raw_os_error()) {
         Some(message) => {
             tracing::debug!(%error, "the file is held open by another program");
-            ProtocolError::new(porthmos_vfs::ErrorKind::Other, anyhow::anyhow!(message))
+            ProtocolError::new(porthmos_vfs::ErrorKind::Other, message)
         }
         None => ProtocolError::from(error),
     }

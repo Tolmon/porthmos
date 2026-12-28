@@ -1,7 +1,5 @@
 mod listing;
 
-use anyhow::anyhow;
-
 use crate::{ErrorKind, ProtocolError, VfsPath, shell_quote};
 
 pub use listing::{Line, parse, parse_free_space, parse_line};
@@ -78,14 +76,14 @@ pub fn failure(stderr: &[u8], status: Option<u32>, path: &VfsPath, command: &str
         .iter()
         .any(|hint| text.contains(hint))
     {
-        return ProtocolError::new(ErrorKind::NotFound, anyhow!("{path} not found"));
+        return ProtocolError::new(ErrorKind::NotFound, format!("{path} not found"));
     }
     if ["Permission denied", "Operation not permitted", "Read-only file system"].iter().any(|hint| text.contains(hint))
     {
-        return ProtocolError::new(ErrorKind::PermissionDenied, anyhow!("{path}: permission denied"));
+        return ProtocolError::new(ErrorKind::PermissionDenied, format!("{path}: permission denied"));
     }
     if text.contains("File exists") {
-        return ProtocolError::new(ErrorKind::AlreadyExists, anyhow!("{path} already exists"));
+        return ProtocolError::new(ErrorKind::AlreadyExists, format!("{path} already exists"));
     }
     // these two keep the command's own message
     let kind = if text.contains("Directory not empty") {
@@ -96,10 +94,10 @@ pub fn failure(stderr: &[u8], status: Option<u32>, path: &VfsPath, command: &str
         ErrorKind::Other
     };
     match text.lines().map(str::trim).find(|line| !line.is_empty()) {
-        Some(first) => ProtocolError::new(kind, anyhow!(first.to_string())),
+        Some(first) => ProtocolError::new(kind, first.to_string()),
         None => {
             let exit = status.map_or_else(|| "no status".to_string(), |code| code.to_string());
-            ProtocolError::new(ErrorKind::Other, anyhow!("{command} failed (exit {exit})"))
+            ProtocolError::new(ErrorKind::Other, format!("{command} failed (exit {exit})"))
         }
     }
 }

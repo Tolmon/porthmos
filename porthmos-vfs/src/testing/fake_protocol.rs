@@ -159,7 +159,7 @@ impl Protocol for FakeProtocol {
             tokio::time::sleep(delay).await;
         }
         if let Some((kind, message)) = &self.connect_failure {
-            return Err(ProtocolError::new(*kind, anyhow::anyhow!(message.clone())));
+            return Err(ProtocolError::new(*kind, message.clone()));
         }
         if let Some((key_type, fingerprint)) = &self.host_key_question {
             let question = Question::TrustHostKey {
@@ -170,7 +170,7 @@ impl Protocol for FakeProtocol {
                 fingerprint: fingerprint.clone(),
             };
             if !matches!(prompter.ask(question).await, Some(Answer::Confirmed)) {
-                return Err(ProtocolError::new(ErrorKind::Cancelled, anyhow::anyhow!("Connection cancelled")));
+                return Err(ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled"));
             }
         }
         if let Some((fingerprint, subject)) = &self.certificate_question {
@@ -183,7 +183,7 @@ impl Protocol for FakeProtocol {
                 expires: "2030-01-01".to_string(),
             };
             if !matches!(prompter.ask(question).await, Some(Answer::Confirmed)) {
-                return Err(ProtocolError::new(ErrorKind::Cancelled, anyhow::anyhow!("Connection cancelled")));
+                return Err(ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled"));
             }
         }
         if let Some(expected) = &self.password
@@ -197,11 +197,11 @@ impl Protocol for FakeProtocol {
             };
             match prompter.ask(question).await {
                 None => {
-                    return Err(ProtocolError::new(ErrorKind::Cancelled, anyhow::anyhow!("Connection cancelled")));
+                    return Err(ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled"));
                 }
                 Some(Answer::Password(given)) if &given == expected => {}
                 Some(_) => {
-                    return Err(ProtocolError::new(ErrorKind::AuthRejected, anyhow::anyhow!("rejected")));
+                    return Err(ProtocolError::new(ErrorKind::AuthRejected, "rejected"));
                 }
             }
         }

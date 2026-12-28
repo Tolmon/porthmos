@@ -3,7 +3,6 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
-use anyhow::anyhow;
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 
@@ -91,7 +90,7 @@ impl FakeRemote {
 #[async_trait]
 impl PortForwarder for FakeRemote {
     async fn connect(&self, _host: &str, _port: u16) -> Result<ForwardStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, anyhow!("the fake remote only listens")))
+        Err(ProtocolError::new(ErrorKind::Unsupported, "the fake remote only listens"))
     }
 
     async fn listen(&self, bind: IpAddr, port: u16) -> Result<RemoteListener, ProtocolError> {
@@ -99,7 +98,7 @@ impl PortForwarder for FakeRemote {
         let mut state = self.state();
         state.requests.push((bind, port));
         if let Some(message) = &state.refusal {
-            return Err(ProtocolError::new(ErrorKind::Connect, anyhow!("{message}")));
+            return Err(ProtocolError::new(ErrorKind::Connect, message.to_string()));
         }
         let granted = if port == 0 { state.allocated } else { port };
         state.sender = Some(sender);
