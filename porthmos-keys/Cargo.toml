@@ -1,13 +1,16 @@
 [package]
 name = "porthmos-keys"
-description = "Generating, reading and listing SSH keys and authorized_keys files for Porthmos"
+description = "SSH key files and authorized_keys editing: generate keys, import PuTTY .ppk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["ssh", "authorized-keys", "openssh", "putty", "ppk"]
+categories = ["authentication", "filesystem"]
 
 [dependencies]
-anyhow.workspace = true
 rand = "0.10"
 ssh-key = { version = "0.7.1", features = ["ed25519", "rsa", "encryption", "rand_core", "std", "ppk"] }
 zeroize.workspace = true

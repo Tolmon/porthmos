@@ -1,6 +1,7 @@
 use ssh_key::{HashAlg, PrivateKey};
 
 use super::{GeneratedKey, KeyKind, describe, generate, parse_public};
+use crate::KeyError;
 
 #[test]
 fn an_ed25519_key_round_trips_and_carries_its_comment() {
@@ -45,8 +46,20 @@ fn an_rsa_key_of_the_requested_size_is_made() {
 
 #[test]
 fn text_that_is_not_a_public_key_is_refused() {
-    assert!(parse_public("hello").is_err());
-    assert!(parse_public("").is_err());
+    assert!(matches!(parse_public("hello"), Err(KeyError::NotAPublicKey(_))));
+    assert!(matches!(parse_public(""), Err(KeyError::NotAPublicKey(_))));
+}
+
+#[test]
+fn the_errors_say_what_is_wrong_and_keep_their_cause() {
+    let several = parse_public("a\nb").unwrap_err();
+    assert!(matches!(several, KeyError::NotOneLine));
+    assert_eq!(several.to_string(), "not a public key: it must be a single line");
+    assert!(std::error::Error::source(&several).is_none());
+
+    let garbage = parse_public("hello").unwrap_err();
+    assert!(garbage.to_string().starts_with("not a public key: "), "{garbage}");
+    assert!(std::error::Error::source(&garbage).is_some());
 }
 
 #[test]

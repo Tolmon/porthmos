@@ -1,13 +1,17 @@
-use anyhow::Result;
 use ssh_key::PublicKey;
 
-use crate::{describe, parse_public};
+use crate::{KeyError, describe, parse_public};
 
+/// One key line of an `authorized_keys` file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
+    /// The options in front of the key, as written; empty when there are none.
     pub options: String,
+    /// The key type, such as `ssh-ed25519`.
     pub algorithm: String,
+    /// The SHA-256 fingerprint, as `SHA256:...`.
     pub fingerprint: String,
+    /// The comment after the key; may be empty.
     pub comment: String,
 }
 
@@ -49,6 +53,7 @@ fn read_line(line: &str) -> Option<(String, PublicKey)> {
 
 const MAX_OPTION_WORDS: usize = 16;
 
+/// The keys in the text of an `authorized_keys` file. Comments, blank lines and lines without a readable key are skipped.
 pub fn entries(text: &str) -> Vec<Entry> {
     text.lines()
         .filter_map(read_line)
@@ -59,7 +64,14 @@ pub fn entries(text: &str) -> Vec<Entry> {
         .collect()
 }
 
-pub fn add(text: &str, public_line: &str) -> Result<Option<String>> {
+/// Appends a public key to the text of an `authorized_keys` file, keeping what is there.
+///
+/// Returns `None` when the key is already listed, whatever its options or comment.
+///
+/// # Errors
+///
+/// Fails when `public_line` is not a single OpenSSH public key line.
+pub fn add(text: &str, public_line: &str) -> Result<Option<String>, KeyError> {
     let key = parse_public(public_line)?;
     if text.lines().filter_map(read_line).any(|(_, existing)| existing.key_data() == key.key_data()) {
         return Ok(None);
@@ -73,6 +85,7 @@ pub fn add(text: &str, public_line: &str) -> Result<Option<String>> {
     Ok(Some(next))
 }
 
+/// Drops every line holding the key with this SHA-256 fingerprint. Returns the new text and how many lines went; all other lines are kept byte for byte.
 pub fn remove(text: &str, fingerprint: &str) -> (String, usize) {
     let mut kept = String::new();
     let mut removed = 0;
