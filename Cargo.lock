@@ -1214,10 +1214,9 @@ dependencies = [
 
 [[package]]
 name = "porthmos-vfs"
-version = "0.1.0"
-source = "git+https://github.com/Tolmon/porthmos-vfs?tag=v0.1.0#0393a5d64b7f1f3296fed41fcfc7b734cd867620"
+version = "0.2.0"
+source = "git+https://github.com/Tolmon/porthmos-vfs?tag=v0.2.0#203cefc905ff82ce48359ddd0b046a447da2e318"
 dependencies = [
- "anyhow",
  "async-trait",
  "serde",
  "tempfile",
