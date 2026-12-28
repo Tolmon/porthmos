@@ -1,3 +1,4 @@
+use crate::features::terminal::{TerminalCommand, requested};
 use std::ffi::OsString;
 
 use iced::keyboard::key::Named;
@@ -332,7 +333,7 @@ fn external() -> Harness {
 }
 
 fn sent_open_terminal(commands: &[Command]) -> bool {
-    commands.iter().any(|command| matches!(command, Command::OpenTerminal { .. }))
+    commands.iter().any(|command| matches!(requested(command), Some(TerminalCommand::Open { .. })))
 }
 
 #[test]

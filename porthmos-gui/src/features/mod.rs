@@ -10,6 +10,7 @@ use porthmos_core::{Command, Envelope, Severity, Summary, profiles::ConnectionEn
 
 use crate::theme::Palette;
 
+pub mod terminal;
 pub mod tunnels;
 
 /// The tunnels feature, for the parts of the shell that read what it reports.

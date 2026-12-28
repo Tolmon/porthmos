@@ -5,7 +5,10 @@ use porthmos_core::{Envelope, FeatureId};
 
 use super::{App, Message};
 use crate::{
-    features::{Effect, FeatureMessage, FeatureModal, Features, Inputs, Outcome},
+    features::{
+        Effect, FeatureMessage, FeatureModal, Features, Inputs, Outcome,
+        terminal::{self, TerminalReply},
+    },
     modal::Modal,
     workspace::Workspace,
 };
@@ -22,6 +25,11 @@ impl App {
     }
 
     pub(in crate::app) fn feature_event(&mut self, envelope: &Envelope) {
+        match terminal::reply(envelope) {
+            Some(TerminalReply::Opened { id, stream, .. }) => return self.terminal_opened(*id, stream.clone()),
+            Some(TerminalReply::OpenFailed { id, message }) => return self.terminal_open_failed(*id, message.clone()),
+            None => {}
+        }
         let inputs = Inputs { open: self.open_names(), active: self.active_name(), entries: self.manager.entries() };
         match self.features.event(inputs, envelope) {
             Some(outcome) => self.apply_outcome(outcome),

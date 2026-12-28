@@ -1184,8 +1184,6 @@ impl App {
                 self.palette_profiles_changed();
             }
             Event::ShellReady { invocation, .. } => self.shell_ready(invocation),
-            Event::TerminalOpened { id, stream, .. } => self.terminal_opened(id, stream),
-            Event::TerminalOpenFailed { id, message } => self.terminal_open_failed(id, message),
             Event::ConnectFailed { name, message } => {
                 self.connecting = None;
                 self.manager_connection_finished(&name, false);

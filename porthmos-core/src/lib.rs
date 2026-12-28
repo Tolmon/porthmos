@@ -59,9 +59,9 @@ pub use config::{
 pub use connection_state::ConnectionState;
 pub use engine::{
     AgentId, ApprovalAsk, ApprovalCard, AuditStatus, CardAnswer, CardId, CardText, Command, ContainersState, Event,
-    Location, LogId, LogState, MonitorState, Passphrase, PortsState, ProviderKey, ProviderStatus, RequestId, RunId,
-    RunsAs, ServicesState, SessionId, SignInUrl, SnippetOutcome, SnippetResult, TerminalId, ToolActor, ToolArguments,
-    ToolListing, ToolReply,
+    ListedContainers, Location, LogId, LogState, MonitorState, Passphrase, PortsState, ProviderKey, ProviderStatus,
+    RequestId, RunId, RunsAs, ServicesState, SessionId, SignInUrl, SnippetOutcome, SnippetResult, TerminalId,
+    ToolActor, ToolArguments, ToolListing, ToolReply,
 };
 pub use error::{connect_failure_message, connection_cancelled, failure_report, search_incomplete_note, user_message};
 pub use handover::Handover;

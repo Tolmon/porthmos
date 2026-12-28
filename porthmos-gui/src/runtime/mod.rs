@@ -127,6 +127,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     warnings.extend(tunnel_warnings.into_iter().map(|warning| warning.0));
     let (core, receiver) = Core::builder()
         .feature(Box::new(tunnels))
+        .feature(Box::new(porthmos_feature_terminal::TerminalFeature))
         .paths(paths)
         .environment(env)
         .settings(settings)

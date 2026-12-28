@@ -1,4 +1,5 @@
 use crate::app::PanelSide;
+use crate::features::terminal::{TerminalCommand, TerminalReply, replied, requested};
 use std::time::Duration;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -28,8 +29,8 @@ fn requested_id(harness: &mut Harness) -> u64 {
     harness
         .sent()
         .into_iter()
-        .find_map(|command| match command {
-            Command::OpenTerminal { id, .. } => Some(id),
+        .find_map(|command| match requested(&command) {
+            Some(TerminalCommand::Open { id, .. }) => Some(id),
             _ => None,
         })
         .expect("an OpenTerminal command")
@@ -39,7 +40,7 @@ fn open_remote(harness: &mut Harness, session: u64) -> (u64, ShellEnd) {
     harness.app.open_embedded_terminal(TerminalSource::Remote(session));
     let id = requested_id(harness);
     let (stream, end) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id, session, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id, session, stream: Handover::new(stream) }));
     (id, end)
 }
 
@@ -59,12 +60,15 @@ async fn requesting_a_remote_terminal_sends_open_terminal() {
 
     harness.app.open_embedded_terminal(TerminalSource::Remote(3));
 
-    let sent: Vec<Command> =
-        harness.sent().into_iter().filter(|command| matches!(command, Command::OpenTerminal { .. })).collect();
+    let sent: Vec<Command> = harness
+        .sent()
+        .into_iter()
+        .filter(|command| matches!(requested(command), Some(TerminalCommand::Open { .. })))
+        .collect();
     assert!(
         matches!(
-            sent.as_slice(),
-            [Command::OpenTerminal { session: 3, size: ShellSize { columns: 80, rows: 24 }, .. }]
+            sent.iter().map(requested).collect::<Vec<_>>().as_slice(),
+            [Some(TerminalCommand::Open { session: 3, size: ShellSize { columns: 80, rows: 24 }, .. })]
         ),
         "{sent:?}"
     );
@@ -92,7 +96,7 @@ async fn a_stale_opened_event_is_dropped_and_closes_the_stream() {
     let wanted = requested_id(&mut harness);
     let (stream, mut end) = shell_pipe();
 
-    harness.feed(Event::TerminalOpened { id: wanted + 40, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: wanted + 40, session: 3, stream: Handover::new(stream) }));
 
     assert!(harness.app.drawer().active_pane().is_none());
     let mut buffer = [0u8; 1];
@@ -114,8 +118,8 @@ fn requested_ids(harness: &mut Harness) -> Vec<(u64, u64)> {
     harness
         .sent()
         .into_iter()
-        .filter_map(|command| match command {
-            Command::OpenTerminal { id, session, .. } => Some((id, session)),
+        .filter_map(|command| match requested(&command) {
+            Some(TerminalCommand::Open { id, session, .. }) => Some((id, session)),
             _ => None,
         })
         .collect()
@@ -222,7 +226,7 @@ async fn closing_a_pending_tab_ignores_its_late_open() {
 
     harness.press(Message::TerminalTabClosed(pending));
     let (stream, _late) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id: pending, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: pending, session: 3, stream: Handover::new(stream) }));
 
     assert_eq!(harness.app.drawer().tabs.len(), 1);
     assert!(harness.app.drawer().wanted.is_empty());
@@ -266,7 +270,7 @@ async fn open_results_arriving_out_of_order_land_on_their_own_entries() {
     let ids: Vec<u64> = requested_ids(&mut harness).into_iter().map(|(id, _)| id).collect();
     let (stream, _end) = shell_pipe();
 
-    harness.feed(Event::TerminalOpened { id: ids[1], session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: ids[1], session: 3, stream: Handover::new(stream) }));
 
     assert_eq!(tab_ids(&harness), vec![ids[1]]);
     assert_eq!(harness.app.drawer().wanted.iter().map(|wanted| wanted.id).collect::<Vec<_>>(), vec![ids[0]]);
@@ -280,7 +284,7 @@ async fn an_open_failure_removes_only_its_own_pending_entry() {
     harness.app.open_embedded_terminal(TerminalSource::Remote(3));
     let ids: Vec<u64> = requested_ids(&mut harness).into_iter().map(|(id, _)| id).collect();
 
-    harness.feed(Event::TerminalOpenFailed { id: ids[0], message: "refused".into() });
+    harness.feed(replied(TerminalReply::OpenFailed { id: ids[0], message: "refused".into() }));
 
     assert_eq!(harness.app.drawer().wanted.iter().map(|wanted| wanted.id).collect::<Vec<_>>(), vec![ids[1]]);
 }
@@ -381,7 +385,7 @@ async fn a_failed_open_pushes_an_error_notice_and_clears_wanted() {
     harness.app.open_embedded_terminal(TerminalSource::Remote(3));
     let id = requested_id(&mut harness);
 
-    harness.feed(Event::TerminalOpenFailed { id, message: "refused".into() });
+    harness.feed(replied(TerminalReply::OpenFailed { id, message: "refused".into() }));
 
     assert!(harness.app.drawer().wanted.is_empty());
     let notice = harness.app.notices().last().expect("a notice");
@@ -605,7 +609,7 @@ async fn a_terminal_opened_after_its_session_disconnected_is_dropped() {
 
     harness.feed(Event::Disconnected { session: 3, name: "alpha".to_string() });
     let (stream, mut end) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id, session: 3, stream: Handover::new(stream) }));
 
     assert!(harness.app.drawer().active_pane().is_none());
     assert!(harness.app.drawer().wanted.is_empty());
@@ -2323,7 +2327,7 @@ fn open_split(harness: &mut Harness, direction: Direction) -> (u64, ShellEnd) {
     harness.app.split_terminal(direction);
     let id = requested_id(harness);
     let (stream, end) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id, session: 3, stream: Handover::new(stream) }));
     (id, end)
 }
 
@@ -2345,9 +2349,18 @@ async fn splitting_asks_for_a_shell_of_the_same_session() {
 
     harness.app.split_terminal(Direction::Right);
 
-    let sent: Vec<Command> =
-        harness.sent().into_iter().filter(|command| matches!(command, Command::OpenTerminal { .. })).collect();
-    assert!(matches!(sent.as_slice(), [Command::OpenTerminal { session: 3, .. }]), "{sent:?}");
+    let sent: Vec<Command> = harness
+        .sent()
+        .into_iter()
+        .filter(|command| matches!(requested(command), Some(TerminalCommand::Open { .. })))
+        .collect();
+    assert!(
+        matches!(
+            sent.iter().map(requested).collect::<Vec<_>>().as_slice(),
+            [Some(TerminalCommand::Open { session: 3, .. })]
+        ),
+        "{sent:?}"
+    );
     let wanted = &harness.app.drawer().wanted;
     assert_eq!(wanted.len(), 1);
     assert_eq!(wanted[0].placement, Placement::Split { tab: first, target: first, direction: Direction::Right });
@@ -2396,8 +2409,8 @@ async fn two_pending_splits_of_one_pane_both_land() {
     let (first_stream, _x) = shell_pipe();
     let (second_stream, _y) = shell_pipe();
 
-    harness.feed(Event::TerminalOpened { id: ids[1], session: 3, stream: Handover::new(second_stream) });
-    harness.feed(Event::TerminalOpened { id: ids[0], session: 3, stream: Handover::new(first_stream) });
+    harness.feed(replied(TerminalReply::Opened { id: ids[1], session: 3, stream: Handover::new(second_stream) }));
+    harness.feed(replied(TerminalReply::Opened { id: ids[0], session: 3, stream: Handover::new(first_stream) }));
 
     let drawer = harness.app.drawer();
     let mut leaves = drawer.tabs[0].layout.leaves();
@@ -2417,7 +2430,7 @@ async fn a_split_whose_tab_was_closed_never_appears_and_closes_its_stream() {
     harness.press(Message::TerminalTabClosed(first));
     let (stream, mut late) = shell_pipe();
 
-    harness.feed(Event::TerminalOpened { id: pending, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: pending, session: 3, stream: Handover::new(stream) }));
 
     assert!(harness.app.drawer().panes.is_empty() && harness.app.drawer().tabs.is_empty());
     let mut rest = Vec::new();
@@ -2437,7 +2450,7 @@ async fn a_split_whose_target_pane_is_missing_drops_the_stream() {
     });
     let (stream, mut late) = shell_pipe();
 
-    harness.feed(Event::TerminalOpened { id: 900, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: 900, session: 3, stream: Handover::new(stream) }));
 
     assert_eq!(harness.app.drawer().panes.len(), 1);
     assert!(harness.app.drawer().wanted.is_empty());
@@ -2452,7 +2465,7 @@ async fn splitting_without_a_terminal_does_nothing() {
 
     harness.app.split_terminal(Direction::Right);
 
-    assert!(harness.sent().iter().all(|command| !matches!(command, Command::OpenTerminal { .. })));
+    assert!(harness.sent().iter().all(|command| !matches!(requested(command), Some(TerminalCommand::Open { .. }))));
     assert!(harness.app.notices().is_empty());
     assert!(harness.app.drawer().wanted.is_empty());
 }
@@ -2479,7 +2492,7 @@ async fn a_failed_split_leaves_the_layout_alone() {
     harness.app.split_terminal(Direction::Right);
     let pending = requested_id(&mut harness);
 
-    harness.feed(Event::TerminalOpenFailed { id: pending, message: "refused".into() });
+    harness.feed(replied(TerminalReply::OpenFailed { id: pending, message: "refused".into() }));
 
     let drawer = harness.app.drawer();
     assert_eq!(drawer.tabs[0].layout, Layout::Leaf(first));
@@ -2500,7 +2513,7 @@ async fn a_split_pane_keeps_the_background_tab_active_if_the_user_switched() {
     harness.press(Message::TerminalTabSelected(second));
     let (stream, _end) = shell_pipe();
 
-    harness.feed(Event::TerminalOpened { id: pending, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: pending, session: 3, stream: Handover::new(stream) }));
 
     let drawer = harness.app.drawer();
     assert_eq!(drawer.active_tab().unwrap().id, second);
@@ -2519,7 +2532,7 @@ async fn a_split_of_a_local_terminal_starts_immediately() {
     harness.app.split_terminal(Direction::Down);
 
     assert_eq!(harness.app.drawer().tabs[0].layout.leaves().len(), 2);
-    assert!(harness.sent().iter().all(|command| !matches!(command, Command::OpenTerminal { .. })));
+    assert!(harness.sent().iter().all(|command| !matches!(requested(command), Some(TerminalCommand::Open { .. }))));
     harness.app.drawer().assert_consistent();
 }
 
@@ -2809,7 +2822,7 @@ async fn closing_a_pane_drops_the_splits_pending_for_it() {
     harness.app.close_terminal_pane(b);
     let (stream, mut late) = shell_pipe();
 
-    harness.feed(Event::TerminalOpened { id: pending, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: pending, session: 3, stream: Handover::new(stream) }));
 
     assert_eq!(harness.app.drawer().panes.len(), 1);
     assert!(harness.app.drawer().wanted.is_empty());
@@ -2904,7 +2917,7 @@ async fn random_sequences_of_operations_keep_the_drawer_consistent() {
             for (id, session) in requested_ids(&mut harness) {
                 let (stream, end) = shell_pipe();
                 ends.push(end);
-                harness.feed(Event::TerminalOpened { id, session, stream: Handover::new(stream) });
+                harness.feed(replied(TerminalReply::Opened { id, session, stream: Handover::new(stream) }));
             }
             harness.app.drawer().assert_consistent();
         }
@@ -2919,7 +2932,7 @@ async fn the_split_chords_split_and_the_focus_chords_move() {
     tab_chord(&mut harness, Key::Character("d".into()));
     let pending = requested_id(&mut harness);
     let (stream, _b) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id: pending, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: pending, session: 3, stream: Handover::new(stream) }));
     assert_eq!(harness.app.drawer().tabs[0].layout, side(Layout::Leaf(first), Layout::Leaf(pending)));
 
     tab_chord(&mut harness, Key::Named(Named::ArrowLeft));
@@ -3002,7 +3015,7 @@ async fn the_split_and_focus_actions_work_from_the_palette_path() {
     run_action(&mut harness, crate::shortcuts::Action::TerminalSplitDown);
     let pending = requested_id(&mut harness);
     let (stream, _b) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id: pending, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: pending, session: 3, stream: Handover::new(stream) }));
     run_action(&mut harness, crate::shortcuts::Action::TerminalFocusUp);
 
     assert_eq!(harness.app.drawer().tabs[0].layout, stacked(Layout::Leaf(first), Layout::Leaf(pending)));
@@ -3060,7 +3073,7 @@ async fn a_split_arriving_closes_the_search_bar_of_the_pane_it_takes_focus_from(
     assert!(harness.app.drawer().pane(first).unwrap().search.open);
     let (stream, _b) = shell_pipe();
 
-    harness.feed(Event::TerminalOpened { id: pending, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id: pending, session: 3, stream: Handover::new(stream) }));
 
     assert_eq!(focused_pane(&harness), pending);
     assert!(!harness.app.drawer().pane(first).unwrap().search.open);

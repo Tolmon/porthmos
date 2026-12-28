@@ -8,14 +8,14 @@ use porthmos_keys::{authorized::Entry as AuthorizedEntry, local::LocalKey};
 use porthmos_monitor::{
     ContainerDetails, ContainerRef, ContainersSnapshot, ResourceDetails, ResourceKind, ResourceList, ResourceRef,
 };
-use porthmos_vfs::{Entry, Question, ShellInvocation, ShellStream, VfsPath};
+use porthmos_vfs::{Entry, Question, ShellInvocation, VfsPath};
 
 use porthmos_agent::AgentEvent;
 use porthmos_provider::{Locality, ModelInfo, ProviderId};
 
-use super::{AgentId, CardId, CardText, Location, LogId, RequestId, RunId, SessionId, SignInUrl, TerminalId};
+use super::{AgentId, CardId, CardText, Location, LogId, RequestId, RunId, SessionId, SignInUrl};
 use crate::{
-    Completion, ConnectionState, Handover, Message, Severity,
+    Completion, ConnectionState, Message, Severity,
     config::{bookmarks::Bookmark, snippets::Snippet},
     delete_prompt::count::Contents,
     diff::DiffOutcome,
@@ -219,15 +219,6 @@ pub enum Event {
     },
     LocalShellReady {
         invocation: ShellInvocation,
-    },
-    TerminalOpened {
-        id: TerminalId,
-        session: SessionId,
-        stream: Handover<ShellStream>,
-    },
-    TerminalOpenFailed {
-        id: TerminalId,
-        message: Message,
     },
     Listed {
         location: Location,

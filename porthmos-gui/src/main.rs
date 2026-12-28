@@ -52,7 +52,6 @@ mod snippet_form;
 mod snippets_view;
 mod staging;
 mod sync_view;
-mod terminal;
 #[cfg(test)]
 mod testing;
 mod theme;

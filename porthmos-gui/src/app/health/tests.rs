@@ -1,3 +1,4 @@
+use crate::features::terminal::{TerminalCommand, TerminalReply, replied, requested};
 use std::time::Duration;
 
 use iced::keyboard::{Key, Modifiers};
@@ -358,13 +359,13 @@ async fn keys_no_longer_reach_a_shell_while_health_is_shown() {
     let id = harness
         .sent()
         .into_iter()
-        .find_map(|command| match command {
-            Command::OpenTerminal { id, .. } => Some(id),
+        .find_map(|command| match requested(&command) {
+            Some(TerminalCommand::Open { id, .. }) => Some(id),
             _ => None,
         })
         .expect("an OpenTerminal command");
     let (stream, mut end) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id, session: 3, stream: Handover::new(stream) }));
     let cd = format!("cd -- {} && clear\r", porthmos_ssh::shell_quote("/srv"));
     let mut bytes = vec![0u8; cd.len()];
     tokio::time::timeout(Duration::from_secs(2), end.from_client.read_exact(&mut bytes)).await.unwrap().unwrap();

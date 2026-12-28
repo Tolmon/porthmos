@@ -1,7 +1,13 @@
 use std::sync::{Arc, Mutex};
 
 use porthmos_kernel::{Context, Envelope, Feature, FeatureId, Features, Summary};
+use porthmos_monitor::Privilege;
+use porthmos_vfs::{
+    CommandOutput, FileSystem,
+    testing::{FakeFs, FakeRunner},
+};
 
+use super::ListedContainers;
 use crate::{
     Severity,
     engine::{
@@ -167,4 +173,30 @@ async fn renaming_and_deleting_a_connection_is_broadcast() {
     t.engine.connection_renamed("old", "new");
     t.engine.connection_deleted("new");
     assert_eq!(log.lines(), vec!["renamed old new", "deleted new"]);
+}
+
+#[tokio::test]
+async fn a_feature_can_read_the_session_filesystem_and_its_listed_containers() {
+    let runner = FakeRunner::new();
+    runner.respond_with(|input| {
+        let start = input.find("@@").expect("a token") + 2;
+        let token = &input[start..start + input[start..].find(':').unwrap()];
+        let rows = "aaa\tweb\tnginx\trunning\tUp\t\t\"\"\n";
+        let text = format!("@@{token}:os\nLinux\n@@{token}:access\nsudo\n@@{token}:containers\n{rows}@@{token}:end\n");
+        Ok(CommandOutput { stdout: text.into_bytes(), stderr: Vec::new(), status: Some(0) })
+    });
+    let mut t = test_engine();
+    let session = t.add_session_with("srv", Arc::new(FakeFs::new().with_runner(runner)));
+
+    assert!(Context::new(&t.engine).capability::<Arc<dyn FileSystem>>(session).is_some());
+    assert!(Context::new(&t.engine).capability::<ListedContainers>(session).is_none());
+
+    t.engine.handle_command(Command::StartContainers { session });
+    let internal = t.internal.recv().await.unwrap();
+    t.engine.handle_internal(internal);
+
+    let (containers, privilege) = Context::new(&t.engine).capability::<ListedContainers>(session).unwrap();
+    assert_eq!(containers.len(), 1);
+    assert_eq!(containers[0].name, "web");
+    assert_eq!(privilege, Privilege::Sudo);
 }
