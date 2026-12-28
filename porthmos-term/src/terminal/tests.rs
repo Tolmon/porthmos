@@ -320,3 +320,10 @@ fn a_row_that_ends_exactly_at_the_edge_without_overflow_is_not_wrapped() {
 
     assert_eq!(terminal.snapshot().wrapped, vec![false, false, false]);
 }
+
+#[test]
+fn the_config_is_built_from_the_defaults() {
+    let config = TerminalConfig::default().with_scrollback(50).with_clipboard_store(true);
+
+    assert_eq!((config.scrollback, config.allow_clipboard_store), (50, true));
+}

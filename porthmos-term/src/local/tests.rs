@@ -119,6 +119,16 @@ async fn the_terminal_type_is_set() {
 }
 
 #[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_terminal_type_is_a_setting() {
+    let (session, _events) = start(&LocalShell { term: "vt100".into(), color_term: "24bit".into(), ..sh() });
+
+    session.write(b"echo $TERM $COLORTERM\n".to_vec());
+
+    wait_for_line(&session, "vt100 24bit").await;
+}
+
+#[cfg(unix)]
 #[test]
 fn a_missing_program_is_an_error() {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();

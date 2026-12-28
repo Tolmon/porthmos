@@ -21,22 +21,44 @@ use crate::{TermSize, Transport};
 const BRIDGE_BUFFER: usize = 64 * 1024;
 const HANGUP_GRACE: Duration = Duration::from_secs(1);
 const HANGUP_POLL: Duration = Duration::from_millis(20);
-const TERMINAL_TYPE: &str = "xterm-256color";
-const COLOR_SUPPORT: &str = "truecolor";
 
-#[derive(Debug, Clone, Default)]
+/// Which program to run in a local pseudo-terminal, and how.
+#[derive(Debug, Clone)]
 pub struct LocalShell {
+    /// The program; `None` picks [`default_shell`].
     pub program: Option<PathBuf>,
+    /// The arguments of the program.
     pub arguments: Vec<OsString>,
+    /// The working directory; `None` keeps the one of this process.
     pub directory: Option<PathBuf>,
+    /// Variables set on top of this process's environment. They override `term` and `color_term`.
     pub environment: Vec<(String, String)>,
+    /// The `TERM` variable; `xterm-256color` by default.
+    pub term: String,
+    /// The `COLORTERM` variable; `truecolor` by default.
+    pub color_term: String,
 }
 
+impl Default for LocalShell {
+    fn default() -> Self {
+        Self {
+            program: None,
+            arguments: Vec::new(),
+            directory: None,
+            environment: Vec::new(),
+            term: "xterm-256color".into(),
+            color_term: "truecolor".into(),
+        }
+    }
+}
+
+/// The user's shell: `SHELL` on Unix (else `/bin/sh`), `ComSpec` on Windows (else `powershell.exe`). `lookup` reads an environment variable.
 #[cfg(unix)]
 pub fn default_shell(lookup: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     lookup("SHELL").filter(|shell| !shell.is_empty()).map_or_else(|| PathBuf::from("/bin/sh"), PathBuf::from)
 }
 
+/// The user's shell: `ComSpec`, else `powershell.exe`. `lookup` reads an environment variable.
 #[cfg(windows)]
 pub fn default_shell(lookup: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     lookup("ComSpec").filter(|shell| !shell.is_empty()).map_or_else(|| PathBuf::from("powershell.exe"), PathBuf::from)
@@ -69,14 +91,19 @@ fn command(shell: &LocalShell) -> CommandBuilder {
     if let Some(directory) = &shell.directory {
         command.cwd(directory);
     }
-    command.env("TERM", TERMINAL_TYPE);
-    command.env("COLORTERM", COLOR_SUPPORT);
+    command.env("TERM", &shell.term);
+    command.env("COLORTERM", &shell.color_term);
     for (name, value) in &shell.environment {
         command.env(OsStr::new(name), OsStr::new(value));
     }
     command
 }
 
+/// Starts a shell in a pseudo-terminal and returns its byte streams. Dropping the streams hangs the shell up, then kills it.
+///
+/// # Errors
+///
+/// Fails outside a Tokio runtime, or if the pseudo-terminal or the program cannot be started.
 pub fn spawn_local(shell: &LocalShell, size: TermSize) -> io::Result<Transport> {
     let runtime = Handle::try_current().map_err(failure)?;
     let pair = native_pty_system().openpty(pty_size(size)).map_err(|error| failure(error.to_string()))?;
