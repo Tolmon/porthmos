@@ -45,8 +45,10 @@ fn stderr_maps_to_error_kinds() {
     }
     assert_eq!(
         mapped("mkdir: cannot create directory '/x': File exists"),
-        (ErrorKind::Other, "/x already exists".to_string())
+        (ErrorKind::AlreadyExists, "/x already exists".to_string())
     );
+    assert_eq!(mapped("rmdir: failed to remove '/x': Directory not empty").0, ErrorKind::NotEmpty);
+    assert_eq!(mapped("rm: cannot remove '/x': Is a directory").0, ErrorKind::IsADirectory);
     assert_eq!(mapped("something odd\nsecond line"), (ErrorKind::Other, "something odd".to_string()));
     assert_eq!(mapped(""), (ErrorKind::Other, "ls failed (exit 1)".to_string()));
 }
