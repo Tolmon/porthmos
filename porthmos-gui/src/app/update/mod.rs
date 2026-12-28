@@ -2,7 +2,7 @@ use porthmos_core::{Command, Severity, UpdateMode, UpdateState};
 
 use super::App;
 use crate::modal::Modal;
-use crate::update_view::{Badge, UpdateView};
+use porthmos_feature_settings::update::badge::{Badge, UpdateView};
 
 const UPDATE_TITLE: &str = "Update";
 

@@ -6,8 +6,8 @@ use crate::menus::MoreItem;
 use crate::modal::Modal;
 use crate::shortcuts::{Action, KeyPress};
 use crate::testing::Harness;
-use crate::update_view::BadgeKind;
 use crate::view::status::badge_label;
+use porthmos_feature_settings::update::badge::BadgeKind;
 
 use super::super::*;
 

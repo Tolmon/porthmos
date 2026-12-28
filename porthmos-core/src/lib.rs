@@ -112,9 +112,9 @@ pub use reopen::offer_summary;
 pub use size_text::size_text;
 pub use test_connection::{NotTrusted, StartFolder, TEST_LIMIT, TestOutcome, TestReport, TestStage};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+pub use update::UpdateState;
 #[cfg(feature = "update")]
 pub use update::{AppIdentity, GUI, Product};
-pub use update::{ApplyOutcome, ExitLine, HeadlessUpdate, UpdateState, apply_staged_update, run_update};
 
 use crate::{
     config::Settings,

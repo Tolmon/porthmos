@@ -74,7 +74,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     let (settings, config_warnings) = config::load(&paths)?;
     porthmos_core::i18n::use_language(settings.language.as_deref());
     let (theme, mut theme_warnings) = ThemeSettings::from_frontend(&settings.frontend);
-    let (scheme, scheme_warnings) = porthmos_core::theme::file::load(&paths, theme.accent);
+    let (scheme, scheme_warnings) = porthmos_feature_settings::theme::file::load(&paths, theme.accent);
     theme_warnings.extend(scheme_warnings);
     let config_accent = theme.accent;
     let theme = theme.with_scheme(scheme);
@@ -109,7 +109,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
         lock: settings.lock,
         refresh: settings.refresh,
         logs: settings.logs,
-        theme_base: porthmos_core::theme::file::read_base(&paths.theme_file()),
+        theme_base: porthmos_feature_settings::theme::file::read_base(&paths.theme_file()),
         language: settings.language.clone(),
         agent_provider: settings.agent.provider.clone(),
         agent_model: settings.agent.model.clone(),

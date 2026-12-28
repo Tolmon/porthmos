@@ -1,8 +1,13 @@
 use std::fs;
 use std::path::Path;
 
-use super::{ColorScheme, Rgb, ThemeBase};
-use crate::{Paths, persist::toml_problem};
+use porthmos_core::{
+    Paths,
+    persist::toml_problem,
+    theme::{Rgb, ThemeBase},
+};
+
+use super::ColorScheme;
 
 pub const FILE_NAME: &str = "theme.toml";
 
@@ -15,7 +20,7 @@ pub fn load_from(path: &Path, config_accent: Option<Rgb>) -> (ColorScheme, Vec<S
 }
 
 pub fn load_for(path: &Path, config_accent: Option<Rgb>, system_light: bool) -> (ColorScheme, Vec<String>) {
-    let fallback = ThemeBase::default().scheme_for(system_light).with_accent(config_accent);
+    let fallback = ColorScheme::for_base(ThemeBase::default(), system_light).with_accent(config_accent);
     match fs::read_to_string(path) {
         Ok(text) => parse_for(&text, config_accent, system_light),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => (fallback, Vec::new()),
@@ -39,14 +44,14 @@ pub fn parse(text: &str, config_accent: Option<Rgb>) -> (ColorScheme, Vec<String
 }
 
 fn parse_for(text: &str, config_accent: Option<Rgb>, system_light: bool) -> (ColorScheme, Vec<String>) {
-    let fallback = ThemeBase::default().scheme_for(system_light).with_accent(config_accent);
+    let fallback = ColorScheme::for_base(ThemeBase::default(), system_light).with_accent(config_accent);
     let table: toml::Table = match toml::from_str(text) {
         Ok(table) => table,
         Err(err) => return (fallback, vec![format!("failed to parse {FILE_NAME}: {}", toml_problem(text, &err))]),
     };
     let mut warnings = Vec::new();
     let base = chosen_base(&table, &mut warnings);
-    let mut scheme = base.scheme_for(system_light).with_accent(config_accent);
+    let mut scheme = ColorScheme::for_base(base, system_light).with_accent(config_accent);
     for (key, value) in &table {
         match key.as_str() {
             "base" => {}

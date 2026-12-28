@@ -79,6 +79,7 @@ porthmos-kernel = { path = "porthmos-kernel" }
 porthmos-transfers = { path = "porthmos-transfers" }
 porthmos-feature-tunnels = { path = "porthmos-feature-tunnels" }
 porthmos-feature-terminal = { path = "porthmos-feature-terminal" }
+porthmos-feature-settings = { path = "porthmos-feature-settings" }
 porthmos-core = { path = "porthmos-core" }
 
 [profile.release]

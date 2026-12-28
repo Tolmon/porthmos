@@ -6,7 +6,7 @@ use porthmos_core::{
 };
 
 use crate::theme::{ThemeSettings, palette_for};
-use porthmos_core::theme::ColorScheme;
+use porthmos_feature_settings::theme::ColorScheme;
 
 use super::*;
 use crate::health_view::tests::{process, snapshot};

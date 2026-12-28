@@ -17,14 +17,14 @@ struct RecordFile {
     last_failure: Option<String>,
 }
 
-pub(crate) struct UpdateRecord {
+pub struct UpdateRecord {
     path: PathBuf,
     file: RecordFile,
     writable: bool,
 }
 
 impl UpdateRecord {
-    pub(crate) fn load(paths: &Paths, product_id: &str) -> (UpdateRecord, Option<String>) {
+    pub fn load(paths: &Paths, product_id: &str) -> (UpdateRecord, Option<String>) {
         let path = paths.update_state_file(product_id);
         let mut record = UpdateRecord { path: path.clone(), file: RecordFile::default(), writable: true };
         match read_or_set_aside(&path, "update state", |text| {
@@ -50,15 +50,15 @@ impl UpdateRecord {
         self.file.last_checked = Some(at);
     }
 
-    pub(crate) fn last_failure(&self) -> Option<&str> {
+    pub fn last_failure(&self) -> Option<&str> {
         self.file.last_failure.as_deref()
     }
 
-    pub(crate) fn set_last_failure(&mut self, failure: Option<String>) {
+    pub fn set_last_failure(&mut self, failure: Option<String>) {
         self.file.last_failure = failure;
     }
 
-    pub(crate) fn is_writable(&self) -> bool {
+    pub fn is_writable(&self) -> bool {
         self.writable
     }
 
@@ -66,7 +66,7 @@ impl UpdateRecord {
         &self.path
     }
 
-    pub(crate) fn save(&self) -> Result<()> {
+    pub fn save(&self) -> Result<()> {
         if let Some(folder) = self.path.parent() {
             std::fs::create_dir_all(folder)?;
         }

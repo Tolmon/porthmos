@@ -1,7 +1,7 @@
 use crate::geometry::ROW_HEIGHT;
 use crate::theme::palette_for;
-use porthmos_core::theme::ColorScheme;
 use porthmos_core::{Command, Event, Location, LogLevel, LogLine, LogState};
+use porthmos_feature_settings::theme::ColorScheme;
 
 use super::*;
 use crate::app::Message;

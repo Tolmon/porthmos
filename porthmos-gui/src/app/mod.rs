@@ -55,10 +55,10 @@ use crate::sync_view::SyncView;
 use crate::theme::Palette;
 use crate::tools::Tool;
 use crate::transfers::{QueuePane, RowButton, TransferState, transfer_command};
-use crate::update_view::UpdateView;
 use crate::view::rail::Rail;
 use crate::window_memory::WindowMemory;
 use crate::workspace::{HealthSection, Workspace};
+use porthmos_feature_settings::update::badge::UpdateView;
 
 const PERMISSION_BITS: u32 = 0o7777;
 const UNKNOWN_MODE: u32 = 0o644;

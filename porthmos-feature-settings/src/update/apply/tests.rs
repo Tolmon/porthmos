@@ -1,11 +1,9 @@
 use std::{fs, path::PathBuf, time::Duration};
 
+use porthmos_core::update::Product;
+
 use super::*;
-use crate::update::{
-    AppIdentity, Product,
-    record::UpdateRecord,
-    testing::{run_version, stage_on_disk, stage_on_disk_for, staged_dir, write_program},
-};
+use crate::update::testing::{run_version, stage_on_disk, stage_on_disk_for, staged_dir, write_program};
 
 fn identity(product: Product, version: &str) -> AppIdentity {
     AppIdentity::new(product, version)
@@ -39,7 +37,7 @@ impl World {
             mode,
             &self.executable(),
             Some(self.root.path()),
-            &identity(crate::update::GUI, "0.3.0"),
+            &identity(porthmos_core::GUI, "0.3.0"),
             budget,
         )
     }
@@ -49,7 +47,7 @@ impl World {
     }
 
     fn staged_files_exist(&self, version: &str) -> bool {
-        staged_dir(&self.paths, crate::update::GUI).path().join(version).join("porthmos-gui").exists()
+        staged_dir(&self.paths, porthmos_core::GUI).path().join(version).join("porthmos-gui").exists()
     }
 }
 
@@ -100,7 +98,7 @@ fn a_package_managed_executable_is_left_alone() {
         UpdateMode::Auto,
         &executable,
         Some(&home),
-        &identity(crate::update::GUI, "0.3.0"),
+        &identity(porthmos_core::GUI, "0.3.0"),
         BUDGET,
     );
 
@@ -153,14 +151,14 @@ fn a_staged_gui_update_is_installed_by_the_gui_with_its_own_failure_record() {
     let world = World::new();
     let gui = world.root.path().join("bin").join("porthmos-gui");
     write_program(&gui, "2026.4.0");
-    stage_on_disk_for(&world.paths, crate::update::GUI, "2026.5.0");
+    stage_on_disk_for(&world.paths, porthmos_core::GUI, "2026.5.0");
 
     let outcome = apply_with(
         &world.paths,
         UpdateMode::Auto,
         &gui,
         Some(world.root.path()),
-        &identity(crate::update::GUI, "2026.4.0"),
+        &identity(porthmos_core::GUI, "2026.4.0"),
         BUDGET,
     );
 
