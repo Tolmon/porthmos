@@ -1,5 +1,7 @@
 use iced::Color;
 
+use porthmos_feature_settings::theme::ColorScheme;
+
 use super::*;
 
 fn table(text: &str) -> toml::Table {

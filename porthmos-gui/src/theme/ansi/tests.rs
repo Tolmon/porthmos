@@ -1,5 +1,6 @@
 use crate::theme::palette_for;
-use porthmos_core::theme::{ColorScheme, Rgb};
+use porthmos_core::theme::Rgb;
+use porthmos_feature_settings::theme::ColorScheme;
 use porthmos_term::Color as TermColor;
 
 use super::*;

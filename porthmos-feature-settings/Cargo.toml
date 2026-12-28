@@ -1,0 +1,18 @@
+[package]
+name = "porthmos-feature-settings"
+description = "The settings feature: colour schemes, the theme file and the frontend's half of updates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+porthmos-core.workspace = true
+porthmos-update.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+porthmos-vfs.workspace = true
+tempfile.workspace = true
+tokio.workspace = true

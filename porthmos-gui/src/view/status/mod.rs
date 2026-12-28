@@ -15,7 +15,7 @@ use crate::geometry::{STATUS_BAR_HEIGHT, STATUS_HEIGHT};
 use crate::icons::{self, Icon};
 use crate::panel::Panel;
 use crate::shortcuts::Action;
-use crate::update_view::badge_text;
+use porthmos_feature_settings::update::badge::badge_text;
 use porthmos_ui::button::{self as ui, Kind, Size};
 
 const SEGMENT_GAP: f32 = 14.0;

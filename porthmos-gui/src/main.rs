@@ -58,7 +58,6 @@ mod testing;
 mod theme;
 mod tools;
 mod transfers;
-mod update_view;
 mod view;
 mod window_memory;
 mod workspace;
@@ -158,9 +157,11 @@ fn run_window() -> Result<()> {
 
 fn install_update(paths: &Paths, mode: porthmos_core::UpdateMode) {
     let identity = cli::app_identity();
-    match porthmos_core::apply_staged_update(paths, mode, &identity).exit_line(identity.product.program()) {
-        Some(porthmos_core::ExitLine::Out(line)) => println!("{line}"),
-        Some(porthmos_core::ExitLine::Err(line)) => eprintln!("{line}"),
+    match porthmos_feature_settings::update::apply_staged_update(paths, mode, &identity)
+        .exit_line(identity.product.program())
+    {
+        Some(porthmos_feature_settings::update::ExitLine::Out(line)) => println!("{line}"),
+        Some(porthmos_feature_settings::update::ExitLine::Err(line)) => eprintln!("{line}"),
         None => {}
     }
 }
@@ -174,7 +175,7 @@ fn run_update_command(check_only: bool) -> Result<()> {
         }
     };
     let runtime = tokio::runtime::Runtime::new()?;
-    match runtime.block_on(porthmos_core::run_update(&paths, check_only, &cli::app_identity())) {
+    match runtime.block_on(porthmos_feature_settings::update::run_update(&paths, check_only, &cli::app_identity())) {
         Ok(update) => {
             println!("{}", cli::describe_update(&update));
             Ok(())

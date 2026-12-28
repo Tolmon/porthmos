@@ -166,7 +166,7 @@ fn icons_for_a_light_background_lose_the_pale_greys_made_for_a_dark_one() {
 
 #[test]
 fn light_icons_get_dark_greys_that_stand_out_on_a_light_background() {
-    let ground = porthmos_core::theme::ColorScheme::light().bg;
+    let ground = porthmos_feature_settings::theme::ColorScheme::light().bg;
 
     for (_, replacement) in LIGHT_SWAPS.iter().filter(|(from, _)| ["#CED0D6", "#B4B8BF"].contains(from)) {
         let colour = porthmos_core::theme::Rgb::parse(replacement).unwrap();
