@@ -19,4 +19,4 @@ The local disk backend is [porthmos-lfs](https://github.com/Tolmon/porthmos-vfs/
 
 ## License
 
-MIT
+MIT OR Apache-2.0, at your option: see the `LICENSE-MIT` and `LICENSE-APACHE` files. Versions released earlier under MIT alone stay MIT; the dual licence covers new versions.

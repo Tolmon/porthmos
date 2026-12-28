@@ -1,3 +1,22 @@
+//! The local disk backend for [`porthmos_vfs`]: [`LocalFs`] implements its
+//! [`FileSystem`] trait.
+//!
+//! ```
+//! use porthmos_lfs::{LocalFs, from_os_path};
+//! use porthmos_vfs::FileSystem;
+//!
+//! # async fn example() -> Result<(), porthmos_vfs::ProtocolError> {
+//! let fs = LocalFs::new(std::env::temp_dir());
+//! let home = fs.home().await?;
+//! for entry in fs.list(&home).await? {
+//!     println!("{} {}", entry.name, entry.size);
+//! }
+//! # Ok(())
+//! # }
+//! ```
+
+#![warn(missing_docs)]
+
 mod attributes;
 mod in_use;
 mod os_path;
@@ -26,16 +45,19 @@ use porthmos_vfs::{
 };
 use tokio::io::AsyncSeekExt;
 
+/// The local file system as a [`FileSystem`].
 pub struct LocalFs {
     home: PathBuf,
     name_rules: NameRules,
 }
 
 impl LocalFs {
+    /// A file system whose [`home`](FileSystem::home) is `home`, with this platform's name rules.
     pub fn new(home: PathBuf) -> Self {
         Self { home, name_rules: platform_name_rules() }
     }
 
+    /// Replaces the rules for which file names are accepted.
     pub fn with_name_rules(mut self, rules: NameRules) -> Self {
         self.name_rules = rules;
         self
@@ -247,6 +269,7 @@ impl FileSystem for LocalFs {
     }
 }
 
+/// The entries of the folder `path`, with owners and symbolic link targets. Links are not followed.
 pub fn list(path: &Path) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     let mut resolver = attributes::AttributeResolver::new();
@@ -282,16 +305,19 @@ pub fn list(path: &Path) -> io::Result<Vec<Entry>> {
     Ok(entries)
 }
 
+/// Creates one folder. The parent must exist.
 pub fn create_directory(path: &Path) -> io::Result<()> {
     fs::create_dir(path)?;
     Ok(())
 }
 
+/// Renames or moves `from` to `to`, as [`std::fs::rename`] does.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)?;
     Ok(())
 }
 
+/// Deletes a file, a link or a folder with everything in it. A link is removed, never its target.
 pub fn delete(path: &Path) -> io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
 

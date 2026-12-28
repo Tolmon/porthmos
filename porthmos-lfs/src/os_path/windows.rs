@@ -28,6 +28,7 @@ fn prefix_segment(prefix: PrefixComponent<'_>) -> OsString {
     }
 }
 
+/// The operating system path for `path`, without checking it; see [`checked_os_path`](crate::checked_os_path).
 pub fn to_os_path(path: &VfsPath) -> PathBuf {
     let mut segments = path.segments().peekable();
     let mut os_path = PathBuf::new();
@@ -41,6 +42,7 @@ pub fn to_os_path(path: &VfsPath) -> PathBuf {
     os_path
 }
 
+/// The [`VfsPath`] for an operating system path.
 pub fn from_os_path(path: &Path) -> VfsPath {
     let segments = path.components().filter_map(|component| match component {
         Component::Normal(name) => Some(name.to_os_string()),
