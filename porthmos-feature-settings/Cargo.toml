@@ -4,6 +4,7 @@ description = "The settings feature: colour schemes, the theme file and the fron
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 repository.workspace = true
 
 [dependencies]
