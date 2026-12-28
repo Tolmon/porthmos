@@ -5,7 +5,7 @@
 # Porthmos
 
 [![CI](https://github.com/Tolmon/porthmos/actions/workflows/ci.yml/badge.svg?branch=development)](https://github.com/Tolmon/porthmos/actions/workflows/ci.yml)
-[![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-blue.svg)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
 
 A desktop app for working with your servers: a file manager with local files
 on one side and a remote connection on the other, a terminal in the same
@@ -75,9 +75,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in
 ## License
 
 Porthmos is source-available, not open source, under the
-[PolyForm Strict License 1.0.0](LICENSE). It allows use for noncommercial
-purposes; it does not allow distributing the software, or making changes or new
-works based on it. The license text is what applies.
+[PolyForm Noncommercial License 1.0.0](LICENSE). You may use, change and share it
+for noncommercial purposes; commercial use is not allowed. The license text is
+what applies.
 
 Versions published earlier under MIT stay MIT; this license covers new versions
 only. Third-party components keep their own licenses.

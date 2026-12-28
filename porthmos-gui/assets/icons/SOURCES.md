@@ -55,7 +55,7 @@ JetBrains product logos and trademarks are not used.
 
 Not vendored because the upstream file has no license header: fileTypes/c, cpp, h, Csharp, swiftLang, jupyter, rst. Those file types use the generic text icon.
 
-Drawn for Porthmos (PolyForm Strict License 1.0.0, same as the project; each file carries that in its header):
+Drawn for Porthmos (PolyForm Noncommercial License 1.0.0, same as the project; each file carries that in its header):
 
 | file | what it is |
 |---|---|

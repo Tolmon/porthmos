@@ -73,9 +73,7 @@ Use [Conventional Commits](https://www.conventionalcommits.org/):
 ## License
 
 Porthmos is source-available, not open source, under the
-[PolyForm Strict License 1.0.0](LICENSE), which does not let you change the
-software. As a separate permission, you may fork this repository and change the
-code only to prepare and submit a contribution to it.
+[PolyForm Noncommercial License 1.0.0](LICENSE).
 
 By submitting a contribution you confirm that you have the right to submit it,
 and you grant Smyrnis Giannis a perpetual, worldwide, royalty-free, irrevocable
