@@ -1,6 +1,7 @@
 mod arguments;
 mod broker;
 mod desk;
+mod error_codes;
 mod quote;
 mod registry;
 mod sink;
