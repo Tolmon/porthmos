@@ -5213,7 +5213,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-rustls",
- "tracing",
  "unftp-core",
  "unftp-sbe-fs",
 ]
