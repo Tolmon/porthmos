@@ -2,7 +2,7 @@
 //!
 //! Every text comes in as a string, so the app keeps its own translations. A state is described once
 //! ([`State`]) and drawn in the placement that fits: [`page`] (whole body), [`inline`] (one panel) or
-//! [`banner`] (a strip above the page). Colour is never the only signal: each kind has its own icon and words.
+//! [`banner`] (a strip above the page; [`banners`] limits a stack of them). Colour is never the only signal: each kind has its own icon and words.
 
 mod icon;
 
@@ -21,6 +21,7 @@ use crate::{radius, size, spacing, spinner, text as scale};
 const PAGE_WIDTH: f32 = 480.0;
 const PAGE_ICON: f32 = 32.0;
 const EDGE: f32 = 2.0;
+const BANNERS_SHOWN: usize = 2;
 
 /// What a state says; decides its colour and icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -345,6 +346,28 @@ pub fn banner<'a, M: Clone + 'a>(
         .width(Length::Fill)
         .style(move |_| container::Style { background: Some(Background::Color(ground)), ..Default::default() })
         .into()
+}
+
+/// The banners of one page, at most two: unreachable ones first, the others in the order given. The rest
+/// become one line, whose words `more` makes from their number (which can be 1).
+pub fn banners<'a, M: Clone + 'a>(
+    states: Vec<(State<M>, Option<Collapse<M>>)>, more: impl FnOnce(usize) -> String, palette: &Palette,
+) -> Vec<Element<'a, M>> {
+    let (shown, hidden) = stack(states, |(state, _)| state.kind);
+    let mut views: Vec<_> = shown.into_iter().map(|(state, collapse)| banner(state, collapse, palette)).collect();
+    if hidden > 0 {
+        views.push(banner(State::new(Kind::Info, more(hidden)), None, palette));
+    }
+    views
+}
+
+/// The items to show, highest rank first, and how many are left out.
+fn stack<T>(mut items: Vec<T>, kind: impl Fn(&T) -> Kind) -> (Vec<T>, usize) {
+    // A stable sort, so equal ranks keep the caller's order.
+    items.sort_by_key(|item| kind(item) != Kind::Unreachable);
+    let hidden = items.len().saturating_sub(BANNERS_SHOWN);
+    items.truncate(BANNERS_SHOWN);
+    (items, hidden)
 }
 
 /// The loading state. Draws nothing for the first 150 ms; adds the slow note after 10 s. At 60 s
