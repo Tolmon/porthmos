@@ -9,6 +9,9 @@ The repository is a Cargo workspace:
   bastion hosts and connections through HTTP, SOCKS or command proxies), host
   keys, `~/.ssh/config` discovery and the `ssh` terminal hand-off, shared by the
   SFTP and SCP protocols. Lives in the `porthmos-access` repository with `porthmos-tunnel` and `porthmos-keys`, used by tag; `scripts/link-access.sh` links a local checkout.
+- `porthmos-exec-runner` — offers an `Exec` (from `porthmos-common`) to the
+  code that still asks for a `CommandRunner`; SFTP and SCP run commands through
+  `SshExec` with it.
 - `porthmos-tls` — certificate trust shared by the FTPS and WebDAV protocols.
 - `protocols/` — one crate per remote protocol:
   - `protocols/sftp` (`porthmos-sftp`) — SFTP.

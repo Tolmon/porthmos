@@ -5057,8 +5057,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-audit"
-version = "0.3.1"
-source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.3.1#923dbc30ea02f9dadc44151f44a06cf8287ec283"
+version = "0.4.0"
+source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.4.0#86cd0fd7b720985534aad6b6b83394d345ba8b2b"
 dependencies = [
  "chrono",
  "serde",
@@ -5129,6 +5129,37 @@ dependencies = [
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
  "zeroize",
+]
+
+[[package]]
+name = "porthmos-error"
+version = "0.4.0"
+source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.4.0#86cd0fd7b720985534aad6b6b83394d345ba8b2b"
+dependencies = [
+ "serde",
+ "tracing",
+]
+
+[[package]]
+name = "porthmos-exec"
+version = "0.4.0"
+source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.4.0#86cd0fd7b720985534aad6b6b83394d345ba8b2b"
+dependencies = [
+ "async-trait",
+ "porthmos-error",
+ "porthmos-ops",
+ "tokio",
+]
+
+[[package]]
+name = "porthmos-exec-runner"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "anyhow",
+ "porthmos-error",
+ "porthmos-exec",
+ "porthmos-vfs",
+ "tokio",
 ]
 
 [[package]]
@@ -5236,8 +5267,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-keys"
-version = "0.1.0"
-source = "git+https://github.com/Tolmon/porthmos-access?tag=v0.1.0#e0848b7e2b732aa5af587db240cd5b61179de998"
+version = "0.2.0"
+source = "git+https://github.com/Tolmon/porthmos-access?tag=v0.2.0#b4c650dda4f5b91fe9990e6d00c8586ad6a12033"
 dependencies = [
  "anyhow",
  "rand 0.10.2",
@@ -5264,8 +5295,8 @@ version = "2026.5.0-dev.4"
 
 [[package]]
 name = "porthmos-ops"
-version = "0.3.1"
-source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.3.1#923dbc30ea02f9dadc44151f44a06cf8287ec283"
+version = "0.4.0"
+source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.4.0#86cd0fd7b720985534aad6b6b83394d345ba8b2b"
 dependencies = [
  "serde",
  "serde_json",
@@ -5294,8 +5325,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-redact"
-version = "0.3.1"
-source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.3.1#923dbc30ea02f9dadc44151f44a06cf8287ec283"
+version = "0.4.0"
+source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.4.0#86cd0fd7b720985534aad6b6b83394d345ba8b2b"
 dependencies = [
  "regex",
 ]
@@ -5337,6 +5368,7 @@ name = "porthmos-scp"
 version = "2026.5.0-dev.4"
 dependencies = [
  "anyhow",
+ "porthmos-exec-runner",
  "porthmos-lfs",
  "porthmos-ssh",
  "porthmos-vfs",
@@ -5351,6 +5383,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "futures-util",
+ "porthmos-exec-runner",
  "porthmos-ssh",
  "porthmos-vfs",
  "russh",
@@ -5362,13 +5395,15 @@ dependencies = [
 
 [[package]]
 name = "porthmos-ssh"
-version = "0.1.0"
-source = "git+https://github.com/Tolmon/porthmos-access?tag=v0.1.0#e0848b7e2b732aa5af587db240cd5b61179de998"
+version = "0.2.0"
+source = "git+https://github.com/Tolmon/porthmos-access?tag=v0.2.0#b4c650dda4f5b91fe9990e6d00c8586ad6a12033"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "gethostname",
  "libc",
+ "porthmos-error",
+ "porthmos-exec",
  "porthmos-vfs",
  "russh",
  "sha1 0.10.7",
@@ -5408,8 +5443,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-tunnel"
-version = "0.1.0"
-source = "git+https://github.com/Tolmon/porthmos-access?tag=v0.1.0#e0848b7e2b732aa5af587db240cd5b61179de998"
+version = "0.2.0"
+source = "git+https://github.com/Tolmon/porthmos-access?tag=v0.2.0#b4c650dda4f5b91fe9990e6d00c8586ad6a12033"
 dependencies = [
  "porthmos-vfs",
  "tokio",
