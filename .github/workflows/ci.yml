@@ -4,6 +4,12 @@ on:
   push:
     branches: [main, development]
   pull_request:
+  workflow_dispatch:
+
+# A new push to a pull request replaces its running checks. Runs on a branch are all kept.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -14,6 +20,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
@@ -34,10 +42,11 @@ jobs:
           fi
 
   os:
+    # macOS runners are scarce, so it runs after the merge and on demand, not on pull requests.
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -45,6 +54,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
 
@@ -55,6 +66,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo package --workspace
       - run: cargo doc --workspace --no-deps --all-features
         env:
@@ -67,6 +80,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.89
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check --workspace --all-targets --all-features
 
   downstream:
@@ -85,6 +100,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: desktop
       - name: Check the desktop against this pull request
         id: check
@@ -114,6 +130,8 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-semver-checks
@@ -127,3 +145,16 @@ jobs:
           done
           echo "baseline: $tag"
           cargo semver-checks --baseline-rev "$tag" "${packages[@]}"
+
+  ci:
+    # The one check to require. A skipped job passes; a failed or cancelled one does not.
+    if: always()
+    needs: [test, os, package, msrv, downstream, semver]
+    runs-on: ubuntu-latest
+    steps:
+      # Only success or skipped pass: a job no runner picked up reports neither failure nor cancelled.
+      - env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          echo "$RESULTS"
+          ! tr ',' '\n' <<<"$RESULTS" | grep -qvxE 'success|skipped'
