@@ -20,8 +20,6 @@ ignore = [
     { id = "RUSTSEC-2026-0546", reason = "No fix in zip 8; 9.x is a major bump in Cargo.toml. porthmos-update only opens entries by index and copies one to a path it chose: no extract(), no ZipStreamReader, no AES or legacy-zip features. Review by 2027-03-15." },
     { id = "RUSTSEC-2026-0547", reason = "No fix in zip 8; 9.x is a major bump in Cargo.toml. porthmos-update only opens entries by index and copies one to a path it chose: no extract(), no ZipStreamReader, no AES or legacy-zip features. Review by 2027-03-15." },
     { id = "RUSTSEC-2026-0548", reason = "No fix in zip 8; 9.x is a major bump in Cargo.toml. porthmos-update only opens entries by index and copies one to a path it chose: no extract(), no ZipStreamReader, no AES or legacy-zip features. Review by 2027-03-15." },
-    { id = "RUSTSEC-2026-0495", reason = "Fixed in russh 0.65, which needs new tags of porthmos-access too. The flaw is in russh's SSH agent server, which nothing here runs. Review by 2027-03-15." },
-    { id = "RUSTSEC-2023-0071", reason = "rsa 0.10.0-rc.18 is pinned by russh and ssh-key; no lockfile update reaches the fix. RSA keys used for SSH login keep a timing side channel. Review by 2027-03-15." },
     { id = "RUSTSEC-2026-0253", reason = "Fixed in lru 0.18.2; 0.16 is held by iced 0.14 (cryoglyph). Needs a key whose Drop panics inside a glyph cache. Review by 2027-03-15." },
     { id = "RUSTSEC-2024-0429", reason = "glib 0.18 comes from the gtk3 stack of the drag crate. Porthmos does not use VariantStrIter. Review by 2027-03-15." },
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not known vulnerable. Replacing it with jiff or time is its own change. Review by 2027-03-15." },
