@@ -1,3 +1,17 @@
+//! An async file system contract for local and remote backends.
+//!
+//! A backend implements [`FileSystem`]; paths are [`VfsPath`]s and failures are [`ProtocolError`]s.
+//! The `testing` feature adds fake backends. The local disk backend is the `porthmos-lfs` crate.
+//!
+//! ```
+//! use porthmos_vfs::{FileSystem, ProtocolError, VfsPath};
+//!
+//! // Works with any backend.
+//! async fn total_size(fs: &dyn FileSystem, dir: &VfsPath) -> Result<u64, ProtocolError> {
+//!     Ok(fs.list(dir).await?.iter().map(|entry| entry.size).sum())
+//! }
+//! ```
+
 mod command;
 mod entry;
 mod error;
