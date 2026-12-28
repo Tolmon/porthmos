@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 porthmos-core.workspace = true
+porthmos-error.workspace = true
 porthmos-kernel.workspace = true
 porthmos-monitor.workspace = true
 porthmos-vfs.workspace = true

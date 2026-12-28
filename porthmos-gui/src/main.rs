@@ -22,6 +22,7 @@ mod drag;
 mod drawer;
 mod editing;
 mod entries;
+mod error_codes;
 mod features;
 mod geometry;
 mod health_view;
