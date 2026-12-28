@@ -5075,6 +5075,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "porthmos-audit",
+ "porthmos-error",
  "porthmos-monitor",
  "porthmos-ops",
  "porthmos-redact",
