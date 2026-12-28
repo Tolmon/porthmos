@@ -14,7 +14,7 @@ fn io_permission_denied_maps_to_the_permission_denied_kind() {
 
 #[test]
 fn display_is_the_underlying_message_so_user_text_does_not_change() {
-    let error = ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("No such file"));
+    let error = ProtocolError::new(ErrorKind::Other, "No such file");
     assert_eq!(error.to_string(), "No such file");
 }
 
@@ -27,4 +27,13 @@ fn io_errors_about_what_is_already_there_keep_their_kind() {
     ] {
         assert_eq!(ProtocolError::from(std::io::Error::from(io)).kind(), kind);
     }
+}
+
+#[test]
+fn the_cause_is_any_standard_error_and_can_be_downcast() {
+    let error = ProtocolError::new(ErrorKind::Connect, std::io::Error::from(std::io::ErrorKind::ConnectionRefused));
+
+    let cause = std::error::Error::source(&error).and_then(|cause| cause.downcast_ref::<std::io::Error>());
+
+    assert_eq!(cause.map(std::io::Error::kind), Some(std::io::ErrorKind::ConnectionRefused));
 }

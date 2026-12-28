@@ -20,11 +20,11 @@ pub enum ErrorKind {
 #[derive(Debug)]
 pub struct ProtocolError {
     kind: ErrorKind,
-    source: anyhow::Error,
+    source: Box<dyn std::error::Error + Send + Sync>,
 }
 
 impl ProtocolError {
-    pub fn new(kind: ErrorKind, source: impl Into<anyhow::Error>) -> Self {
+    pub fn new(kind: ErrorKind, source: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
         Self { kind, source: source.into() }
     }
 
@@ -56,12 +56,6 @@ impl From<std::io::Error> for ProtocolError {
             _ => ErrorKind::Other,
         };
         Self::new(kind, error)
-    }
-}
-
-impl From<anyhow::Error> for ProtocolError {
-    fn from(error: anyhow::Error) -> Self {
-        Self::new(ErrorKind::Other, error)
     }
 }
 

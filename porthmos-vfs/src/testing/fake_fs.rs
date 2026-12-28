@@ -88,7 +88,7 @@ fn metadata_of(node: &Node) -> Metadata {
 }
 
 fn not_found(path: &VfsPath) -> ProtocolError {
-    ProtocolError::new(ErrorKind::NotFound, anyhow::anyhow!("No such file: {}", path))
+    ProtocolError::new(ErrorKind::NotFound, format!("No such file: {}", path))
 }
 
 fn name_of(path: &VfsPath) -> String {
@@ -434,10 +434,7 @@ impl FileSystem for FakeFs {
         &self, _term: &str, _size: ShellSize, _env: &[(&str, &str)],
     ) -> Result<ShellStream, ProtocolError> {
         let Some(sizes) = self.shell_sizes.clone() else {
-            return Err(ProtocolError::new(
-                ErrorKind::Unsupported,
-                anyhow::anyhow!("this connection can't open a terminal"),
-            ));
+            return Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't open a terminal"));
         };
         let (written, mut incoming) = tokio::io::duplex(64 * 1024);
         let (mut outgoing, output) = tokio::io::duplex(64 * 1024);
@@ -468,10 +465,7 @@ impl FileSystem for FakeFs {
 
     async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {
         if !self.time_support {
-            return Err(ProtocolError::new(
-                ErrorKind::Unsupported,
-                anyhow::anyhow!("this connection can't set modification times"),
-            ));
+            return Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't set modification times"));
         }
         let mut tree = self.tree.lock().unwrap();
         match tree.nodes.get_mut(path) {
@@ -489,14 +483,11 @@ impl FileSystem for FakeFs {
 
     async fn set_permissions(&self, path: &VfsPath, mode: u32) -> Result<(), ProtocolError> {
         if !self.permission_support {
-            return Err(ProtocolError::new(
-                ErrorKind::Unsupported,
-                anyhow::anyhow!("this connection can't set permissions"),
-            ));
+            return Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't set permissions"));
         }
         let mut tree = self.tree.lock().unwrap();
         if tree.refused_permissions.contains(path) {
-            return Err(ProtocolError::new(ErrorKind::PermissionDenied, anyhow::anyhow!("permission change refused")));
+            return Err(ProtocolError::new(ErrorKind::PermissionDenied, "permission change refused"));
         }
         match tree.nodes.get_mut(path) {
             Some(Node::File { mode: stored, .. }) => {
@@ -564,7 +555,7 @@ impl FileSystem for FakeFs {
     async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
         let tree = self.tree.lock().unwrap();
         if let Some(kind) = tree.failing_read_dirs.get(dir) {
-            return Err(ProtocolError::new(*kind, anyhow::anyhow!("Directory listing failed")));
+            return Err(ProtocolError::new(*kind, "Directory listing failed"));
         }
         if !tree.is_dir(dir) {
             return Err(not_found(dir));
@@ -583,7 +574,7 @@ impl FileSystem for FakeFs {
         }
         let tree = self.tree.lock().unwrap();
         if tree.denied_stats.contains(path) {
-            return Err(ProtocolError::new(ErrorKind::PermissionDenied, anyhow::anyhow!("permission denied")));
+            return Err(ProtocolError::new(ErrorKind::PermissionDenied, "permission denied"));
         }
         tree.resolve(path).map(metadata_of).ok_or_else(|| not_found(path))
     }
@@ -594,7 +585,7 @@ impl FileSystem for FakeFs {
             return Err(not_found(path));
         }
         if tree.nodes.contains_key(path) {
-            return Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("File exists")));
+            return Err(ProtocolError::new(ErrorKind::Other, "File exists"));
         }
         tree.nodes.insert(path.clone(), Node::Dir);
         Ok(())
@@ -623,26 +614,26 @@ impl FileSystem for FakeFs {
                 tree.nodes.remove(path);
                 Ok(())
             }
-            Some(Node::Dir) => Err(ProtocolError::new(ErrorKind::IsADirectory, anyhow::anyhow!("Is a directory"))),
+            Some(Node::Dir) => Err(ProtocolError::new(ErrorKind::IsADirectory, "Is a directory")),
             None => Err(not_found(path)),
         }
     }
 
     async fn remove_dir(&self, path: &VfsPath) -> Result<(), ProtocolError> {
         if !self.remove_dir_support {
-            return Err(ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("remove_dir is not supported")));
+            return Err(ProtocolError::new(ErrorKind::Unsupported, "remove_dir is not supported"));
         }
         let mut tree = self.tree.lock().unwrap();
         match tree.nodes.get(path) {
             None => Err(not_found(path)),
             Some(Node::Dir) if !tree.children(path).is_empty() => {
-                Err(ProtocolError::new(ErrorKind::NotEmpty, anyhow::anyhow!("{} is not empty", path)))
+                Err(ProtocolError::new(ErrorKind::NotEmpty, format!("{} is not empty", path)))
             }
             Some(Node::Dir) => {
                 tree.nodes.remove(path);
                 Ok(())
             }
-            Some(_) => Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("{} is not a folder", path))),
+            Some(_) => Err(ProtocolError::new(ErrorKind::Other, format!("{} is not a folder", path))),
         }
     }
 
@@ -652,7 +643,7 @@ impl FileSystem for FakeFs {
             return Err(not_found(path));
         }
         if tree.refused_deletes.contains(path) {
-            return Err(ProtocolError::new(ErrorKind::PermissionDenied, anyhow::anyhow!("{} can't be deleted", path)));
+            return Err(ProtocolError::new(ErrorKind::PermissionDenied, format!("{} can't be deleted", path)));
         }
         tree.nodes.retain(|candidate, _| !candidate.starts_with(path));
         Ok(())
@@ -669,14 +660,14 @@ impl FileSystem for FakeFs {
         }
         let tree = self.tree.lock().unwrap();
         if tree.failing_free_space {
-            return Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("free space unavailable")));
+            return Err(ProtocolError::new(ErrorKind::Other, "free space unavailable"));
         }
         Ok(tree.free_space)
     }
 
     async fn home(&self) -> Result<VfsPath, ProtocolError> {
         if self.tree.lock().unwrap().failing_home {
-            return Err(ProtocolError::new(ErrorKind::PermissionDenied, anyhow::anyhow!("Permission denied")));
+            return Err(ProtocolError::new(ErrorKind::PermissionDenied, "Permission denied"));
         }
         Ok(self.home.clone())
     }
@@ -684,7 +675,7 @@ impl FileSystem for FakeFs {
     async fn open_read(&self, path: &VfsPath, offset: u64) -> Result<Reader, ProtocolError> {
         let tree = self.tree.lock().unwrap();
         if tree.unopenable.contains(path) {
-            return Err(ProtocolError::new(ErrorKind::PermissionDenied, anyhow::anyhow!("Permission denied")));
+            return Err(ProtocolError::new(ErrorKind::PermissionDenied, "Permission denied"));
         }
         if tree.failing_reads.contains(path) {
             return Ok(Box::new(FailingReader));

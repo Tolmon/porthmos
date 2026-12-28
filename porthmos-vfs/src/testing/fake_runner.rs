@@ -9,7 +9,6 @@ use std::{
     time::Duration,
 };
 
-use anyhow::anyhow;
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncWriteExt, DuplexStream, ReadBuf};
 
@@ -140,7 +139,7 @@ impl CommandRunner for FakeRunner {
         match answer {
             None => Ok(CommandOutput::default()),
             Some(Answer::Output(output)) => Ok(output),
-            Some(Answer::Failure(kind, text)) => Err(ProtocolError::new(kind, anyhow!("{text}"))),
+            Some(Answer::Failure(kind, text)) => Err(ProtocolError::new(kind, text.to_string())),
         }
     }
 
@@ -152,7 +151,7 @@ impl CommandRunner for FakeRunner {
             state.shells.push(command.to_string());
             match state.streams.pop_front() {
                 Some(Ok(scripted)) => scripted,
-                Some(Err((kind, text))) => return Err(ProtocolError::new(kind, anyhow!("{text}"))),
+                Some(Err((kind, text))) => return Err(ProtocolError::new(kind, text.to_string())),
                 None => (
                     ScriptedStream {
                         chunks: Vec::new(),

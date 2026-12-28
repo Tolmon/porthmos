@@ -348,7 +348,7 @@ async fn a_filesystem_has_no_server_info_by_default() {
         }
 
         async fn stat(&self, _: &VfsPath) -> Result<crate::Metadata, crate::ProtocolError> {
-            Err(crate::ProtocolError::new(ErrorKind::NotFound, anyhow::anyhow!("none")))
+            Err(crate::ProtocolError::new(ErrorKind::NotFound, "none"))
         }
 
         async fn create_dir(&self, _: &VfsPath) -> Result<(), crate::ProtocolError> {
@@ -372,11 +372,11 @@ async fn a_filesystem_has_no_server_info_by_default() {
         }
 
         async fn open_read(&self, _: &VfsPath, _: u64) -> Result<crate::Reader, crate::ProtocolError> {
-            Err(crate::ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("none")))
+            Err(crate::ProtocolError::new(ErrorKind::Unsupported, "none"))
         }
 
         async fn open_write(&self, _: &VfsPath, _: u64) -> Result<crate::Writer, crate::ProtocolError> {
-            Err(crate::ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("none")))
+            Err(crate::ProtocolError::new(ErrorKind::Unsupported, "none"))
         }
     }
 
@@ -563,10 +563,10 @@ impl FileSystem for Bare {
         Ok(VfsPath::new("/"))
     }
     async fn open_read(&self, _path: &VfsPath, _offset: u64) -> Result<crate::Reader, crate::ProtocolError> {
-        Err(crate::ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("no reads")))
+        Err(crate::ProtocolError::new(ErrorKind::Unsupported, "no reads"))
     }
     async fn open_write(&self, _path: &VfsPath, _offset: u64) -> Result<crate::Writer, crate::ProtocolError> {
-        Err(crate::ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("no writes")))
+        Err(crate::ProtocolError::new(ErrorKind::Unsupported, "no writes"))
     }
 }
 
@@ -790,7 +790,7 @@ struct EchoForwarder;
 impl crate::PortForwarder for EchoForwarder {
     async fn connect(&self, host: &str, port: u16) -> Result<crate::ForwardStream, ProtocolError> {
         if host == "refused" {
-            return Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("connection refused")));
+            return Err(ProtocolError::new(ErrorKind::Other, "connection refused"));
         }
         let (client, mut server) = tokio::io::duplex(1024);
         tokio::spawn(async move {
@@ -833,7 +833,7 @@ struct ConnectOnly;
 #[async_trait::async_trait]
 impl crate::PortForwarder for ConnectOnly {
     async fn connect(&self, _host: &str, _port: u16) -> Result<crate::ForwardStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("no")))
+        Err(ProtocolError::new(ErrorKind::Other, "no"))
     }
 }
 
@@ -986,7 +986,7 @@ async fn a_hanging_fake_runner_never_answers() {
 async fn an_error_answer_is_returned_as_an_error_and_repeats() {
     use crate::CommandRunner;
     let runner = crate::testing::FakeRunner::new();
-    runner.push(Err(ProtocolError::new(ErrorKind::Connect, anyhow::anyhow!("channel refused"))));
+    runner.push(Err(ProtocolError::new(ErrorKind::Connect, "channel refused")));
 
     for _ in 0..2 {
         let error = runner.run("x").await.expect_err("an error");
@@ -1132,7 +1132,7 @@ async fn open_stream_records_the_command_or_its_input_like_run_with_input() {
 async fn a_scripted_open_failure_is_returned_once_in_order() {
     use crate::{CommandRunner, ErrorKind, ProtocolError, testing::ScriptedStream};
     let runner = crate::testing::FakeRunner::new();
-    runner.push_stream_failure(ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("no exec")));
+    runner.push_stream_failure(ProtocolError::new(ErrorKind::Unsupported, "no exec"));
     runner.push_stream(ScriptedStream { chunks: Vec::new(), delay: None, end: crate::StreamEnd::default() });
 
     let refused = runner.open_stream("sh -s", b"script").await.err().unwrap();

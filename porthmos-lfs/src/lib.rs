@@ -95,7 +95,7 @@ async fn blocking<T: Send + 'static>(
 ) -> Result<T, ProtocolError> {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|join_error| ProtocolError::from(anyhow::Error::from(join_error)))?
+        .map_err(|join_error| ProtocolError::new(porthmos_vfs::ErrorKind::Other, join_error))?
         .map_err(explain)
 }
 

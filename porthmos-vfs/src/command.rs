@@ -1,4 +1,3 @@
-use anyhow::anyhow;
 use async_trait::async_trait;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -34,10 +33,10 @@ pub trait CommandRunner: Send + Sync {
     }
 
     async fn open_stream(&self, _command: &str, _input: &[u8]) -> Result<CommandStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, anyhow!("this connection can't follow a command")))
+        Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't follow a command"))
     }
 
     async fn open_sink(&self, _command: &str) -> Result<Box<dyn AsyncWrite + Send + Unpin>, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, anyhow!("this connection can't send data to a command")))
+        Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't send data to a command"))
     }
 }
