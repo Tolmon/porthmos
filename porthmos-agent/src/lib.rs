@@ -2,6 +2,7 @@ mod agent;
 mod cancel;
 mod cap;
 mod config;
+mod error_codes;
 mod event;
 mod gate;
 mod host;

@@ -10,6 +10,7 @@ repository.workspace = true
 testing = ["porthmos-provider/testing"]
 
 [dependencies]
+porthmos-error.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 porthmos-provider.workspace = true
