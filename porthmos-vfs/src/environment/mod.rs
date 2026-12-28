@@ -1,40 +1,11 @@
-use std::{collections::BTreeMap, ffi::OsString, fmt, path::PathBuf, sync::Arc};
+use std::{ffi::OsString, fmt, path::PathBuf};
 
-use async_trait::async_trait;
-
-use crate::{ConnectionForm, FileSystem, Prompter, ProtocolError, VfsPath};
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct Target {
-    pub name: String,
-    pub host: String,
-    pub port: u16,
-    pub username: String,
-    pub password: Option<String>,
-    pub options: BTreeMap<String, String>,
-}
-
-impl Target {
-    pub fn option(&self, key: &str) -> Option<&str> {
-        self.options.get(key).map(String::as_str)
-    }
-}
-
-impl fmt::Debug for Target {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Target")
-            .field("name", &self.name)
-            .field("host", &self.host)
-            .field("port", &self.port)
-            .field("username", &self.username)
-            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
-            .field("options", &self.options.keys().collect::<Vec<_>>())
-            .finish()
-    }
-}
+use crate::VfsPath;
 
 const FALLBACK_SHELL: &str = "/bin/sh";
+
 const CHANGE_AND_EXEC: &str = r#"cd -- "$1" && exec "$2" -l"#;
+
 const LAUNCHABLE_EXTENSIONS: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -181,30 +152,6 @@ impl fmt::Debug for ShellInvocation {
             .field("args", &self.args)
             .field("env", &redacted_env)
             .finish()
-    }
-}
-
-#[async_trait]
-pub trait Protocol: Send + Sync {
-    fn id(&self) -> &'static str;
-    fn display_name(&self) -> &'static str;
-    fn description(&self) -> &'static str {
-        ""
-    }
-    fn limits_note(&self) -> Option<&'static str> {
-        None
-    }
-    fn default_port(&self) -> u16;
-    fn connection_form(&self) -> ConnectionForm {
-        ConnectionForm::standard(self.default_port())
-    }
-    fn discover(&self, _env: &Environment) -> Result<Vec<Target>, ProtocolError> {
-        Ok(Vec::new())
-    }
-    async fn connect(&self, target: &Target, prompter: &mut dyn Prompter)
-    -> Result<Arc<dyn FileSystem>, ProtocolError>;
-    fn shell_command(&self, _target: &Target, _env: &Environment) -> Option<ShellInvocation> {
-        None
     }
 }
 
