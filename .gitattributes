@@ -4,3 +4,4 @@ porthmos-monitor/tests/fixtures/*.txt text eol=lf
 porthmos-broker/src/tools/fixtures/*.txt text eol=lf
 porthmos-provider/src/**/fixtures/*.sse text eol=lf
 config/config.example.toml text eol=lf
+porthmos-core/src/engine/handlers/audit/fixtures/*.jsonl text eol=lf
