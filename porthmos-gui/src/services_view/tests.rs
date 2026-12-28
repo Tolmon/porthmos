@@ -341,7 +341,7 @@ fn every_active_and_boot_state_has_a_text() {
 #[test]
 fn state_colours_are_roles_and_every_state_has_a_word_and_a_glyph() {
     use crate::theme::{ThemeSettings, palette_for};
-    use porthmos_core::theme::ColorScheme;
+    use porthmos_feature_settings::theme::ColorScheme;
     for scheme in [ColorScheme::dark(), ColorScheme::light(), ColorScheme::high_contrast()] {
         let palette = palette_for(&ThemeSettings::default().with_scheme(scheme));
         let failed = unit("a.service", ActiveState::Failed, "failed", None);

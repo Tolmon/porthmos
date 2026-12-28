@@ -9,7 +9,7 @@ use porthmos_ui::table::{column_header, table_row};
 use super::button::{Look, hinted_if, text_button};
 use super::text_fit::fit;
 use super::{bold_label, hairline_across, label, wrapped_label};
-use crate::app::{App, AuditSide, Message};
+use crate::app::{App, AuditSide, Message, audit_field as field};
 use crate::theme::Palette;
 use crate::view::spacing::{MD, SM, XS};
 
@@ -64,6 +64,7 @@ pub fn outcome_text(outcome: AuditOutcome) -> String {
         AuditOutcome::Approved => "gui.audit.outcome.approved",
         AuditOutcome::Declined => "gui.audit.outcome.declined",
         AuditOutcome::Requested => "gui.audit.outcome.requested",
+        _ => return "\u{2014}".to_string(),
     })
 }
 
@@ -101,10 +102,11 @@ pub fn columns(record: &AuditRecord) -> [String; 4] {
     let when = record.time.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string();
     let who = match &record.actor {
         AuditActor::User => tr("You"),
-        AuditActor::System => "Porthmos".to_string(),
         AuditActor::Agent(_) => tr("Agent"),
+        // The log's own markers.
+        _ => "Porthmos".to_string(),
     };
-    let place = [record.connection.as_str(), record.environment.as_str()];
+    let place = [field(record, "connection"), field(record, "environment")];
     let mut parts = place.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>();
     parts.dedup();
     let place = parts.join(" \u{b7} ");
@@ -140,8 +142,9 @@ fn entry<'a>(record: &AuditRecord, palette: &Palette) -> Element<'a, Message> {
     ]
     .spacing(SM)
     .align_y(Alignment::Center);
-    let short = fit(&record.summary, SUMMARY_CELLS);
-    let hint = (short != record.summary).then(|| record.summary.clone());
+    let full = field(record, "summary");
+    let short = fit(full, SUMMARY_CELLS);
+    let hint = (short != full).then(|| full.to_string());
     let summary = hinted_if(label(short, palette.fg_dim).into(), hint, tooltip::Position::Bottom, palette);
     let indent = iced::Padding { left: DETAIL_INDENT + SM, bottom: XS, ..iced::Padding::ZERO };
     column![table_row(line, false, palette), container(summary).padding(indent).width(Length::Fill).clip(true)].into()

@@ -69,7 +69,7 @@ fn reading_runner() -> Arc<FakeRunner> {
 }
 
 fn host(broker: Arc<Broker>, tier: Option<Tier>, runner: Arc<FakeRunner>) -> CoreToolHost {
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     CoreToolHost::new(broker, "box".to_string(), tier, Mode::Auto, runner, rules, Arc::new(NeverConsent))
 }
 
@@ -151,7 +151,7 @@ async fn a_call_runs_through_the_broker_as_the_assistant() {
     let entries = sink.entries();
     assert_eq!(entries.iter().map(|entry| entry.outcome).collect::<Vec<_>>(), [Outcome::Requested, Outcome::Ok]);
     assert!(entries.iter().all(|entry| entry.actor == Actor::Agent("assistant".to_string())));
-    assert!(entries.iter().all(|entry| entry.connection == "box" && entry.environment == "dev"));
+    assert!(entries.iter().all(|entry| entry.payload["connection"] == "box" && entry.payload["environment"] == "dev"));
 }
 
 #[tokio::test]

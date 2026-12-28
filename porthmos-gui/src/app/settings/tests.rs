@@ -717,7 +717,8 @@ fn a_failed_save_leaves_the_reconnect_setting_unchanged_and_tells_core_nothing()
 }
 
 mod theme_base {
-    use porthmos_core::theme::{ColorScheme, Rgb, ThemeBase};
+    use porthmos_core::theme::{Rgb, ThemeBase};
+    use porthmos_feature_settings::theme::ColorScheme;
 
     use super::*;
 
@@ -2050,7 +2051,8 @@ fn a_value_that_cannot_be_saved_is_still_reported_after_moving_on() {
 }
 
 mod look_and_density {
-    use porthmos_core::theme::{ACCENT_CHOICES, ThemeBase};
+    use porthmos_core::theme::ThemeBase;
+    use porthmos_feature_settings::theme::ACCENT_CHOICES;
 
     use super::*;
     use crate::settings_view::{RowDensity, interface_from_frontend};

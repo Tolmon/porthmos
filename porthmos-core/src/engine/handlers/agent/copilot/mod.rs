@@ -157,12 +157,12 @@ impl Engine {
                         }
                     };
                     let never = AtomicBool::new(false);
-                    install_pinned(&hub.runtime_folder(), &pin, true, &never, &mut progress).await.map_err(
-                        |error| {
+                    install_pinned(&hub.runtime_folder(), &pin, "Porthmos", true, &never, &mut progress)
+                        .await
+                        .map_err(|error| {
                             let reason = error.to_string();
                             Message::new(i18n::text_with("copilot.download_failed", &[("reason", &reason)]))
-                        },
-                    )?;
+                        })?;
                 }
                 let code = begin_device_sign_in(&endpoints, &client_id, SCOPE).await.map_err(|e| failure(&e))?;
                 let _ = events.send(Event::CopilotSignInStarted {

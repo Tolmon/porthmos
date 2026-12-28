@@ -301,6 +301,7 @@ main() {
     rm -f "$staged"
     fail "couldn't install into $install_dir"
   fi
+  printf 'installer\n' > "$install_dir/$program.origin" || fail "couldn't write into $install_dir"
   ln -sf "$install_dir/$program" "$bin_dir/$program" || fail "couldn't link $bin_dir/$program"
   step_done "done"
 

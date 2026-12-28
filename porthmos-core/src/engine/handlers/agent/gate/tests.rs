@@ -63,8 +63,8 @@ async fn an_approved_result_is_recorded_before_it_is_released() {
     let entry = &entries[0];
     assert_eq!(entry.actor, Actor::Agent("assistant".to_string()));
     assert_eq!((entry.action.as_str(), entry.outcome), ("result_review", Outcome::Approved));
-    assert_eq!(entry.summary, "tool=read_file bytes=11");
-    assert_eq!((entry.connection.as_str(), entry.environment.as_str()), ("web-1", "prod"));
+    assert_eq!(entry.payload["summary"], "tool=read_file bytes=11");
+    assert_eq!((&entry.payload["connection"], &entry.payload["environment"]), (&"web-1".into(), &"prod".into()));
 }
 
 #[tokio::test]
@@ -134,7 +134,7 @@ async fn the_record_has_the_byte_count_not_the_text() {
     answered(&sink, "read_file", &text, true).await;
 
     let entries = sink.entries();
-    assert_eq!(entries[0].summary, format!("tool=read_file bytes={}", text.len()));
+    assert_eq!(entries[0].payload["summary"], format!("tool=read_file bytes={}", text.len()));
     let recorded = format!("{entries:?}");
     for fragment in ["Hunter", "Zq9", "ένα", "two"] {
         assert!(!recorded.contains(fragment), "{fragment}");
@@ -147,5 +147,5 @@ async fn a_tool_name_that_is_not_plain_is_hidden_in_the_record() {
 
     answered(&sink, "read file\n", "hello", false).await;
 
-    assert_eq!(sink.entries()[0].summary, "tool=(hidden) bytes=5");
+    assert_eq!(sink.entries()[0].payload["summary"], "tool=(hidden) bytes=5");
 }

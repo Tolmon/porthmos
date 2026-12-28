@@ -55,6 +55,7 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "porthmos-gui.exe"; Flags: ignoreversion
+Source: "porthmos-gui.origin"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -67,5 +68,6 @@ Filename: "{app}\porthmos-gui.exe"; Description: "Start Porthmos"; Flags: nowait
 [UninstallDelete]
 Type: files; Name: "{app}\*.old"
 Type: filesandordirs; Name: "{app}\.porthmos.*"
+Type: filesandordirs; Name: "{app}\.porthmos-gui.*"
 ; The GitHub Copilot program Porthmos downloaded.
 Type: filesandordirs; Name: "{localappdata}\porthmos\copilot"

@@ -417,10 +417,6 @@ mod theme_base {
         let colors_at = written.find("[colors]").unwrap();
         assert!(base_at < colors_at, "{written}");
         assert!(written.contains("# my colours") && written.contains("fg = \"#123456\" # keep"), "{written}");
-        let (parsed, warnings) = crate::theme::file::parse(&written, None);
-        assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(parsed.fg, crate::theme::Rgb(0x12, 0x34, 0x56));
-        assert_eq!(parsed.bg, crate::theme::ColorScheme::high_contrast().bg);
     }
 
     #[test]

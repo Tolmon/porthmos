@@ -268,7 +268,7 @@ fn harness(setup: Setup) -> Harness {
         events: events.clone(),
     }));
     let broker = Broker::new(registry, setup.policy, sink.clone(), consent.clone(), CONSENT_TIMEOUT);
-    Harness { broker, sink, consent, runner, events, rules: PathRules::new(&[]) }
+    Harness { broker, sink, consent, runner, events, rules: PathRules::default() }
 }
 
 struct Request<'a> {
@@ -340,8 +340,8 @@ async fn agent_success_writes_requested_then_ok_and_returns_redacted_text() {
     assert_eq!(seen(&harness.events), ["audit:requested", "run", "audit:ok"]);
     assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Ok]);
     let last = harness.sink.entries().pop().unwrap();
-    assert_eq!(last.redactions, 1);
-    assert_eq!(last.output_bytes, result.text.len() as u64);
+    assert_eq!(last.payload["redactions"], 1);
+    assert_eq!(last.payload["output_bytes"], result.text.len() as u64);
     assert_eq!(harness.runner.commands(), ["cat -- /var/log/app.log"]);
 }
 
@@ -396,9 +396,9 @@ async fn final_record_repeats_action_connection_environment_and_summary() {
     for entry in &entries {
         assert_eq!(entry.actor, Actor::Agent("diagnostics".to_string()));
         assert_eq!(entry.action, "fake_read");
-        assert_eq!(entry.connection, "web-1");
-        assert_eq!(entry.environment, "staging");
-        assert_eq!(entry.summary, "fake_read path: /var/log/app.log");
+        assert_eq!(entry.payload["connection"], "web-1");
+        assert_eq!(entry.payload["environment"], "staging");
+        assert_eq!(entry.payload["summary"], "fake_read path: /var/log/app.log");
     }
 }
 
@@ -539,7 +539,7 @@ async fn approved_prod_call_runs_and_returns_the_result() {
     let result = run(&harness, request).await.unwrap();
     assert_eq!(result.text, "uptime 3 days");
     assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Approved, Outcome::Ok]);
-    assert!(harness.sink.entries().iter().all(|entry| entry.environment == "prod"));
+    assert!(harness.sink.entries().iter().all(|entry| entry.payload["environment"] == "prod"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -694,7 +694,7 @@ async fn dropping_a_call_that_never_passed_the_policy_writes_nothing_more() {
 #[tokio::test]
 async fn a_panicking_tool_writes_one_failed_final_record() {
     let harness = Arc::new(harness(Setup { behaviour: Behaviour::Panic, ..Setup::default() }));
-    let rules: &'static PathRules = Box::leak(Box::new(PathRules::new(&[])));
+    let rules: &'static PathRules = Box::leak(Box::new(PathRules::default()));
     let shared = harness.clone();
     let joined = tokio::spawn(async move {
         let (call, _sender) = Request::agent("fake_read", read_path(), &PanicRunner).into_call(rules);
@@ -739,7 +739,7 @@ async fn token_in_output_is_redacted_and_counted_in_the_audit_record() {
     let result = run(&harness, Request::agent("fake_read", read_path(), &*harness.runner)).await.unwrap();
     assert_eq!(result.text, "a [REDACTED:github_token]\nb [REDACTED:aws_key]\n");
     assert_eq!(result.redactions, 2);
-    assert_eq!(harness.sink.entries()[1].redactions, 2);
+    assert_eq!(harness.sink.entries()[1].payload["redactions"], 2);
 }
 
 #[tokio::test]
@@ -754,7 +754,7 @@ async fn secret_straddling_the_output_cap_never_appears() {
     assert!(!result.text.contains("qqqq"));
     assert!(!result.text.contains(&["gh", "p_"].concat()));
     assert!(result.text.starts_with(&"a".repeat(89)));
-    assert_eq!(harness.sink.entries()[1].output_bytes, result.text.len() as u64);
+    assert_eq!(harness.sink.entries()[1].payload["output_bytes"], result.text.len() as u64);
 }
 
 #[tokio::test]
@@ -774,7 +774,7 @@ async fn output_with_a_nul_character_is_withheld() {
     let result = run(&harness, Request::agent("fake_read", read_path(), &*harness.runner)).await;
     assert_eq!(result, Err(BrokerError::Withheld));
     assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Denied]);
-    assert_eq!(harness.sink.entries()[1].output_bytes, 0);
+    assert_eq!(harness.sink.entries()[1].payload["output_bytes"], 0);
 }
 
 #[tokio::test]
@@ -816,7 +816,7 @@ async fn audit_entries_never_contain_output_or_argument_values_that_look_secret(
     let entries = harness.sink.entries();
     assert_eq!(entries.len(), 3);
     for entry in entries {
-        for field in [&entry.action, &entry.connection, &entry.environment, &entry.summary, &format!("{entry:?}")] {
+        for field in [entry.action.as_str(), &entry.payload.to_string(), &format!("{entry:?}")] {
             for secret in [SECRET_FILLER, "hunter-two", &aws_key()] {
                 assert!(!field.contains(secret), "{secret} leaked into {field}");
             }
@@ -829,7 +829,7 @@ async fn summary_names_the_tool_and_records_the_path_that_was_read() {
     let harness = harness(Setup::default());
     harness.runner.push(Ok(stdout(b"fine")));
     run(&harness, Request::agent("fake_read", json!({ "path": "/etc/hosts" }), &*harness.runner)).await.unwrap();
-    assert!(harness.sink.entries().iter().all(|entry| entry.summary == "fake_read path: /etc/hosts"));
+    assert!(harness.sink.entries().iter().all(|entry| entry.payload["summary"] == "fake_read path: /etc/hosts"));
 }
 
 #[tokio::test]
@@ -845,7 +845,7 @@ async fn hostile_argument_key_is_hidden_from_the_error_and_the_audit_record() {
     }
     let entry = harness.sink.entries().pop().unwrap();
     assert_eq!(entry.outcome, Outcome::Denied);
-    assert_eq!(entry.summary, "fake_read (hidden); unknown argument `(hidden)`");
+    assert_eq!(entry.payload["summary"], "fake_read (hidden); unknown argument `(hidden)`");
 }
 
 #[tokio::test]
@@ -1056,7 +1056,7 @@ async fn audit_file_never_contains_secrets_from_arguments_or_output() {
     let broker = Broker::new(registry, Policy::default(), log, consent, CONSENT_TIMEOUT);
     let runner = FakeRunner::new();
     runner.push(Ok(stdout(format!("{} password=hunter-two", github_token()).as_bytes())));
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let secret_path = format!("/srv/{}/password=hunter-two", github_token());
     for (arguments, tier) in
         [(json!({ "path": secret_path }), Some(Tier::Prod)), (json!({ hostile_key(): github_token() }), None)]
@@ -1152,7 +1152,7 @@ impl Commands {
 
     fn approvals(&self) -> Vec<String> {
         let entries = self.sink.entries().into_iter().filter(|entry| entry.outcome == Outcome::Approved);
-        entries.map(|entry| entry.summary).collect()
+        entries.map(|entry| entry.payload["summary"].as_str().unwrap_or_default().to_string()).collect()
     }
 }
 
@@ -1341,7 +1341,7 @@ async fn a_command_result_carries_status_error_output_and_output() {
 
         assert_eq!(result.text, text);
         assert_eq!(result.status, status);
-        assert_eq!(commands.sink.entries().pop().unwrap().output_bytes, text.len() as u64);
+        assert_eq!(commands.sink.entries().pop().unwrap().payload["output_bytes"], text.len() as u64);
     }
 }
 
@@ -1427,7 +1427,7 @@ async fn cancelling_a_command_is_unknown_only_once_it_was_sent() {
 }
 
 fn last_summary(sink: &RecordingSink) -> String {
-    sink.entries().pop().expect("an audit entry").summary
+    sink.entries().pop().expect("an audit entry").payload["summary"].as_str().unwrap_or_default().to_string()
 }
 
 #[tokio::test]

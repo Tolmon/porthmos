@@ -22,7 +22,7 @@ impl Desk for Recording {
 async fn call(
     tool: &dyn Tool, runner: &FakeRunner, desk: &Recording, arguments: Value,
 ) -> Result<ToolOutput, ToolError> {
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let context = ToolContext { runner, rules: &rules, desk: Some(desk) };
     tool.call(&context, &arguments).await
 }

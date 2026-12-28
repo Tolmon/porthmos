@@ -132,6 +132,10 @@ collect_program() {
     add_action remove "$program" "the program"
   fi
 
+  if [ -e "$program.origin" ]; then
+    add_action remove "$program.origin" "the record of how it was installed"
+  fi
+
   if [ -e "$program.old" ] || [ -L "$program.old" ]; then
     add_action remove "$program.old" "a previous version"
   fi
@@ -168,7 +172,7 @@ collect_actions() {
   done
   collect_launcher porthmos-gui
 
-  for leftover in "$install_dir"/.porthmos.*; do
+  for leftover in "$install_dir"/.porthmos.* "$install_dir"/.porthmos-gui.*; do
     [ -e "$leftover" ] || continue
     add_action remove "$leftover" "left by an interrupted install or update"
   done

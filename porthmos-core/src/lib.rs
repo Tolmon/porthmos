@@ -112,9 +112,9 @@ pub use reopen::offer_summary;
 pub use size_text::size_text;
 pub use test_connection::{NotTrusted, StartFolder, TEST_LIMIT, TestOutcome, TestReport, TestStage};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+pub use update::UpdateState;
 #[cfg(feature = "update")]
-pub use update::{AppIdentity, Product};
-pub use update::{ApplyOutcome, ExitLine, HeadlessUpdate, UpdateState, apply_staged_update, run_update};
+pub use update::{AppIdentity, GUI, Product};
 
 use crate::{
     config::Settings,
@@ -385,7 +385,7 @@ impl CoreBuilder {
         let (last_used, last_used_warning) = last_used::LastUsed::load(&paths);
         #[cfg(feature = "update")]
         let identity =
-            self.identity.unwrap_or_else(|| update::AppIdentity::new(update::Product::Gui, env!("CARGO_PKG_VERSION")));
+            self.identity.unwrap_or_else(|| update::AppIdentity::new(update::GUI, env!("CARGO_PKG_VERSION")));
         #[cfg(feature = "update")]
         let product_id = identity.product.id();
         #[cfg(not(feature = "update"))]

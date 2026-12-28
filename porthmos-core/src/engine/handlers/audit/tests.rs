@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use porthmos_audit::{Actor, Entry, Outcome};
+use porthmos_broker::Details;
 
 use crate::{
     Severity,
@@ -12,17 +13,8 @@ use crate::{
 };
 
 fn entry(summary: &str) -> Entry {
-    Entry {
-        actor: Actor::System,
-        action: "test".into(),
-        connection: "prod-1".into(),
-        environment: "prod".into(),
-        outcome: Outcome::Ok,
-        summary: summary.into(),
-        duration_ms: 0,
-        output_bytes: 0,
-        redactions: 0,
-    }
+    let details = Details { connection: "prod-1", environment: "prod", summary, ..Details::default() };
+    details.entry(Actor::System, "test", Outcome::Ok)
 }
 
 fn verified(t: &mut TestEngine) -> AuditStatus {
@@ -114,6 +106,23 @@ async fn an_unopenable_audit_log_warns_once_and_verification_says_unavailable() 
     let events = t.drain();
     assert!(matches!(events.as_slice(), [Event::Notice { severity: Severity::Warning, .. }]), "{events:?}");
     assert_eq!(verify(&mut t).await, AuditStatus::Unavailable);
+}
+
+#[tokio::test]
+async fn a_format_1_log_still_reads_verifies_and_takes_new_records() {
+    let mut t = test_engine();
+    let path = t.engine.host.paths.audit_file();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, include_str!("fixtures/format1.jsonl")).unwrap();
+    t.engine.open_audit();
+    t.engine.audit.as_ref().unwrap().append(entry("new")).unwrap();
+
+    assert_eq!(verify(&mut t).await, AuditStatus::Intact { records: 3 });
+
+    let (records, _) = porthmos_audit::read(&path, 10).unwrap();
+    assert_eq!((records[0].v, records[2].v), (2, 1), "newest first");
+    assert_eq!(records[1].payload["connection"], "web-1");
+    assert_eq!(records[1].payload["summary"], "uptime");
 }
 
 #[test]

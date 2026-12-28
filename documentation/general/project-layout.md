@@ -30,10 +30,18 @@ The repository is a Cargo workspace:
   `SessionId`, the supervised task registry (`Tasks`, `Scope`) and `Reporter`.
   It depends on no other Porthmos crate and not on `iced`; `porthmos-core`
   re-exports it, and feature crates depend on it.
-- `porthmos-feature-terminal`, `porthmos-feature-tunnels` — the engine half of
-  one feature each, plugged into the engine by `porthmos-gui`. The terminal
-  crate also holds the launcher for an external terminal window and the model
-  of the terminal drawer (tabs, pane layout, links, paste and search).
+- `porthmos-transfers` — the transfer engine: copy plans, name conflicts, the
+  queue, the speed limit and the copy loop. It depends only on the kernel and
+  `porthmos-vfs` and has no translated text; `porthmos-core` re-exports it as
+  `porthmos_core::transfer`.
+- `porthmos-feature-settings`, `porthmos-feature-terminal`,
+  `porthmos-feature-tunnels` — the engine half of one feature each, used by
+  `porthmos-gui`, which plugs the terminal and tunnels ones into the engine.
+  The terminal crate also holds the launcher for an external terminal window
+  and the model of the terminal drawer (tabs, pane layout, links, paste and
+  search). The settings crate holds the colour schemes, `theme.toml`,
+  `[gui.theme]`, installing a staged update, the headless update command and the
+  update badge.
 - `porthmos-agent` — the agent loop: turns, limits and the system prompt.
 - `porthmos-provider` — the model services the agent can talk to.
 - `porthmos-broker` — the tools the agent may use, the permission modes and the
