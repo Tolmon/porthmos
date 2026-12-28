@@ -6,8 +6,9 @@ use porthmos_vfs::{async_trait, shell_quote};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 
 use crate::{
-    ExecChannel, Session, open_exec,
-    runner::{start_sink, start_stream},
+    ExecChannel, Session,
+    channel_io::{start_sink, start_stream},
+    open_exec,
 };
 
 const MAX_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;

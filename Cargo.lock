@@ -1175,7 +1175,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-keys"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "rand",
  "ssh-key",
@@ -1185,7 +1185,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-ssh"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1205,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-tunnel"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "porthmos-vfs",
