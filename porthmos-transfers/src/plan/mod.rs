@@ -59,12 +59,12 @@ enum Walk {
     Cancelled,
 }
 
-pub(crate) struct DiscoveredTree {
-    pub(crate) directories: Vec<VfsPath>,
-    pub(crate) files: Vec<(VfsPath, u64, Option<u64>)>,
-    pub(crate) skipped_symlinks: usize,
-    pub(crate) symlinks: Vec<VfsPath>,
-    pub(crate) unreadable: Vec<VfsPath>,
+pub struct DiscoveredTree {
+    pub directories: Vec<VfsPath>,
+    pub files: Vec<(VfsPath, u64, Option<u64>)>,
+    pub skipped_symlinks: usize,
+    pub symlinks: Vec<VfsPath>,
+    pub unreadable: Vec<VfsPath>,
 }
 
 async fn discover_tree(
@@ -73,13 +73,13 @@ async fn discover_tree(
     discover(fs, root, true, cancel).await
 }
 
-pub(crate) async fn discover(
+pub async fn discover(
     fs: &dyn FileSystem, root: &VfsPath, recursive: bool, cancel: &AtomicBool,
 ) -> Result<Option<DiscoveredTree>, ProtocolError> {
     discover_with(fs, root, recursive, Strictness::Strict, cancel).await
 }
 
-pub(crate) async fn discover_skipping_unreadable(
+pub async fn discover_skipping_unreadable(
     fs: &dyn FileSystem, root: &VfsPath, recursive: bool, cancel: &AtomicBool,
 ) -> Result<Option<DiscoveredTree>, ProtocolError> {
     discover_with(fs, root, recursive, Strictness::SkipUnreadableFolders, cancel).await
@@ -151,7 +151,7 @@ fn discover_tree_into<'a>(
     })
 }
 
-pub(crate) async fn ensure_directory(fs: &dyn FileSystem, path: &VfsPath) -> Result<bool, ProtocolError> {
+pub async fn ensure_directory(fs: &dyn FileSystem, path: &VfsPath) -> Result<bool, ProtocolError> {
     if fs.stat(path).await.is_ok_and(|metadata| metadata.is_dir()) {
         return Ok(false);
     }
@@ -266,7 +266,7 @@ fn destination_parent_and_name(file: &PlannedFile) -> Option<(VfsPath, String)> 
     Some((file.destination.parent()?, file.destination.file_name()?.to_string_lossy().into_owned()))
 }
 
-pub(crate) fn parents_needing_listing(files: &[PlannedFile], created: &HashSet<VfsPath>) -> Vec<VfsPath> {
+pub fn parents_needing_listing(files: &[PlannedFile], created: &HashSet<VfsPath>) -> Vec<VfsPath> {
     let mut parents: Vec<VfsPath> = files
         .iter()
         .filter_map(destination_parent_and_name)
@@ -286,9 +286,7 @@ fn names_by_parent(files: &[PlannedFile]) -> HashMap<VfsPath, Vec<String>> {
     names
 }
 
-pub(crate) fn mark_conflicts(
-    files: &mut [PlannedFile], listings: &HashMap<VfsPath, DestinationListing>, rules: NameRules,
-) {
+pub fn mark_conflicts(files: &mut [PlannedFile], listings: &HashMap<VfsPath, DestinationListing>, rules: NameRules) {
     for file in files.iter_mut() {
         let Some((parent, name)) = destination_parent_and_name(file) else {
             continue;
@@ -302,7 +300,7 @@ pub(crate) fn mark_conflicts(
     }
 }
 
-pub(crate) fn taken_names(
+pub fn taken_names(
     files: &[PlannedFile], listings: &HashMap<VfsPath, DestinationListing>, rules: NameRules,
 ) -> HashMap<VfsPath, HashSet<String>> {
     let mut taken: HashMap<VfsPath, HashSet<String>> = HashMap::new();
@@ -315,7 +313,7 @@ pub(crate) fn taken_names(
     taken
 }
 
-pub(crate) async fn list_destination(
+pub async fn list_destination(
     fs: &dyn FileSystem, dir: &VfsPath, planned_names: &[String], rules: NameRules,
 ) -> Result<DestinationListing, ProtocolError> {
     let mut listing = HashMap::new();

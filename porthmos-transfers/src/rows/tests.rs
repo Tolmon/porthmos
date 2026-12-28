@@ -1,7 +1,7 @@
 use porthmos_vfs::VfsPath;
 
 use super::*;
-use crate::transfer::JobStatus;
+use crate::JobStatus;
 
 fn job(queue: &mut TransferQueue, name: &str, batch_id: Option<u64>, status: JobStatus) -> u64 {
     let id = queue.enqueue(

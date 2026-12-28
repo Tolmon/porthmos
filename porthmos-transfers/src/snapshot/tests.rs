@@ -1,7 +1,7 @@
 use porthmos_vfs::VfsPath;
 
 use super::*;
-use crate::transfer::{Direction, JobStatus, rows::RowState};
+use crate::{Direction, JobStatus, rows::RowState};
 
 fn queue_with_jobs() -> (TransferQueue, u64, u64) {
     let mut queue = TransferQueue::new();
