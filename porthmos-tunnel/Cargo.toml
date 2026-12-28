@@ -1,10 +1,14 @@
 [package]
 name = "porthmos-tunnel"
-description = "Local and dynamic port forwarding over an existing connection for Porthmos"
+description = "Local, remote and dynamic (SOCKS) port forwarding over an existing connection"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["ssh", "tunnel", "port-forwarding", "socks", "proxy"]
+categories = ["network-programming", "asynchronous"]
 
 [dependencies]
 porthmos-vfs.workspace = true

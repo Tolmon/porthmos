@@ -11,27 +11,42 @@ const MAX_KEY_FILE_BYTES: u64 = 64 * 1024;
 const MAX_LISTED: usize = 200;
 const PUBLIC_EXTENSION: &str = "pub";
 
+/// What is known about the private half of a key on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrivateState {
+    /// There is no private key file next to the public one.
     Missing,
+    /// The private key has no passphrase.
     Plain,
+    /// The private key is protected by a passphrase.
     Encrypted,
+    /// The file is there but is not a readable OpenSSH private key.
     OtherFormat,
 }
 
+/// A key pair found by [`scan`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalKey {
+    /// The file name without `.pub`.
     pub name: String,
+    /// Where the private key is, or would be.
     pub private_path: PathBuf,
+    /// The public key as one line.
     pub public_line: String,
+    /// Type, fingerprint and comment of the public key.
     pub info: PublicInfo,
+    /// The state of the private key file.
     pub private: PrivateState,
 }
 
+/// Why a key pair was not saved.
 #[derive(Debug)]
 pub enum SaveError {
+    /// The file name is not allowed.
     Name(NameProblem),
+    /// A file of that name is already there; nothing is overwritten.
     Exists(PathBuf),
+    /// Creating or writing a file failed.
     Io(io::Error),
 }
 
@@ -77,6 +92,9 @@ fn private_state(path: &Path) -> PrivateState {
     }
 }
 
+/// The key pairs in a folder, one for each `.pub` file with a readable key, sorted by name.
+///
+/// At most 200 are returned. A folder or file that cannot be read is left out without an error.
 pub fn scan(directory: &Path) -> Vec<LocalKey> {
     let Ok(read) = fs::read_dir(directory) else {
         return Vec::new();
@@ -132,10 +150,18 @@ fn make_directory(directory: &Path) -> io::Result<()> {
     builder.create(directory)
 }
 
+/// Saves a generated key pair as `name` and `name.pub`. See [`save_pair`] for file modes and errors.
 pub fn save(directory: &Path, name: &str, key: &GeneratedKey) -> Result<PathBuf, SaveError> {
     save_pair(directory, name, &key.private_openssh, &key.public_line)
 }
 
+/// Writes a private key to `directory/name` and its public line to `directory/name.pub`, and returns the private key's path.
+///
+/// Existing files are never overwritten. On Unix the private key is created with mode `0600` and the public key with `0644`, and a missing `directory` is created with `0700` (the umask can only tighten these). The mode of a folder that already exists is left alone. On Windows the files inherit the folder's permissions.
+///
+/// # Errors
+///
+/// [`SaveError::Name`] for a name [`name_problem`] rejects, [`SaveError::Exists`] when either file is there, [`SaveError::Io`] when writing fails, in which case the files are removed again.
 pub fn save_pair(directory: &Path, name: &str, private_text: &str, public_line: &str) -> Result<PathBuf, SaveError> {
     if let Some(problem) = name_problem(name) {
         return Err(SaveError::Name(problem));
