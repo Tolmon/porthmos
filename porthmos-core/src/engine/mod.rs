@@ -52,6 +52,8 @@ use crate::{
     },
 };
 
+pub(crate) const REMOVE_MOVED_FOLDERS: &str = "remove-moved-folders";
+
 pub(crate) const PROGRESS_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(100);
 pub(crate) const PERSIST_INTERVAL: Duration = Duration::from_millis(250);
 pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);

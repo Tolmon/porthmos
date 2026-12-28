@@ -10,6 +10,7 @@ use porthmos_vfs::{Entry, ErrorKind, FileKind, FileSystem, ProtocolError, VfsPat
 use super::super::{Engine, Event, Internal, Location, TransferEvent};
 use crate::{
     Message, Severity,
+    engine::REMOVE_MOVED_FOLDERS,
     tasks::Scope,
     transfer::{
         Direction, JobStatus,
@@ -281,7 +282,7 @@ impl Engine {
             },
         };
         let internal = self.internal.clone();
-        self.tasks.spawn("remove-moved-folders", Scope::Background, move |_| async move {
+        self.tasks.spawn(REMOVE_MOVED_FOLDERS, Scope::Background, move |_| async move {
             let removed = remove_emptied_directories(source.as_ref(), &roots).await;
             let _ = internal.send(Internal::Transfer(TransferEvent::MovedFoldersRemoved {
                 session_id,

@@ -157,11 +157,17 @@ impl TestEngine {
             match tokio::time::timeout(QUIET, self.internal.recv()).await {
                 Ok(Some(done)) => self.engine.handle_internal(done),
                 Err(_)
-                    if (!self.engine.keyring.latest.is_empty() || self.transfers_in_flight())
+                    if (!self.engine.keyring.latest.is_empty()
+                        || self.transfers_in_flight()
+                        || self.removing_moved_folders())
                         && started.elapsed() < LIMIT => {}
                 Ok(None) | Err(_) => break,
             }
         }
+    }
+
+    fn removing_moved_folders(&self) -> bool {
+        self.engine.tasks.live_names().contains(&super::REMOVE_MOVED_FOLDERS)
     }
 
     fn transfers_in_flight(&self) -> bool {
