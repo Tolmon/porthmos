@@ -623,7 +623,7 @@ impl FileSystem for FakeFs {
                 tree.nodes.remove(path);
                 Ok(())
             }
-            Some(Node::Dir) => Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("Is a directory"))),
+            Some(Node::Dir) => Err(ProtocolError::new(ErrorKind::IsADirectory, anyhow::anyhow!("Is a directory"))),
             None => Err(not_found(path)),
         }
     }
@@ -636,7 +636,7 @@ impl FileSystem for FakeFs {
         match tree.nodes.get(path) {
             None => Err(not_found(path)),
             Some(Node::Dir) if !tree.children(path).is_empty() => {
-                Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("{} is not empty", path)))
+                Err(ProtocolError::new(ErrorKind::NotEmpty, anyhow::anyhow!("{} is not empty", path)))
             }
             Some(Node::Dir) => {
                 tree.nodes.remove(path);

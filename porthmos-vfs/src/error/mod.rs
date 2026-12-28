@@ -1,6 +1,7 @@
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ErrorKind {
     Connect,
     Auth,
@@ -10,6 +11,9 @@ pub enum ErrorKind {
     NotFound,
     PermissionDenied,
     Unsupported,
+    AlreadyExists,
+    NotEmpty,
+    IsADirectory,
     Other,
 }
 
@@ -46,6 +50,9 @@ impl From<std::io::Error> for ProtocolError {
         let kind = match error.kind() {
             std::io::ErrorKind::NotFound => ErrorKind::NotFound,
             std::io::ErrorKind::PermissionDenied => ErrorKind::PermissionDenied,
+            std::io::ErrorKind::AlreadyExists => ErrorKind::AlreadyExists,
+            std::io::ErrorKind::DirectoryNotEmpty => ErrorKind::NotEmpty,
+            std::io::ErrorKind::IsADirectory => ErrorKind::IsADirectory,
             _ => ErrorKind::Other,
         };
         Self::new(kind, error)

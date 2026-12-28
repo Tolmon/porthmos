@@ -85,10 +85,18 @@ pub fn failure(stderr: &[u8], status: Option<u32>, path: &VfsPath, command: &str
         return ProtocolError::new(ErrorKind::PermissionDenied, anyhow!("{path}: permission denied"));
     }
     if text.contains("File exists") {
-        return ProtocolError::new(ErrorKind::Other, anyhow!("{path} already exists"));
+        return ProtocolError::new(ErrorKind::AlreadyExists, anyhow!("{path} already exists"));
     }
+    // these two keep the command's own message
+    let kind = if text.contains("Directory not empty") {
+        ErrorKind::NotEmpty
+    } else if text.contains("Is a directory") {
+        ErrorKind::IsADirectory
+    } else {
+        ErrorKind::Other
+    };
     match text.lines().map(str::trim).find(|line| !line.is_empty()) {
-        Some(first) => ProtocolError::new(ErrorKind::Other, anyhow!(first.to_string())),
+        Some(first) => ProtocolError::new(kind, anyhow!(first.to_string())),
         None => {
             let exit = status.map_or_else(|| "no status".to_string(), |code| code.to_string());
             ProtocolError::new(ErrorKind::Other, anyhow!("{command} failed (exit {exit})"))
