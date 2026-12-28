@@ -53,8 +53,8 @@ jobs:
           done
           for manifest in protocols/*/Cargo.toml; do
             crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
-            if [ "$(cargo tree -p "$crate" -e normal | sed 's/ (.*//' | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vxE "$crate|porthmos-vfs|porthmos-tls|porthmos-ssh")" != "" ]; then
-              echo "$crate must depend on porthmos-vfs, porthmos-tls and porthmos-ssh only"
+            if [ "$(cargo tree -p "$crate" -e normal | sed 's/ (.*//' | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vxE "$crate|porthmos-vfs|porthmos-tls|porthmos-ssh|porthmos-exec|porthmos-exec-runner|porthmos-error|porthmos-ops")" != "" ]; then
+              echo "$crate must depend on porthmos-vfs, porthmos-tls, porthmos-ssh and the exec crates only"
               exit 1
             fi
           done

@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 anyhow.workspace = true
 porthmos-ssh.workspace = true
+porthmos-exec-runner.workspace = true
 porthmos-vfs.workspace = true
 tokio.workspace = true
 
