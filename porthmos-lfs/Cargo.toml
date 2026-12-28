@@ -1,10 +1,14 @@
 [package]
 name = "porthmos-lfs"
-description = "The local file system for Porthmos"
+description = "The local disk backend for the porthmos-vfs async file system contract"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["vfs", "filesystem", "async", "local"]
+categories = ["filesystem", "asynchronous"]
 
 [dependencies]
 anyhow.workspace = true

@@ -1,6 +1,13 @@
 # porthmos-vfs
 
-The file system layer of [Porthmos](https://github.com/Tolmon/porthmos): the virtual file system contract every protocol implements (`porthmos-vfs`) and the local file system behind it (`porthmos-lfs`). No dependency on any other Porthmos crate.
+An async file system contract for local and remote backends, and the local disk backend.
+
+| Crate | What it is |
+| --- | --- |
+| [porthmos-vfs](porthmos-vfs) | the `FileSystem` trait every backend implements |
+| [porthmos-lfs](porthmos-lfs) | the local disk backend |
+
+Neither depends on any other Porthmos crate. They are developed for [Porthmos](https://github.com/Tolmon/porthmos) and are not on crates.io yet.
 
 Depend on it by tag:
 
