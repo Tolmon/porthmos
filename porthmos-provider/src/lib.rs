@@ -4,6 +4,7 @@ mod chatgpt;
 mod copilot;
 mod endpoint;
 mod error;
+mod error_codes;
 mod event;
 mod http;
 mod mapping;

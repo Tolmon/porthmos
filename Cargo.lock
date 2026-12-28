@@ -5051,6 +5051,7 @@ version = "2026.5.0-dev.4"
 dependencies = [
  "async-trait",
  "futures-util",
+ "porthmos-error",
  "porthmos-provider",
  "serde_json",
  "tokio",
@@ -5170,6 +5171,7 @@ dependencies = [
  "anyhow",
  "porthmos-broker",
  "porthmos-core",
+ "porthmos-error",
  "porthmos-kernel",
  "porthmos-tunnel",
  "porthmos-vfs",
@@ -5280,6 +5282,9 @@ dependencies = [
 [[package]]
 name = "porthmos-monitor"
 version = "2026.5.0-dev.4"
+dependencies = [
+ "porthmos-error",
+]
 
 [[package]]
 name = "porthmos-ops"
@@ -5303,6 +5308,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "porthmos-error",
  "reqwest",
  "serde",
  "serde_json",

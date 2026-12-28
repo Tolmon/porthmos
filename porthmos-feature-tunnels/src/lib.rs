@@ -4,6 +4,7 @@
 //! lives in `porthmos-gui`; only the shell that registers the feature names this crate.
 
 pub mod config;
+mod error_codes;
 mod message;
 mod run;
 #[cfg(test)]
