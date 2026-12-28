@@ -1201,8 +1201,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-error"
-version = "0.5.0"
-source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.5.0#a35a051f72074d9b00d1e0da509a43ef317acf86"
+version = "0.6.0"
+source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.6.0#8f557dc4d1287780d757f13f1573806969bf2283"
 dependencies = [
  "serde",
  "tracing",
@@ -1210,8 +1210,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-exec"
-version = "0.5.0"
-source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.5.0#a35a051f72074d9b00d1e0da509a43ef317acf86"
+version = "0.6.0"
+source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.6.0#8f557dc4d1287780d757f13f1573806969bf2283"
 dependencies = [
  "async-trait",
  "porthmos-error",
@@ -1220,7 +1220,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-keys"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rand",
  "ssh-key",
@@ -1230,7 +1230,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-ssh"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1250,7 +1250,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-tunnel"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "porthmos-vfs",
