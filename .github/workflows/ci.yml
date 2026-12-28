@@ -35,12 +35,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       - run: cargo package -p porthmos-ui
       - name: Dependency boundaries
-        run: |
-          # the UI crate stands alone: no other porthmos crate, in any build
-          if cargo tree --workspace --target all -e normal,dev | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vx 'porthmos-ui'; then
-            echo "porthmos-ui must not depend on other porthmos crates"
-            exit 1
-          fi
+        run: python3 scripts/layers.py
 
   msrv:
     # keep in step with rust-version in Cargo.toml
