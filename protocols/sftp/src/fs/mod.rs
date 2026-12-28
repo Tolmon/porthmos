@@ -136,7 +136,8 @@ impl FileSystem for SftpFs {
     }
 
     fn runner(&self) -> Option<Arc<dyn porthmos_vfs::CommandRunner>> {
-        Some(Arc::new(porthmos_ssh::SshRunner::new(self.session.clone())))
+        let exec = Arc::new(porthmos_ssh::SshExec::new(self.session.clone()));
+        Some(Arc::new(porthmos_exec_runner::ExecRunner::new(exec)))
     }
 
     async fn open_shell(
