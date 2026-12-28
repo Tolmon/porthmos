@@ -18,7 +18,7 @@ use crate::drawer::pointer::{PointerKind, Route, route, selection_kind};
 use crate::drawer::search::{SearchState, Viewport, resume_point};
 use crate::drawer::{
     Drawer, DrawerView, Gesture, Placement, ServerMark, SharedSession, TerminalPane, TerminalSource, TerminalTab,
-    Wanted, dropped_text, into_transport, opening_size,
+    Wanted, dropped_text, into_transport, opening_size, pane_subscription,
 };
 use crate::geometry::drawer_contains;
 use crate::modal::Modal;
@@ -1120,7 +1120,7 @@ impl App {
     }
 
     pub(in crate::app) fn terminal_subscription(&self) -> Subscription<Message> {
-        Subscription::batch(self.drawer.panes.iter().map(TerminalPane::subscription))
+        Subscription::batch(self.drawer.panes.iter().map(pane_subscription))
     }
 }
 

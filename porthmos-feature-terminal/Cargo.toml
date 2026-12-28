@@ -1,18 +1,23 @@
 [package]
 name = "porthmos-feature-terminal"
-description = "The terminal feature: shells on a session or in a container, and the external terminal launcher"
+description = "The terminal feature: shells on a session or in a container, and the terminal drawer model and the external launcher"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+testing = []
+
 [dependencies]
 porthmos-core.workspace = true
 porthmos-kernel.workspace = true
 porthmos-monitor.workspace = true
+porthmos-ssh.workspace = true
+porthmos-term.workspace = true
 porthmos-vfs.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-tokio.workspace = true
 porthmos-vfs = { workspace = true, features = ["testing"] }

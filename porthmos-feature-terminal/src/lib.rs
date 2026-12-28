@@ -1,3 +1,4 @@
+pub mod drawer;
 pub mod launch;
 mod message;
 mod run;
