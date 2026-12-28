@@ -5170,6 +5170,7 @@ name = "porthmos-feature-terminal"
 version = "2026.5.0-dev.4"
 dependencies = [
  "porthmos-core",
+ "porthmos-error",
  "porthmos-kernel",
  "porthmos-monitor",
  "porthmos-ssh",
