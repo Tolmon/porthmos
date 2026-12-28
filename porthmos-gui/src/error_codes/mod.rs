@@ -1,4 +1,4 @@
-use porthmos_error::Error;
+use porthmos_core::Error;
 
 use crate::native::NativeError;
 use crate::shortcuts::AssignError;

@@ -5228,7 +5228,6 @@ dependencies = [
  "iced",
  "iced_runtime",
  "porthmos-core",
- "porthmos-error",
  "porthmos-feature-terminal",
  "porthmos-feature-tunnels",
  "porthmos-ssh",
