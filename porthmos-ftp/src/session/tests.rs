@@ -3,7 +3,7 @@ use porthmos_vfs::ErrorKind;
 use super::*;
 
 fn error() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Connect, anyhow!("tls handshake eof"))
+    ProtocolError::new(ErrorKind::Connect, "tls handshake eof")
 }
 
 #[test]

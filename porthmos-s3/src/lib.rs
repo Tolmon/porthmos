@@ -16,7 +16,6 @@ use std::{
     time::Duration,
 };
 
-use anyhow::anyhow;
 use porthmos_tls::{KnownCertificates, ProblemSlot, TrustProblem, ask_to_trust, client_config};
 use porthmos_vfs::{
     Answer, Choice, ConnectionForm, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
@@ -148,7 +147,7 @@ impl Protocol for S3 {
                 if asked {
                     return Err(ProtocolError::new(
                         ErrorKind::AuthRejected,
-                        anyhow!("Authentication failed for {}", target.name),
+                        format!("Authentication failed for {}", target.name),
                     ));
                 }
                 ask_secret(&client, target, &settings, prompter).await?;
@@ -167,7 +166,7 @@ fn connect_failed(failure: Failure) -> ProtocolError {
 }
 
 fn cancelled() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Cancelled, anyhow!("Connection cancelled"))
+    ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled")
 }
 
 async fn ask_secret(
@@ -221,7 +220,7 @@ async fn probe_trusted(
 fn probe_failure(
     error: &S3Error, status: StatusCode, location: Option<String>, settings: &S3Settings,
 ) -> ProtocolError {
-    let connect = |message: String| ProtocolError::new(ErrorKind::Connect, anyhow!(message));
+    let connect = |message: String| ProtocolError::new(ErrorKind::Connect, message);
     match (error.code.as_str(), &settings.bucket) {
         ("NoSuchBucket", Some(bucket)) => connect(format!("Bucket {bucket} not found")),
         ("AccessDenied", None) => connect("This key can't list buckets \u{2014} enter a Bucket name".to_string()),
