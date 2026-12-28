@@ -1,24 +1,14 @@
 #[cfg(feature = "update")]
 pub mod backend;
 #[cfg_attr(not(feature = "update"), allow(dead_code))]
-pub(crate) mod record;
+pub mod record;
 
-mod apply;
-mod exit_line;
-mod headless;
 #[cfg(feature = "update")]
 mod identity;
 #[cfg(feature = "update")]
-pub(crate) mod legacy;
+pub mod legacy;
 #[cfg(feature = "update")]
 mod release;
-
-#[cfg(all(test, feature = "update", unix))]
-pub(crate) mod testing;
-
-pub use apply::{ApplyOutcome, apply_staged_update};
-pub use exit_line::ExitLine;
-pub use headless::{HeadlessUpdate, run_update};
 
 #[cfg(feature = "update")]
 pub use backend::{ReleaseUpdater, Updater};

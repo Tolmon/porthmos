@@ -1,5 +1,8 @@
 use super::*;
-use crate::Paths;
+use porthmos_core::{
+    Paths,
+    theme::{Rgb, ThemeBase},
+};
 
 fn parsed(text: &str) -> (ColorScheme, Vec<String>) {
     parse(text, None)
@@ -215,7 +218,7 @@ fn the_base_names_the_scheme_the_colours_start_from() {
         let (scheme, warnings) = parse(&format!("base = \"{name}\"\n"), None);
 
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(scheme, base.scheme(), "{name}");
+        assert_eq!(scheme, ColorScheme::for_base(base, false), "{name}");
     }
 }
 
@@ -341,4 +344,17 @@ fn an_unreadable_bg_leaves_the_window_colour_alone() {
     let (scheme, _) = parsed("[colors]\nbg = \"red\"\n");
 
     assert_eq!(scheme.window, ColorScheme::dark().window);
+}
+
+#[test]
+fn a_written_base_is_read_back_with_the_colours_kept() {
+    let theme = "# my colours\n[colors]\nfg = \"#123456\" # keep\n";
+    let edit = porthmos_core::config::file_edit::Edit::SetThemeBase(ThemeBase::HighContrast);
+
+    let written = porthmos_core::config::file_edit::apply(theme, &edit).unwrap();
+
+    let (scheme, warnings) = parse(&written, None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(scheme.fg, Rgb(0x12, 0x34, 0x56));
+    assert_eq!(scheme.bg, ColorScheme::high_contrast().bg);
 }

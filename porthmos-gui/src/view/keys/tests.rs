@@ -1,5 +1,5 @@
 use porthmos_core::KeyPrivateState;
-use porthmos_core::theme::ColorScheme;
+use porthmos_feature_settings::theme::ColorScheme;
 
 use super::{matching_key, private_color, private_note, shows_comment};
 use crate::theme::{ThemeSettings, palette_for};

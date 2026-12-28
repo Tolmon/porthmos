@@ -1,5 +1,5 @@
 use super::ApplyOutcome;
-use crate::i18n;
+use porthmos_core::i18n;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExitLine {
