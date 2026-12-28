@@ -29,7 +29,10 @@ The repository is a Cargo workspace:
 - `porthmos-kernel` — the plumbing every feature shares: `Message`, `Severity`,
   `SessionId`, the supervised task registry (`Tasks`, `Scope`) and `Reporter`.
   It depends on no other Porthmos crate and not on `iced`; `porthmos-core`
-  re-exports it, and later feature crates will depend on it.
+  re-exports it, and feature crates depend on it.
+- `porthmos-feature-terminal`, `porthmos-feature-tunnels` — the engine half of
+  one feature each, plugged into the engine by `porthmos-gui`. The terminal
+  crate also holds the launcher for an external terminal window.
 - `porthmos-agent` — the agent loop: turns, limits and the system prompt.
 - `porthmos-provider` — the model services the agent can talk to.
 - `porthmos-broker` — the tools the agent may use, the permission modes and the

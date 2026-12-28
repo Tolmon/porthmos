@@ -77,6 +77,7 @@ porthmos-s3 = { path = "protocols/s3" }
 porthmos-scp = { path = "protocols/scp" }
 porthmos-kernel = { path = "porthmos-kernel" }
 porthmos-feature-tunnels = { path = "porthmos-feature-tunnels" }
+porthmos-feature-terminal = { path = "porthmos-feature-terminal" }
 porthmos-core = { path = "porthmos-core" }
 
 [profile.release]

@@ -1,10 +1,9 @@
 use crate::app::PanelSide;
+use crate::features::terminal;
 use iced::{Subscription, Task};
 use porthmos_core::i18n::label as tr;
 use porthmos_core::{Caution, EnvironmentTier, Severity, caution, to_os_path};
-use porthmos_core::{
-    Command, Handover, Location, Message as Notice, SessionId, ShellSize, ShellStream, TerminalId, VfsPath,
-};
+use porthmos_core::{Handover, Location, Message as Notice, SessionId, ShellSize, ShellStream, TerminalId, VfsPath};
 use porthmos_term::{
     DirectoryOwner, DirectoryTracker, LocalShell, TermSize, TerminalConfig, TerminalEvent, TerminalSession, spawn_local,
 };
@@ -144,7 +143,7 @@ impl App {
         match source {
             TerminalSource::Remote(session) => {
                 self.drawer.wanted.push(wanted);
-                self.core.send(Command::OpenTerminal { id, session, size: shell_size(opening_size()) });
+                self.core.send(terminal::open(id, session, shell_size(opening_size())));
             }
             TerminalSource::Local => self.start_local_terminal(wanted),
         }
@@ -164,7 +163,7 @@ impl App {
         let id = self.show_new_terminal();
         let source = TerminalSource::Remote(session);
         self.drawer.wanted.push(Wanted { id, source, directory: None, placement: Placement::NewTab });
-        self.core.send(Command::OpenContainerShell { id, session, container, size: shell_size(opening_size()) });
+        self.core.send(terminal::open_container_shell(id, session, container, shell_size(opening_size())));
     }
 
     pub(in crate::app) fn start_local_terminal(&mut self, wanted: Wanted) {

@@ -4,7 +4,7 @@ use porthmos_keys::KeyKind;
 use porthmos_monitor::{ContainerRef, ContainerVerb};
 use porthmos_monitor::{ResourceKind, ResourceRef, ResourceVerb};
 
-use porthmos_vfs::{Answer, Entry, ShellSize, VfsPath};
+use porthmos_vfs::{Answer, Entry, VfsPath};
 
 use crate::{
     config::{
@@ -181,17 +181,6 @@ pub enum Command {
     },
     PrepareLocalShell {
         directory: VfsPath,
-    },
-    OpenTerminal {
-        id: TerminalId,
-        session: SessionId,
-        size: ShellSize,
-    },
-    OpenContainerShell {
-        id: TerminalId,
-        session: SessionId,
-        container: ContainerRef,
-        size: ShellSize,
     },
     RememberPanel {
         kind: PanelKind,

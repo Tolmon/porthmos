@@ -6,10 +6,13 @@ use std::{
 };
 
 use porthmos_kernel::{Context, Envelope, Feature, Features, Outbox, Services};
-use porthmos_vfs::PortForwarder;
+use porthmos_monitor::{Container, Privilege};
+use porthmos_vfs::{FileSystem, PortForwarder};
 
 use super::{Engine, Event, Internal, SessionId};
 use crate::{Message, Severity, tasks::Tasks};
+
+pub type ListedContainers = (Vec<Container>, Privilege);
 
 impl Services for Engine {
     #[track_caller]
@@ -44,6 +47,13 @@ impl Services for Engine {
         let live = self.book.sessions.get(&session)?;
         if wanted == TypeId::of::<Arc<dyn PortForwarder>>() {
             return live.fs.forwarder().map(|forwarder| Box::new(forwarder) as Box<dyn Any + Send>);
+        }
+        if wanted == TypeId::of::<Arc<dyn FileSystem>>() {
+            return Some(Box::new(live.fs.clone()));
+        }
+        if wanted == TypeId::of::<ListedContainers>() {
+            let snapshot = self.containers_run.slot(session)?.latest.as_ref()?;
+            return Some(Box::new((snapshot.containers.clone(), snapshot.privilege)));
         }
         None
     }

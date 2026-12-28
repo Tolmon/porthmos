@@ -26,6 +26,7 @@ pub use event::{
     ApprovalAsk, ApprovalCard, AuditStatus, ContainersState, Event, LogState, MonitorState, PortsState, ProviderStatus,
     RunsAs, ServicesState, SnippetOutcome, SnippetResult, ToolListing, ToolReply,
 };
+pub use features::ListedContainers;
 use host::Host;
 use porthmos_vfs::{Environment, FileSystem, Protocol, VfsPath};
 use prompter::PendingQuestions;
@@ -567,10 +568,7 @@ impl Engine {
             Command::Answer { request_id, answer, save } => self.questions.answer(request_id, answer, save),
             Command::PrepareShell { session, directory } => self.prepare_shell(session, directory),
             Command::PrepareLocalShell { directory } => self.prepare_local_shell(&directory),
-            Command::OpenTerminal { id, session, size } => self.open_terminal(id, session, size),
-            Command::OpenContainerShell { id, session, container, size } => {
-                self.open_container_shell(id, session, &container, size)
-            }
+
             Command::ListKeys => self.list_keys(),
             Command::GenerateKey { kind, name, comment, passphrase } => {
                 self.generate_key(kind, name, comment, passphrase)

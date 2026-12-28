@@ -1360,3 +1360,23 @@ async fn a_rejected_password_has_no_cause_to_show() {
     .await;
     assert_eq!((message.summary(), message.cause()), ("Authentication failed for srv", None));
 }
+
+#[tokio::test]
+async fn session_capabilities_report_embedded_shell_support() {
+    let mut with = test_engine();
+    let session = with.add_session_with("srv", Arc::new(FakeFs::new().with_shell()));
+    let mut without = test_engine();
+    let (plain, _fs) = without.add_session("srv");
+
+    with.engine.emit_capabilities(session);
+    without.engine.emit_capabilities(plain);
+
+    let embedded = |events: Vec<Event>| {
+        events.into_iter().find_map(|event| match event {
+            Event::SessionCapabilities { embedded_shell, .. } => Some(embedded_shell),
+            _ => None,
+        })
+    };
+    assert_eq!(embedded(with.drain()), Some(true));
+    assert_eq!(embedded(without.drain()), Some(false));
+}

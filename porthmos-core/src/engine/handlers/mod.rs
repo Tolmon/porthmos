@@ -32,7 +32,6 @@ mod services;
 mod snippets;
 mod speed_limit;
 mod sync;
-mod terminal;
 mod test_connection;
 mod tools;
 mod transfer;
