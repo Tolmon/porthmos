@@ -1,6 +1,5 @@
 use std::{net::IpAddr, sync::Arc, time::Duration};
 
-use anyhow::anyhow;
 use porthmos_tls::{ProblemSlot, TrustProblem};
 use porthmos_vfs::{ErrorKind, ProtocolError};
 use rustls::ClientConfig;
@@ -25,7 +24,7 @@ pub(crate) async fn bounded<T>(
 ) -> Result<T, ProtocolError> {
     tokio::time::timeout(limit, future)
         .await
-        .unwrap_or_else(|_| Err(ProtocolError::new(ErrorKind::Connect, anyhow!("timed out logging in"))))
+        .unwrap_or_else(|_| Err(ProtocolError::new(ErrorKind::Connect, "timed out logging in")))
 }
 
 pub(crate) enum Login {
@@ -59,7 +58,7 @@ pub(crate) enum OpenError {
 
 pub(crate) fn with_port_hint(error: ProtocolError, security: Security, port: u16) -> ProtocolError {
     if security == Security::Implicit && port == 21 {
-        return ProtocolError::new(error.kind(), anyhow!("{error}{IMPLICIT_PORT_HINT}"));
+        return ProtocolError::new(error.kind(), format!("{error}{IMPLICIT_PORT_HINT}"));
     }
     error
 }
@@ -95,7 +94,7 @@ pub(crate) async fn open(context: &SessionContext) -> Result<Connection, OpenErr
         match problem {
             Some(problem) => OpenError::Trust(problem),
             None => OpenError::Other(with_port_hint(
-                ProtocolError::new(ErrorKind::Connect, anyhow!(err)),
+                ProtocolError::new(ErrorKind::Connect, err),
                 settings.security,
                 settings.port,
             )),
@@ -125,12 +124,12 @@ pub(crate) async fn prepare(connection: &mut Connection, settings: &FtpSettings)
 
 pub(crate) async fn open_logged_in(context: &SessionContext, password: &str) -> Result<Connection, ProtocolError> {
     let mut connection = open(context).await.map_err(|err| match err {
-        OpenError::Trust(_) => ProtocolError::new(ErrorKind::Connect, anyhow!("the server certificate is not trusted")),
+        OpenError::Trust(_) => ProtocolError::new(ErrorKind::Connect, "the server certificate is not trusted"),
         OpenError::Other(err) => err,
     })?;
     let logging_in = async {
         if let Login::Rejected(reply) = login(&mut connection, &context.settings.username, password).await? {
-            return Err(ProtocolError::new(ErrorKind::AuthRejected, anyhow!("the server rejected the login: {reply}")));
+            return Err(ProtocolError::new(ErrorKind::AuthRejected, format!("the server rejected the login: {reply}")));
         }
         prepare(&mut connection, &context.settings).await
     };

@@ -15,7 +15,6 @@ use std::{
     time::Duration,
 };
 
-use anyhow::anyhow;
 use porthmos_tls::{KnownCertificates, ProblemSlot, TrustProblem, ask_to_trust, client_config};
 use porthmos_vfs::{
     Answer, Choice, ConnectionForm, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
@@ -121,7 +120,7 @@ fn connect_failed(failure: Failure) -> ProtocolError {
 }
 
 fn cancelled() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Cancelled, anyhow!("Connection cancelled"))
+    ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled")
 }
 
 fn take_problem(slot: &ProblemSlot) -> Option<TrustProblem> {
@@ -161,11 +160,11 @@ async fn authenticate(
     let scheme = strongest(challenges_of(&first)).map_err(|names| {
         ProtocolError::new(
             ErrorKind::Auth,
-            anyhow!("the server requires an unsupported authentication scheme: {}", names.join(", ")),
+            format!("the server requires an unsupported authentication scheme: {}", names.join(", ")),
         )
     })?;
     if settings.username.is_empty() {
-        return Err(ProtocolError::new(ErrorKind::AuthRejected, anyhow!("the server requires a username")));
+        return Err(ProtocolError::new(ErrorKind::AuthRejected, "the server requires a username"));
     }
     client.use_scheme(scheme);
     let question = Question::Password {
@@ -180,7 +179,7 @@ async fn authenticate(
     client.use_credentials(&settings.username, &password);
     let response = probe(client).await.map_err(connect_failed)?;
     if response.status() == StatusCode::UNAUTHORIZED {
-        return Err(ProtocolError::new(ErrorKind::AuthRejected, anyhow!("Authentication failed for {}", target.name)));
+        return Err(ProtocolError::new(ErrorKind::AuthRejected, format!("Authentication failed for {}", target.name)));
     }
     Ok(response)
 }
@@ -194,11 +193,11 @@ fn check_probe(response: &Response, settings: &WebDavSettings) -> Result<(), Pro
         return Err(redirect_error(response.headers()));
     }
     if status == StatusCode::NOT_FOUND {
-        return Err(ProtocolError::new(ErrorKind::Connect, anyhow!("Root path {} not found", settings.root)));
+        return Err(ProtocolError::new(ErrorKind::Connect, format!("Root path {} not found", settings.root)));
     }
     Err(ProtocolError::new(
         ErrorKind::Connect,
-        anyhow!("{} is not a WebDAV server (PROPFIND returned {status})", settings.host),
+        format!("{} is not a WebDAV server (PROPFIND returned {status})", settings.host),
     ))
 }
 

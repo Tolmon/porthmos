@@ -1,4 +1,3 @@
-use anyhow::anyhow;
 use porthmos_vfs::{ErrorKind, ProtocolError};
 use quick_xml::{Reader, events::Event};
 
@@ -116,7 +115,7 @@ pub(crate) struct DeleteFailure {
 }
 
 fn invalid(message: impl std::fmt::Display) -> ProtocolError {
-    ProtocolError::new(ErrorKind::Other, anyhow!("invalid S3 response: {message}"))
+    ProtocolError::new(ErrorKind::Other, format!("invalid S3 response: {message}"))
 }
 
 fn entity(name: &str) -> Option<char> {

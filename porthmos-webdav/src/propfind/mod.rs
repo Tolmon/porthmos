@@ -1,4 +1,3 @@
-use anyhow::anyhow;
 use porthmos_vfs::{ErrorKind, FileKind, Metadata, ProtocolError};
 use quick_xml::{
     NsReader,
@@ -40,7 +39,7 @@ struct Found {
 }
 
 fn invalid(message: impl std::fmt::Display) -> ProtocolError {
-    ProtocolError::new(ErrorKind::Other, anyhow!("invalid PROPFIND response: {message}"))
+    ProtocolError::new(ErrorKind::Other, format!("invalid PROPFIND response: {message}"))
 }
 
 fn status_code(line: &str) -> Option<u16> {
