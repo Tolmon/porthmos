@@ -39,7 +39,7 @@ impl World {
             mode,
             &self.executable(),
             Some(self.root.path()),
-            &identity(Product::Gui, "0.3.0"),
+            &identity(crate::update::GUI, "0.3.0"),
             budget,
         )
     }
@@ -49,7 +49,7 @@ impl World {
     }
 
     fn staged_files_exist(&self, version: &str) -> bool {
-        staged_dir(&self.paths, Product::Gui).path().join(version).join("porthmos-gui").exists()
+        staged_dir(&self.paths, crate::update::GUI).path().join(version).join("porthmos-gui").exists()
     }
 }
 
@@ -95,8 +95,14 @@ fn a_package_managed_executable_is_left_alone() {
     let executable = home.join(".cargo").join("bin").join("porthmos");
     write_program(&executable, "0.3.0");
     world.stage("0.9.0");
-    let outcome =
-        apply_with(&world.paths, UpdateMode::Auto, &executable, Some(&home), &identity(Product::Gui, "0.3.0"), BUDGET);
+    let outcome = apply_with(
+        &world.paths,
+        UpdateMode::Auto,
+        &executable,
+        Some(&home),
+        &identity(crate::update::GUI, "0.3.0"),
+        BUDGET,
+    );
 
     assert_eq!(outcome, ApplyOutcome::Nothing);
     assert_eq!(run_version(&executable), "porthmos-gui 0.3.0");
@@ -147,14 +153,14 @@ fn a_staged_gui_update_is_installed_by_the_gui_with_its_own_failure_record() {
     let world = World::new();
     let gui = world.root.path().join("bin").join("porthmos-gui");
     write_program(&gui, "2026.4.0");
-    stage_on_disk_for(&world.paths, Product::Gui, "2026.5.0");
+    stage_on_disk_for(&world.paths, crate::update::GUI, "2026.5.0");
 
     let outcome = apply_with(
         &world.paths,
         UpdateMode::Auto,
         &gui,
         Some(world.root.path()),
-        &identity(Product::Gui, "2026.4.0"),
+        &identity(crate::update::GUI, "2026.4.0"),
         BUDGET,
     );
 

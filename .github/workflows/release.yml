@@ -265,7 +265,10 @@ jobs:
           PORTHMOS_SIGNING_KEY: ${{ secrets.PORTHMOS_SIGNING_KEY }}
         run: bash scripts/release/porthmos-release.sh sign --key-env PORTHMOS_SIGNING_KEY --in latest.json --out latest.json.sig
       - name: Verify against the key built into the app
-        run: bash scripts/release/porthmos-release.sh verify --in latest.json --sig latest.json.sig
+        run: |
+          key=$(sed -n 's/^const TRUSTED_PUBLIC_KEYS: &\[&str\] = &\["\([^"]*\)"\];$/\1/p' porthmos-core/src/update/release/mod.rs)
+          [ -n "$key" ] || { echo "no trusted key found in porthmos-core" >&2; exit 1; }
+          bash scripts/release/porthmos-release.sh verify --in latest.json --sig latest.json.sig --public-key "$key"
       - name: Release page notes
         env:
           TAG: ${{ needs.plan.outputs.tag }}

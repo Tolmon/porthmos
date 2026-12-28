@@ -56,7 +56,7 @@ impl Setup {
             Some(updater),
             timing(),
             Some(PathBuf::from("/nonexistent/porthmos")),
-            crate::update::AppIdentity::new(crate::update::Product::Gui, "0.1.0"),
+            crate::update::AppIdentity::new(crate::update::GUI, "0.1.0"),
         );
         Setup { t, fake, seeded_check: None }
     }
@@ -138,7 +138,7 @@ fn notices(events: &[Event]) -> Vec<(Severity, String)> {
 }
 
 fn failure() -> CheckError {
-    CheckError::Fetch("the request timed out".to_string())
+    CheckError::Fetch(porthmos_update::FetchError::Network("the request timed out".to_string()))
 }
 
 #[tokio::test]
@@ -348,7 +348,7 @@ fn seed_staged(setup: &Setup, version: &str) -> porthmos_update::Staged {
     std::fs::write(&binary, b"x").unwrap();
     let staged = staged_for(version, binary);
     porthmos_update::record_staged(
-        &porthmos_update::UpdateDir::for_product(setup.t.engine.host.paths.update_dir(), porthmos_update::Product::Gui),
+        &porthmos_update::UpdateDir::for_product(setup.t.engine.host.paths.update_dir(), crate::update::GUI),
         &staged,
     )
     .unwrap();
@@ -407,7 +407,10 @@ async fn progress_is_reported_once_per_percent_at_most() {
 
 #[tokio::test]
 async fn an_automatic_staging_failure_is_silent_and_retried_later() {
-    let mut setup = auto_setup_finding("0.9.0", Err(crate::update::StageError::Download("boom".to_string())));
+    let mut setup = auto_setup_finding(
+        "0.9.0",
+        Err(crate::update::StageError::Download(porthmos_update::FetchError::Network("boom".to_string()))),
+    );
 
     setup.t.engine.start_updates();
     setup.pump(3).await;
@@ -420,7 +423,10 @@ async fn an_automatic_staging_failure_is_silent_and_retried_later() {
 
 #[tokio::test]
 async fn a_manual_staging_failure_is_reported() {
-    let mut setup = auto_setup_finding("0.9.0", Err(crate::update::StageError::Download("boom".to_string())));
+    let mut setup = auto_setup_finding(
+        "0.9.0",
+        Err(crate::update::StageError::Download(porthmos_update::FetchError::Network("boom".to_string()))),
+    );
 
     setup.t.engine.handle_command(Command::CheckForUpdate { manual: true });
     let events = setup.run_until(|seen| notices(seen).iter().any(|(severity, _)| *severity == Severity::Error)).await;

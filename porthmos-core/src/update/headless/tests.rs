@@ -11,7 +11,7 @@ use porthmos_vfs::async_trait;
 
 use super::*;
 use crate::update::{
-    CheckError, Product, StageError, Staged, Version,
+    CheckError, StageError, Staged, Version,
     testing::{run_version, stage_on_disk, staged_dir, write_program},
 };
 
@@ -94,13 +94,13 @@ impl World {
     }
 
     async fn run(&self, updater: &DiskUpdater, check_only: bool) -> Result<HeadlessUpdate, String> {
-        let identity = AppIdentity::new(Product::Gui, "0.3.0");
+        let identity = AppIdentity::new(crate::update::GUI, "0.3.0");
         run_update_with(updater, &self.paths, &self.executable(), Some(self.root.path()), &identity, check_only, BUDGET)
             .await
     }
 
     fn staged_files_exist(&self, version: &str) -> bool {
-        staged_dir(&self.paths, Product::Gui).path().join(version).join("porthmos-gui").exists()
+        staged_dir(&self.paths, crate::update::GUI).path().join(version).join("porthmos-gui").exists()
     }
 }
 
@@ -134,7 +134,7 @@ async fn a_managed_executable_reports_the_reason_and_stages_nothing() {
     let executable = home.join(".cargo").join("bin").join("porthmos");
     write_program(&executable, "0.3.0");
     let updater = DiskUpdater::new(&world.paths, Ok(Outcome::Available(info("0.9.0"))));
-    let identity = AppIdentity::new(Product::Gui, "0.3.0");
+    let identity = AppIdentity::new(crate::update::GUI, "0.3.0");
 
     let report = run_update_with(&updater, &world.paths, &executable, Some(&home), &identity, false, BUDGET).await;
 
@@ -173,7 +173,10 @@ async fn an_already_staged_version_is_installed_without_staging_again() {
 #[tokio::test]
 async fn a_failed_check_returns_the_error_text() {
     let world = World::new();
-    let updater = DiskUpdater::new(&world.paths, Err(CheckError::Fetch("no route".to_string())));
+    let updater = DiskUpdater::new(
+        &world.paths,
+        Err(CheckError::Fetch(porthmos_update::FetchError::Network("no route".to_string()))),
+    );
 
     let report = world.run(&updater, false).await;
 
@@ -184,7 +187,8 @@ async fn a_failed_check_returns_the_error_text() {
 async fn a_failed_stage_returns_the_error_text_and_leaves_the_executable_alone() {
     let world = World::new();
     let updater = DiskUpdater::new(&world.paths, Ok(Outcome::Available(info("0.9.0"))));
-    *updater.stage_error.lock().unwrap() = Some(StageError::Download("reset".to_string()));
+    *updater.stage_error.lock().unwrap() =
+        Some(StageError::Download(porthmos_update::FetchError::Network("reset".to_string())));
 
     let report = world.run(&updater, false).await;
 
@@ -196,7 +200,7 @@ async fn a_failed_stage_returns_the_error_text_and_leaves_the_executable_alone()
 async fn a_failed_install_returns_the_message_and_keeps_the_staged_files() {
     let world = World::new();
     let updater = DiskUpdater::new(&world.paths, Ok(Outcome::Available(info("0.9.0"))));
-    let identity = AppIdentity::new(Product::Gui, "0.3.0");
+    let identity = AppIdentity::new(crate::update::GUI, "0.3.0");
 
     let report = run_update_with(
         &updater,
@@ -218,7 +222,7 @@ async fn a_failed_install_returns_the_message_and_keeps_the_staged_files() {
 async fn the_check_is_made_for_the_version_of_the_given_identity() {
     let world = World::new();
     let updater = DiskUpdater::new(&world.paths, Ok(Outcome::UpToDate));
-    let identity = AppIdentity::new(Product::Gui, "2026.5.0-dev.1");
+    let identity = AppIdentity::new(crate::update::GUI, "2026.5.0-dev.1");
 
     let report =
         run_update_with(&updater, &world.paths, &world.executable(), Some(world.root.path()), &identity, true, BUDGET)
