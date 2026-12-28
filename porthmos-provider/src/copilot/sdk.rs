@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex, PoisonError},
+    time::Duration,
 };
 
 use async_trait::async_trait;
@@ -27,6 +28,8 @@ use crate::{ErrorKind, ModelInfo, ProviderError, Secret, StopReason, TurnEvent, 
 
 const TOKEN_VARIABLE: &str = "COPILOT_SDK_AUTH_TOKEN";
 const EVENT_BUFFER: usize = 4096;
+/// Generous, for a first start under a virus scanner.
+const START_TIMEOUT: Duration = Duration::from_secs(60);
 /// Everything else, credentials above all, stays out of the runtime's environment.
 const PASSED_ON: [&str; 16] = [
     "PATH",
@@ -342,7 +345,11 @@ impl SdkRuntime {
         };
         let client = Client::from_streams(ClientMode::Empty, reader, writer, settings.working_folder.clone())
             .map_err(unreachable_runtime)?;
-        client.verify_protocol_version().await.map_err(unreachable_runtime)?;
+        // Giving up drops the child, which `kill_on_drop` then stops.
+        tokio::time::timeout(START_TIMEOUT, client.verify_protocol_version())
+            .await
+            .map_err(|_| unreachable_runtime("it did not start in time"))?
+            .map_err(unreachable_runtime)?;
         Ok(Running { client, child })
     }
 

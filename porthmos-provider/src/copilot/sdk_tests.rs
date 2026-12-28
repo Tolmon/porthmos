@@ -195,3 +195,23 @@ async fn the_real_runtime_leaves_tools_to_us() {
     runtime.shutdown().await;
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[cfg(unix)]
+#[tokio::test(start_paused = true)]
+async fn a_runtime_that_never_answers_is_given_up_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = std::env::temp_dir().join(format!("porthmos-silent-runtime-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("silent");
+    std::fs::write(&program, "#!/bin/sh\nexec sleep 600\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let runtime = SdkRuntime::new(SdkSettings {
+        program,
+        state_folder: folder.join("state"),
+        working_folder: folder.join("work"),
+        token: Secret::new(String::new()),
+    });
+    let error = runtime.models().await.unwrap_err();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(error.to_string().contains("did not start in time"), "{error}");
+}
