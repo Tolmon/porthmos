@@ -10,15 +10,12 @@ use std::{
 use anyhow::{Result, anyhow};
 use porthmos_vfs::{IncomingConnection, SERVER_INFO_CELLS, clean_server_text};
 use russh::{
-    ChannelOpenFailure, MethodKind, Signer,
+    ChannelOpenFailure, MethodKind,
     client::{self, AuthResult, Handle},
     keys,
     keys::{
         HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
-        agent::{
-            AgentIdentity,
-            client::{AgentClient, AgentStream},
-        },
+        agent::client::{AgentClient, AgentStream},
     },
 };
 use tokio::{
@@ -370,11 +367,10 @@ async fn authenticate_with_agent_client<S: AgentStream + Unpin + Send>(
         return Ok(false);
     };
 
+    let rsa_hash = rsa_hash(handle).await?;
     for identity in identities {
         let public_key = identity.public_key().into_owned();
-        let mut signer = AgentSigner(&mut *agent);
-
-        let result = handle.authenticate_publickey_with(username, public_key, None, &mut signer).await;
+        let result = handle.authenticate_publickey_with(username, public_key, rsa_hash, agent).await;
 
         if let Ok(AuthResult::Success) = result {
             return Ok(true);
@@ -395,7 +391,7 @@ async fn authenticate_with_key_file(
         return Ok(false);
     }
 
-    let key = PrivateKeyWithHashAlg::new(Arc::new(private_key), None);
+    let key = PrivateKeyWithHashAlg::new(Arc::new(private_key), rsa_hash(handle).await?);
 
     match handle.authenticate_publickey(username, key).await? {
         AuthResult::Success => Ok(true),
@@ -422,18 +418,9 @@ pub async fn authenticate_password(
     }
 }
 
-struct AgentSigner<'a, S: AgentStream>(&'a mut AgentClient<S>);
-
-impl<S: AgentStream + Unpin + Send> Signer for AgentSigner<'_, S> {
-    type Error = anyhow::Error;
-
-    async fn auth_sign(
-        &mut self, key: &AgentIdentity, hash_alg: Option<HashAlg>, to_sign: Vec<u8>,
-    ) -> Result<Vec<u8>, Self::Error> {
-        let public_key = key.public_key().into_owned();
-        let signature = self.0.sign_request_signature(&public_key, hash_alg, &to_sign).await?;
-        Ok(signature.as_bytes().to_vec())
-    }
+/// The hash for an RSA signature. `None` is SHA-1, which only a server that names nothing better still gets.
+async fn rsa_hash(handle: &Handle<PorthmosHandler>) -> Result<Option<HashAlg>> {
+    Ok(handle.best_supported_rsa_hash().await?.flatten())
 }
 
 #[cfg(test)]

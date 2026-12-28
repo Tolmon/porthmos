@@ -35,6 +35,8 @@ pub struct Options {
     pub refuse_exec: bool,
     pub refuse_shell: bool,
     pub keys_only: bool,
+    /// Takes any public key, except one signed with SHA-1 (`ssh-rsa`), as OpenSSH 8.8 and later do.
+    pub public_keys: bool,
     pub max_sessions: Option<usize>,
     pub forwarding: bool,
     pub replace: &'static [(&'static str, &'static str)],
@@ -166,6 +168,11 @@ impl server::Handler for Handler {
             methods.push(MethodKind::Password);
         }
         Ok(Auth::Reject { proceed_with_methods: Some(methods), partial_success: false })
+    }
+
+    async fn auth_publickey(&mut self, _user: &str, key: server::VerifiedPublicKey<'_>) -> Result<Auth, Self::Error> {
+        let sha1 = *key.algorithm == russh::keys::Algorithm::Rsa { hash: None };
+        Ok(if self.options.public_keys && !sha1 { Auth::Accept } else { Auth::reject() })
     }
 
     async fn channel_open_session(
