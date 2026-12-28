@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use porthmos_audit::MAX_SUMMARY_CHARS;
+use porthmos_audit::MAX_TEXT_CHARS;
 use porthmos_redact::redact_text;
 use serde_json::Value;
 
@@ -31,7 +31,7 @@ pub(crate) fn safe_error(error: ArgumentError) -> ArgumentError {
 pub(crate) fn summary(tool: &str, arguments: &Value, problem: Option<&ArgumentError>) -> String {
     let mut text = label(tool);
     for (key, value) in sorted(arguments) {
-        if text.len() > MAX_SUMMARY_CHARS {
+        if text.len() > MAX_TEXT_CHARS {
             break;
         }
         text.push(' ');
@@ -46,7 +46,7 @@ pub(crate) fn summary(tool: &str, arguments: &Value, problem: Option<&ArgumentEr
         text.push_str("; ");
         text.push_str(&problem.to_string());
     }
-    redact_text(&text).text.chars().filter(|character| !character.is_control()).take(MAX_SUMMARY_CHARS).collect()
+    redact_text(&text).text.chars().filter(|character| !character.is_control()).take(MAX_TEXT_CHARS).collect()
 }
 
 /// What a read-only call does, in words, for the approval card: "read file /var/log/app.log". The generated

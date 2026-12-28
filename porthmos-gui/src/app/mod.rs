@@ -3292,6 +3292,7 @@ mod plugged;
 pub use audit::AuditSide;
 #[cfg(test)]
 pub(crate) use audit::AuditState;
+pub(crate) use audit::field as audit_field;
 pub use lock::LockState;
 mod compare;
 mod connections;

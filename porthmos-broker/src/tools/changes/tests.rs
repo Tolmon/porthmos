@@ -70,7 +70,7 @@ async fn a_file_is_written_through_sh_only_to_its_real_path() {
     let runner = FakeRunner::new();
     runner.push(Ok(output(Some(0), b"/etc/app.conf\n", b"")));
     runner.push(Ok(output(Some(0), b"", b"")));
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let context = ToolContext { runner: runner.as_ref(), rules: &rules, desk: None };
     let arguments = json!({"path": "/etc/app.conf", "content": "a = '$HOME'\n"});
 
@@ -91,7 +91,7 @@ async fn a_file_is_written_through_sh_only_to_its_real_path() {
 #[tokio::test]
 async fn a_file_that_holds_secrets_is_never_written() {
     let runner = FakeRunner::new();
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let context = ToolContext { runner: runner.as_ref(), rules: &rules, desk: None };
     let arguments = json!({"path": "/root/.ssh/id_ed25519", "content": "key"});
 

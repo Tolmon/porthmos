@@ -1,4 +1,5 @@
-use porthmos_audit::{Actor, AuditLog, Entry, MAX_SUMMARY_CHARS, Outcome, Verdict, read};
+use porthmos_audit::{Actor, AuditLog, MAX_TEXT_CHARS, Outcome, Verdict, read};
+use porthmos_broker::Details;
 use porthmos_monitor::hides_or_reorders_text;
 use porthmos_redact::{PathRules, redact_text};
 use porthmos_vfs::CommandOutput;
@@ -24,17 +25,14 @@ pub(crate) struct OwnerTrail {
 
 impl OwnerTrail {
     pub(crate) fn record(&self, action: &str, outcome: Outcome, summary: &str) {
-        let entry = Entry {
-            actor: Actor::User,
-            action: action.to_string(),
-            connection: self.connection.clone(),
-            environment: self.environment.clone(),
-            outcome,
-            summary: safe_summary(summary),
-            duration_ms: 0,
-            output_bytes: 0,
-            redactions: 0,
+        let summary = safe_summary(summary);
+        let details = Details {
+            connection: &self.connection,
+            environment: &self.environment,
+            summary: &summary,
+            ..Details::default()
         };
+        let entry = details.entry(Actor::User, action, outcome);
         if self.log.as_ref().is_some_and(|log| log.append(entry).is_err()) {
             self.reporter.report(Severity::Warning, Message::new(i18n::text("audit.owner_write_failed")));
         }
@@ -56,7 +54,7 @@ fn safe_summary(text: &str) -> String {
         .text
         .chars()
         .map(|character| if character.is_control() || hides_or_reorders_text(character) { ' ' } else { character })
-        .take(MAX_SUMMARY_CHARS)
+        .take(MAX_TEXT_CHARS)
         .collect()
 }
 
@@ -152,6 +150,8 @@ fn status_of(verdict: Verdict) -> AuditStatus {
         Verdict::Intact { records } => AuditStatus::Intact { records },
         Verdict::Recovered { records, faults } => AuditStatus::Recovered { records, faults },
         Verdict::Broken { at_line, reason } => AuditStatus::Broken { at_line, reason },
+        // A verdict this build does not know is never shown as intact.
+        _ => AuditStatus::Unavailable,
     }
 }
 

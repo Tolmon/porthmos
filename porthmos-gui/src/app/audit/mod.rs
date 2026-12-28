@@ -33,8 +33,12 @@ pub struct AuditState {
 
 impl AuditState {
     pub fn connections(&self) -> Vec<String> {
-        let mut names: Vec<String> =
-            self.records.iter().map(|record| record.connection.clone()).filter(|name| !name.is_empty()).collect();
+        let mut names: Vec<String> = self
+            .records
+            .iter()
+            .map(|record| field(record, "connection").to_string())
+            .filter(|name| !name.is_empty())
+            .collect();
         names.sort();
         names.dedup();
         names
@@ -48,7 +52,7 @@ impl AuditState {
         self.records
             .iter()
             .filter(move |record| !folded.contains(&record.seq))
-            .filter(move |record| chosen.is_none_or(|name| record.connection == name))
+            .filter(move |record| chosen.is_none_or(|name| field(record, "connection") == name))
             .filter(move |record| actor.is_none_or(|side| side.did(&record.actor)))
             .filter(move |record| outcome.is_none_or(|wanted| record.outcome == wanted))
     }
@@ -58,7 +62,9 @@ impl AuditState {
         let by_seq: std::collections::HashMap<u64, &AuditRecord> =
             self.records.iter().map(|record| (record.seq, record)).collect();
         let same_call = |first: &AuditRecord, later: &AuditRecord| {
-            first.action == later.action && first.connection == later.connection && first.actor == later.actor
+            first.action == later.action
+                && field(first, "connection") == field(later, "connection")
+                && first.actor == later.actor
         };
         let ended = |outcome: AuditOutcome| !matches!(outcome, AuditOutcome::Requested | AuditOutcome::Approved);
         self.records
@@ -83,11 +89,16 @@ impl AuditState {
             .map(|record| {
                 let [when, who, place, action] = crate::view::audit::columns(record);
                 let result = crate::view::audit::outcome_text(record.outcome);
-                format!("{when}\t{who}\t{place}\t{action}\t{result}\t{}", record.summary)
+                format!("{when}\t{who}\t{place}\t{action}\t{result}\t{}", field(record, "summary"))
             })
             .collect::<Vec<_>>()
             .join("\n")
     }
+}
+
+/// A text of the record's payload, or nothing.
+pub(crate) fn field<'a>(record: &'a AuditRecord, key: &str) -> &'a str {
+    record.payload[key].as_str().unwrap_or_default()
 }
 
 impl App {

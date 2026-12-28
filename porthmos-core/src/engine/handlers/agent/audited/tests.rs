@@ -159,15 +159,15 @@ async fn a_normal_turn_writes_exactly_one_final_ok_record_with_counts() {
     assert_eq!(received, answer());
     let entries = fixture.sink.entries();
     assert_eq!(outcomes(&entries), vec![Outcome::Requested, Outcome::Ok]);
-    assert_eq!(entries[0].summary, REQUESTED);
-    assert_eq!(entries[0].duration_ms, 0);
-    assert_eq!(entries[1].summary, format!("{REQUESTED} in=120 out=30 cached=100"));
-    assert_eq!(entries[1].duration_ms, 150);
+    assert_eq!(entries[0].payload["summary"], REQUESTED);
+    assert_eq!(entries[0].payload["duration_ms"], 0);
+    assert_eq!(entries[1].payload["summary"], format!("{REQUESTED} in=120 out=30 cached=100"));
+    assert_eq!(entries[1].payload["duration_ms"], 150);
     for entry in &entries {
         assert_eq!(entry.actor, Actor::Agent("assistant".to_string()));
         assert_eq!(entry.action, "model_turn");
-        assert_eq!(entry.output_bytes, 0);
-        assert_eq!(entry.redactions, 0);
+        assert_eq!(entry.payload["output_bytes"], 0);
+        assert_eq!(entry.payload["redactions"], 0);
     }
 }
 
@@ -178,7 +178,7 @@ async fn a_provider_error_writes_failed() {
     assert_eq!(received, vec![Ok(TurnEvent::TextDelta("hi".to_string())), Err(overloaded())]);
     let entries = fixture.sink.entries();
     assert_eq!(outcomes(&entries), vec![Outcome::Requested, Outcome::Failed]);
-    assert_eq!(entries[1].summary, format!("{REQUESTED} in=0 out=0 cached=0"));
+    assert_eq!(entries[1].payload["summary"], format!("{REQUESTED} in=0 out=0 cached=0"));
 
     let refused = run(&fixture.provider, request()).await;
     assert!(matches!(refused.as_slice(), [Err(ProviderError { kind: ErrorKind::Protocol, .. })]));
@@ -193,7 +193,7 @@ async fn a_stream_that_ends_without_done_writes_failed() {
     assert_eq!(received, vec![Ok(TurnEvent::Usage(usage()))]);
     let entries = fixture.sink.entries();
     assert_eq!(outcomes(&entries), vec![Outcome::Requested, Outcome::Failed]);
-    assert_eq!(entries[1].summary, format!("{REQUESTED} in=120 out=30 cached=100"));
+    assert_eq!(entries[1].payload["summary"], format!("{REQUESTED} in=120 out=30 cached=100"));
 }
 
 #[tokio::test]
@@ -205,7 +205,7 @@ async fn dropping_the_stream_mid_turn_writes_cancelled() {
     drop(stream);
     let entries = fixture.sink.entries();
     assert_eq!(outcomes(&entries), vec![Outcome::Requested, Outcome::Cancelled]);
-    assert_eq!(entries[1].summary, format!("{REQUESTED} in=0 out=0 cached=0"));
+    assert_eq!(entries[1].payload["summary"], format!("{REQUESTED} in=0 out=0 cached=0"));
 
     drop(fixture.provider.turn(request()).await.expect("the turn starts"));
     assert_eq!(outcomes(&fixture.sink.entries())[2..], [Outcome::Requested, Outcome::Cancelled]);
@@ -309,7 +309,12 @@ async fn records_contain_no_message_or_tool_text() {
 
     let entries = fixture.sink.entries();
     assert_eq!(entries.len(), 6);
-    assert!(entries[4].summary.starts_with("provider=anthropic model=(hidden) messages=4 tools=1"));
+    assert!(
+        entries[4].payload["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("provider=anthropic model=(hidden) messages=4 tools=1")
+    );
     for line in entries.iter().map(|entry| format!("{entry:?}")) {
         for fragment in fragments {
             assert!(!line.contains(fragment), "{line}");
@@ -326,8 +331,8 @@ async fn the_environment_and_connection_are_recorded() {
     let entries = fixture.sink.entries();
     assert_eq!(entries.len(), 6);
     for entry in entries {
-        assert_eq!(entry.connection, "web-1");
-        assert_eq!(entry.environment, "staging");
+        assert_eq!(entry.payload["connection"], "web-1");
+        assert_eq!(entry.payload["environment"], "staging");
     }
 }
 
@@ -362,5 +367,10 @@ async fn the_audit_summary_names_the_configured_provider() {
 
     run(&provider, request()).await;
 
-    assert!(sink.entries()[0].summary.starts_with("provider=compatible:gateway model=claude-test"));
+    assert!(
+        sink.entries()[0].payload["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("provider=compatible:gateway model=claude-test")
+    );
 }

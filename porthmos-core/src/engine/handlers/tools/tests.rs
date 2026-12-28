@@ -151,7 +151,7 @@ async fn run_tool_for_an_agent_returns_a_redacted_result_and_writes_two_audit_re
     assert_eq!(outcomes(&t), [Outcome::Requested, Outcome::Ok]);
     let written = records(&t);
     assert!(written.iter().all(|record| record.actor == Actor::Agent("diagnostics".to_string())));
-    assert!(written.iter().all(|record| record.connection == "box"));
+    assert!(written.iter().all(|record| record.payload["connection"] == "box"));
     let bytes = String::from_utf8(std::fs::read(&audit).unwrap()).unwrap();
     for hidden in ["line one", &token] {
         assert!(!bytes.contains(hidden), "the audit log holds {hidden}");
@@ -185,7 +185,7 @@ async fn run_tool_on_a_prod_connection_is_declined_and_runs_nothing() {
     assert_eq!(outcome, Err(denial("tool.declined")));
     assert_eq!(verify(&t.engine.host.paths.audit_file()).unwrap(), Verdict::Intact { records: 2 });
     assert_eq!(outcomes(&t), [Outcome::Requested, Outcome::Declined]);
-    assert_eq!(records(&t)[0].environment, "prod");
+    assert_eq!(records(&t)[0].payload["environment"], "prod");
 }
 
 #[tokio::test]
@@ -426,7 +426,7 @@ async fn declined_on(t: &mut TestEngine, call: RunId) {
     run(t, call, agent(), "box", "read_file", &reading(FILE_PATH));
     assert_eq!(finished(t, call).await, Err(denial("tool.declined")));
     assert_eq!(outcomes(t), [Outcome::Requested, Outcome::Declined]);
-    assert_eq!(records(t)[0].environment, "prod");
+    assert_eq!(records(t)[0].payload["environment"], "prod");
 }
 
 #[tokio::test]
@@ -471,7 +471,7 @@ async fn an_unlabelled_profile_stays_non_prod_and_runs_without_consent() {
 
     assert!(finished(&mut t, 23).await.is_ok());
     assert_eq!(outcomes(&t), [Outcome::Requested, Outcome::Ok]);
-    assert!(records(&t).iter().all(|record| record.environment.is_empty()));
+    assert!(records(&t).iter().all(|record| record.payload["environment"] == ""));
 }
 
 #[tokio::test]
@@ -485,7 +485,7 @@ async fn dev_and_staging_profiles_run_without_consent_and_are_audited_with_their
         let outcome = finished(&mut t, 24).await;
 
         let written = records(&t);
-        assert!(written.iter().all(|record| record.environment == shown), "{shown}");
+        assert!(written.iter().all(|record| record.payload["environment"] == shown), "{shown}");
         if shown == "prod" {
             assert_eq!(outcome, Err(denial("tool.declined")));
         } else {

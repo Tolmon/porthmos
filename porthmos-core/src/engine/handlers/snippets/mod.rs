@@ -149,7 +149,7 @@ async fn execute(target: Target, mut cancelled: oneshot::Receiver<()>) {
     notify(SnippetOutcome::Started);
     let started = Instant::now();
     let observed = Observed { inner: runner, failure: Mutex::new(None) };
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let (_keep_open, never) = oneshot::channel();
     let call = Call {
         subject: Subject::user("owner").with_roles([OWNER_ROLE]),

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use porthmos_agent::{CancelToken, GateDecision, ResultGate, ReviewRequest};
 use porthmos_audit::{Entry, Outcome};
-use porthmos_broker::{AuditSink, ConsentAnswer, Mode, Tier};
+use porthmos_broker::{AuditSink, ConsentAnswer, Details, Mode, Tier};
 use porthmos_vfs::async_trait;
 
 use crate::engine::CardText;
@@ -32,17 +32,14 @@ impl CoreResultGate {
     }
 
     fn entry(&self, request: &ReviewRequest<'_>, outcome: Outcome) -> Entry {
-        Entry {
-            actor: agent(),
-            action: ACTION.to_string(),
-            connection: self.connection.clone(),
-            environment: self.environment.clone(),
-            outcome,
-            summary: format!("tool={} bytes={}", label(request.tool), request.text.len()),
-            duration_ms: 0,
-            output_bytes: 0,
-            redactions: 0,
-        }
+        let summary = format!("tool={} bytes={}", label(request.tool), request.text.len());
+        let details = Details {
+            connection: &self.connection,
+            environment: &self.environment,
+            summary: &summary,
+            ..Details::default()
+        };
+        details.entry(agent(), ACTION, outcome)
     }
 }
 

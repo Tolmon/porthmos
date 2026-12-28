@@ -483,7 +483,7 @@ async fn the_owner_gets_the_same_cut_at_max_bytes() {
 #[tokio::test]
 async fn comparing_never_reads_a_file_that_holds_secrets() {
     let runner = porthmos_vfs::testing::FakeRunner::new();
-    let rules = porthmos_redact::PathRules::new(&[]);
+    let rules = porthmos_redact::PathRules::default();
     let context = ToolContext { runner: runner.as_ref(), rules: &rules, desk: None };
     let arguments = serde_json::json!({"first": "/etc/hosts", "second": "/root/.ssh/id_ed25519"});
 
