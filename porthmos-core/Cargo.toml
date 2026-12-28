@@ -46,7 +46,7 @@ porthmos-ftp = { workspace = true, optional = true }
 porthmos-webdav = { workspace = true, optional = true }
 porthmos-s3 = { workspace = true, optional = true }
 porthmos-scp = { workspace = true, optional = true }
-porthmos-update.workspace = true
+porthmos-update = { workspace = true, features = ["pinned"] }
 tokio.workspace = true
 toml.workspace = true
 toml_edit.workspace = true

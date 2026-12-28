@@ -65,7 +65,7 @@ fn a_long_or_odd_text_is_cut_so_the_entry_is_still_written() {
     let summary = format!("{}; outcome unknown", "y".repeat(600));
     let details = Details { connection: &connection, summary: &summary, ..Details::default() };
     let folder = tempfile::tempdir().unwrap();
-    let log = AuditLog::open(folder.path().join("audit.jsonl"), fixed_clock).unwrap();
+    let log = AuditLog::open(&folder.path().join("audit.jsonl"), fixed_clock).unwrap();
     let record = log.append(details.entry(Actor::User, "probe", Outcome::Ok)).unwrap();
     assert!(record.payload["connection"].as_str().unwrap().starts_with("web x"));
     assert!(record.payload["summary"].as_str().unwrap().ends_with("; outcome unknown"));

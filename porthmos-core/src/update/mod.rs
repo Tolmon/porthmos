@@ -10,6 +10,8 @@ mod headless;
 mod identity;
 #[cfg(feature = "update")]
 pub(crate) mod legacy;
+#[cfg(feature = "update")]
+mod release;
 
 #[cfg(all(test, feature = "update", unix))]
 pub(crate) mod testing;
@@ -24,6 +26,8 @@ pub use backend::{ReleaseUpdater, Updater};
 pub use identity::AppIdentity;
 #[cfg(feature = "update")]
 pub use porthmos_update::{CheckError, Outcome, Product, StageError, Staged, UpdateInfo, Version};
+#[cfg(feature = "update")]
+pub use release::GUI;
 
 use std::time::Duration;
 

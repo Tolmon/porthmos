@@ -65,7 +65,7 @@ fn engine_with(secrets: Secrets) -> TestEngine {
         update_timing: crate::update::UpdateTiming::for_settings(&crate::config::UpdateSettings::default()),
         executable: None,
         #[cfg(feature = "update")]
-        identity: crate::update::AppIdentity::new(crate::update::Product::Gui, env!("CARGO_PKG_VERSION")),
+        identity: crate::update::AppIdentity::new(crate::update::GUI, env!("CARGO_PKG_VERSION")),
         publish_interval: std::time::Duration::ZERO,
         persist_interval: std::time::Duration::ZERO,
     };
@@ -272,7 +272,9 @@ mod fake_updater {
                 self.saw_cancel.store(true, Ordering::Relaxed);
                 return Err(StageError::Cancelled);
             }
-            self.stages.lock().unwrap().pop_front().unwrap_or(Err(StageError::Download("no answer queued".to_string())))
+            self.stages.lock().unwrap().pop_front().unwrap_or(Err(StageError::Download(
+                porthmos_update::FetchError::Network("no answer queued".to_string()),
+            )))
         }
     }
 }

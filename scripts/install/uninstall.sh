@@ -168,7 +168,7 @@ collect_actions() {
   done
   collect_launcher porthmos-gui
 
-  for leftover in "$install_dir"/.porthmos.*; do
+  for leftover in "$install_dir"/.porthmos.* "$install_dir"/.porthmos-gui.*; do
     [ -e "$leftover" ] || continue
     add_action remove "$leftover" "left by an interrupted install or update"
   done
