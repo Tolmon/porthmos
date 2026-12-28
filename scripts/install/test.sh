@@ -511,6 +511,7 @@ test_uninstall_removes_files_left_by_an_interrupted_update() {
   fake_install "$home"
   : > "$home/.local/share/porthmos/.porthmos.update.old.123"
   : > "$home/.local/share/porthmos/.porthmos.new.456"
+  : > "$home/.local/share/porthmos/.porthmos-gui.update.789"
   run_uninstall "$home" > /dev/null 2>&1
   [ ! -e "$home/.local/share/porthmos" ]
 }

@@ -31,7 +31,7 @@ pub(crate) fn staged_dir(paths: &Paths, product: porthmos_update::Product) -> po
 }
 
 pub(crate) fn stage_on_disk(paths: &Paths, version: &str) -> porthmos_update::Staged {
-    stage_on_disk_for(paths, porthmos_update::Product::Gui, version)
+    stage_on_disk_for(paths, crate::update::GUI, version)
 }
 
 pub(crate) fn stage_on_disk_for(

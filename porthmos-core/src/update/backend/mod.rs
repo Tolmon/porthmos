@@ -1,8 +1,10 @@
 use std::{path::PathBuf, sync::atomic::AtomicBool};
 
-use porthmos_update::{CheckError, Checker, Outcome, StageError, Staged, Stager, UpdateInfo, Version};
+use porthmos_update::{
+    Channel, CheckError, Checker, Outcome, StageError, Staged, Stager, UpdateInfo, Version, running_target,
+};
 
-use super::AppIdentity;
+use super::{AppIdentity, release};
 use porthmos_vfs::async_trait;
 
 #[async_trait]
@@ -23,7 +25,14 @@ impl ReleaseUpdater {
     pub fn new(identity: &AppIdentity, update_root: PathBuf) -> anyhow::Result<ReleaseUpdater> {
         let user_agent = identity.user_agent();
         Ok(ReleaseUpdater {
-            checker: Checker::release(identity.product, &identity.version, &user_agent)?,
+            checker: Checker::new(
+                &release::manifest_url(identity.product, &identity.version),
+                release::trusted_keys(),
+                identity.product.id(),
+                Channel::of(&identity.version).id(),
+                running_target(),
+                &user_agent,
+            )?,
             stager: Stager::new(identity.product, update_root, &user_agent)?,
         })
     }

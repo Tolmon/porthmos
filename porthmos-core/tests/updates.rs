@@ -11,7 +11,7 @@ use std::{
 
 use chrono::{TimeZone, Utc};
 use porthmos_core::{
-    AppIdentity, ApplyOutcome, Command, Core, CoreHandle, Event, Paths, Product, Severity, UpdateMode, UpdateSettings,
+    AppIdentity, ApplyOutcome, Command, Core, CoreHandle, Event, Paths, Severity, UpdateMode, UpdateSettings,
     UpdateState, apply_staged_update,
     config::Settings,
     update::{CheckError, Outcome, StageError, Staged, UpdateInfo, Updater, Version},
@@ -220,7 +220,7 @@ async fn apply_staged_update_with_nothing_staged_is_nothing_after_shutdown() {
     started.core.shutdown().await;
 
     assert_eq!(
-        apply_staged_update(&paths, UpdateMode::Auto, &AppIdentity::new(Product::Gui, "0.1.0")),
+        apply_staged_update(&paths, UpdateMode::Auto, &AppIdentity::new(porthmos_core::GUI, "0.1.0")),
         ApplyOutcome::Nothing
     );
 }
@@ -256,7 +256,7 @@ async fn asking_for_release_updates_builds_the_real_updater_without_contacting_a
         .without_keyring()
         .paths(Paths::in_dir(root.path()))
         .local_home(root.path().to_path_buf())
-        .release_updates(AppIdentity::new(Product::Gui, "2026.5.0-dev.1"))
+        .release_updates(AppIdentity::new(porthmos_core::GUI, "2026.5.0-dev.1"))
         .start();
 
     assert!(started.is_ok());

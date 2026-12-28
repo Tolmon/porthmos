@@ -1,8 +1,8 @@
 use porthmos_core::i18n;
-use porthmos_core::{AppIdentity, HeadlessUpdate, Product};
+use porthmos_core::{AppIdentity, HeadlessUpdate};
 
 pub fn app_identity() -> AppIdentity {
-    AppIdentity::new(Product::Gui, env!("CARGO_PKG_VERSION"))
+    AppIdentity::new(porthmos_core::GUI, env!("CARGO_PKG_VERSION"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

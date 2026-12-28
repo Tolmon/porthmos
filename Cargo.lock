@@ -5476,8 +5476,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-update"
-version = "0.1.0"
-source = "git+https://github.com/Tolmon/porthmos-update?tag=v0.1.0#7e0e1cba336e8af6ab61cab45e9916e7d4e7b567"
+version = "0.2.0"
+source = "git+https://github.com/Tolmon/porthmos-update?tag=v0.2.0#7e15ecd004e0fc137f436b993ad6fa6d07031a1f"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
