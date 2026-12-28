@@ -11,7 +11,8 @@ use std::{
 
 use tokio::task::JoinHandle;
 
-use porthmos_vfs::{Answer, Prompter, Question, Target, async_trait};
+use crate::{Answer, Prompter, Question, Target};
+use porthmos_vfs::async_trait;
 use russh::{
     Channel, ChannelId, ChannelMsg, ChannelOpenFailure,
     server::{self, Auth, Msg, Server as _, Session as ServerSession},

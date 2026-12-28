@@ -1,7 +1,8 @@
 use std::{future::Future, path::PathBuf};
 
+use crate::{Answer, Prompter, Question, Target};
 use anyhow::anyhow;
-use porthmos_vfs::{Answer, Environment, ErrorKind, Prompter, ProtocolError, Question, Target};
+use porthmos_vfs::{Environment, ErrorKind, ProtocolError};
 use russh::client::Handle;
 use tokio::sync::mpsc;
 
@@ -161,7 +162,7 @@ async fn open(
         let question = Question::Password {
             username: target.username.clone(),
             name: target.name.clone(),
-            secret: porthmos_vfs::PASSWORD_LABEL,
+            secret: crate::PASSWORD_LABEL,
             retry: attempt > 0,
         };
         let Some(Answer::Password(password)) = prompter.ask(question).await else {

@@ -1,5 +1,6 @@
+use crate::{Answer, Prompter, Question, Target};
 use anyhow::anyhow;
-use porthmos_vfs::{Answer, ErrorKind, Prompter, Question, Target};
+use porthmos_vfs::ErrorKind;
 
 use super::*;
 use crate::client;

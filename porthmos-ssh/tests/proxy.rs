@@ -3,11 +3,12 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use porthmos_ssh::{Answer, Target};
 use porthmos_ssh::{
     connect, exec,
     testing::{self, Options, SshServer},
 };
-use porthmos_vfs::{Answer, ErrorKind, Target};
+use porthmos_vfs::ErrorKind;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},

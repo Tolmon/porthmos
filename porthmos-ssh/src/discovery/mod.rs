@@ -3,7 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use porthmos_vfs::{Environment, ErrorKind, ProtocolError, ShellInvocation, Target};
+use crate::Target;
+use porthmos_vfs::{Environment, ErrorKind, ProtocolError, ShellInvocation};
 
 use crate::{
     connect::cause,

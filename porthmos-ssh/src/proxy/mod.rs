@@ -6,7 +6,7 @@ pub(crate) use command::{Local, Tokens};
 
 use std::time::Duration;
 
-use porthmos_vfs::Target;
+use crate::Target;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::{

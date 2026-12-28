@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use porthmos_vfs::Target;
+use crate::Target;
 
 use super::{Login, ProxyKind, Route, parse_proxy, route_for};
 use crate::ssh_config::SshConfigHost;

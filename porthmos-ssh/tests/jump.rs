@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 
+use porthmos_ssh::{Answer, Question, Target};
 use porthmos_ssh::{
     connect, exec,
     testing::{self, Options, SshServer},
 };
-use porthmos_vfs::{Answer, ErrorKind, Question, Target};
+use porthmos_vfs::ErrorKind;
 
 fn jump_server() -> Options {
     Options { forwarding: true, ..Options::default() }
