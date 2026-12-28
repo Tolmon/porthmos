@@ -58,6 +58,7 @@ pub fn default_shell(lookup: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     lookup("SHELL").filter(|shell| !shell.is_empty()).map_or_else(|| PathBuf::from("/bin/sh"), PathBuf::from)
 }
 
+/// The user's shell: `ComSpec`, else `powershell.exe`. `lookup` reads an environment variable.
 #[cfg(windows)]
 pub fn default_shell(lookup: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     lookup("ComSpec").filter(|shell| !shell.is_empty()).map_or_else(|| PathBuf::from("powershell.exe"), PathBuf::from)
