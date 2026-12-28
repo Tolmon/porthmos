@@ -283,11 +283,10 @@ pub(crate) const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 pub(crate) const KEEPALIVE_MAX: usize = 2;
 
 pub(crate) fn client_config() -> client::Config {
-    client::Config {
-        keepalive_interval: Some(KEEPALIVE_INTERVAL),
-        keepalive_max: KEEPALIVE_MAX,
-        ..client::Config::default()
-    }
+    let mut config = client::Config::default();
+    config.keepalive_interval = Some(KEEPALIVE_INTERVAL);
+    config.keepalive_max = KEEPALIVE_MAX;
+    config
 }
 
 pub async fn connect(host_key: HostKeyCheck) -> Result<(Handle<PorthmosHandler>, ServerId)> {

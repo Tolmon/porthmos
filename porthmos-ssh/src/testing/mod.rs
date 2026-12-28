@@ -402,12 +402,11 @@ pub struct SshServer {
 impl SshServer {
     pub async fn start(options: Options) -> Self {
         let root = tempfile::tempdir().expect("a temporary directory");
-        let config = Arc::new(server::Config {
-            keys: vec![russh::keys::PrivateKey::from_openssh(HOST_KEY).expect("the test host key parses")],
-            auth_rejection_time: std::time::Duration::from_millis(1),
-            auth_rejection_time_initial: Some(std::time::Duration::from_millis(0)),
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![russh::keys::PrivateKey::from_openssh(HOST_KEY).expect("the test host key parses")];
+        config.auth_rejection_time = std::time::Duration::from_millis(1);
+        config.auth_rejection_time_initial = Some(std::time::Duration::from_millis(0));
+        let config = Arc::new(config);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
         let port = listener.local_addr().expect("a bound address").port();
         let peak = Arc::new(AtomicUsize::new(0));

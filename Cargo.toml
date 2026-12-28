@@ -3,7 +3,7 @@ resolver = "3"
 members = ["porthmos-*"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/Tolmon/porthmos-access"
@@ -12,7 +12,7 @@ repository = "https://github.com/Tolmon/porthmos-access"
 anyhow = "1.0.104"
 async-trait = "0.1"
 libc = "0.2"
-russh = "0.63.3"
+russh = "0.67.1"
 tempfile = "3.27.0"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "sync"] }
 tracing = "0.1.44"
