@@ -49,4 +49,4 @@ Terminal output is untrusted. Titles are stripped of control and hidden formatti
 
 ## License
 
-MIT
+MIT OR Apache-2.0, at your option: see the `LICENSE-MIT` and `LICENSE-APACHE` files. Versions released earlier under MIT alone stay MIT; the dual licence covers new versions.
