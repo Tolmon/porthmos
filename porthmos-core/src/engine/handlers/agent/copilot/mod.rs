@@ -1,15 +1,19 @@
 //! Sign-in, the downloaded runtime and the shared sessions for GitHub Copilot.
 
 use std::{
+    fs::File,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError, atomic::AtomicBool},
+    sync::{
+        Arc, Mutex, OnceLock, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use porthmos_provider::{
     CopilotEndpoints, CopilotProvider, CopilotSessions, ErrorKind, Provider, ProviderError, ProviderId, ProviderKind,
     SdkRuntime, SdkSettings, Secret, SignInError, begin_device_sign_in, finish_device_sign_in,
 };
-use porthmos_update::{Pinned, install_pinned, pinned_program, remove_pinned, running_target};
+use porthmos_update::{Pinned, PinnedError, install_pinned, pinned_program, remove_pinned, running_target};
 use tokio::sync::oneshot;
 
 use super::providers::account;
@@ -24,6 +28,21 @@ use crate::{
 /// The GitHub OAuth app registered for Porthmos, with device flow enabled. It is not a secret.
 const CLIENT_ID: &str = "Ov23lioEdfzE8VC3rf8W";
 const SCOPE: &str = "read:user";
+/// Where `install_pinned` downloads to, inside the folder it is given.
+const PARTIAL: &str = ".partial";
+
+/// Marks `folder` as used by this instance, after clearing what an earlier run left there.
+fn claim(folder: &Path) -> Option<File> {
+    std::fs::create_dir_all(folder).ok()?;
+    let lock = File::options().create(true).truncate(false).write(true).open(folder.join("in-use")).ok()?;
+    // Only an instance that is alone may clear: the runtime keeps transcripts, and none is wanted from an earlier run.
+    if lock.try_lock().is_ok() {
+        let _ = std::fs::remove_dir_all(folder.join("state"));
+        let _ = lock.unlock();
+    }
+    lock.lock_shared().ok()?;
+    Some(lock)
+}
 
 struct Running {
     token: String,
@@ -36,14 +55,67 @@ pub(crate) struct CopilotHub {
     folder: PathBuf,
     pin: Mutex<Option<Pinned<'static>>>,
     running: Mutex<Option<Running>>,
+    /// Held while the runtime folder is written or removed.
+    installing: tokio::sync::Mutex<()>,
+    /// Locked, shared, for as long as this instance lives.
+    in_use: OnceLock<Option<File>>,
 }
 
 impl CopilotHub {
     fn new(state_dir: &Path) -> Self {
         let folder = state_dir.join("copilot");
-        // The runtime keeps transcripts; none is wanted from an earlier run.
-        let _ = std::fs::remove_dir_all(folder.join("state"));
-        Self { folder, pin: Mutex::new(pin_for(running_target())), running: Mutex::new(None) }
+        let hub = Self {
+            folder,
+            pin: Mutex::new(pin_for(running_target())),
+            running: Mutex::new(None),
+            installing: tokio::sync::Mutex::new(()),
+            in_use: OnceLock::new(),
+        };
+        // Without a folder there is nothing to clear, and starting Porthmos must not create one.
+        if hub.folder.is_dir() {
+            hub.claim();
+        }
+        hub
+    }
+
+    fn claim(&self) {
+        self.in_use.get_or_init(|| claim(&self.folder));
+    }
+
+    /// Returns `None` when `cancelled` fired first.
+    async fn install(
+        &self, pin: &Pinned<'static>, cancelled: &mut oneshot::Receiver<()>,
+        progress: &mut (dyn FnMut(u64, u64) + Send),
+    ) -> Option<Result<(), PinnedError>> {
+        let _one = tokio::select! {
+            _ = &mut *cancelled => return None,
+            one = self.installing.lock() => one,
+        };
+        // A cancelled install that was already unpacking has finished the job.
+        if self.program().is_some() {
+            return Some(Ok(()));
+        }
+        let folder = self.runtime_folder();
+        let (never, fetched) = (AtomicBool::new(false), AtomicBool::new(false));
+        let mut watched = |done: u64, total: u64| {
+            fetched.store(done == total, Ordering::Relaxed);
+            progress(done, total);
+        };
+        let mut install = Box::pin(install_pinned(&folder, pin, "Porthmos", true, &never, &mut watched));
+        tokio::select! {
+            outcome = &mut install => Some(outcome.map(drop)),
+            _ = cancelled => {
+                if fetched.load(Ordering::Relaxed) {
+                    // Dropping would not stop the thread that unpacks, so keep the lock until it ends.
+                    let _ = install.await;
+                } else {
+                    // A stalled download never looks at a cancel flag, so drop it and tidy up here.
+                    drop(install);
+                    let _ = std::fs::remove_dir_all(folder.join(PARTIAL));
+                }
+                None
+            }
+        }
     }
 
     fn pin(&self) -> Option<Pinned<'static>> {
@@ -63,6 +135,7 @@ impl CopilotHub {
         let program = self.program().ok_or_else(|| {
             ProviderError::new(ErrorKind::InvalidRequest, None, i18n::text("agent.copilot_no_program"))
         })?;
+        self.claim();
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         let sessions = match running.as_ref().filter(|running| running.token == token.expose()) {
             Some(running) => running.sessions.clone(),
@@ -146,24 +219,28 @@ impl Engine {
         self.agent_run.copilot.signing_in = Some(keep);
         let (events, secrets, reporter) = (self.events.clone(), self.secrets.clone(), self.reporter.clone());
         self.tasks.spawn("copilot-sign-in", Scope::Background, move |_| async move {
-            let attempt = async {
-                if missing {
-                    let mut shown = u64::MAX;
-                    let mut progress = |done: u64, total: u64| {
-                        let percent = done * 100 / total.max(1);
-                        if percent != shown {
-                            shown = percent;
-                            let _ = events.send(Event::CopilotDownload { done, total });
-                        }
-                    };
-                    let never = AtomicBool::new(false);
-                    install_pinned(&hub.runtime_folder(), &pin, "Porthmos", true, &never, &mut progress)
-                        .await
-                        .map_err(|error| {
-                            let reason = error.to_string();
-                            Message::new(i18n::text_with("copilot.download_failed", &[("reason", &reason)]))
-                        })?;
+            let mut cancelled = cancelled;
+            if missing {
+                let mut shown = u64::MAX;
+                let mut progress = |done: u64, total: u64| {
+                    let percent = done * 100 / total.max(1);
+                    if percent != shown {
+                        shown = percent;
+                        let _ = events.send(Event::CopilotDownload { done, total });
+                    }
+                };
+                match hub.install(&pin, &mut cancelled, &mut progress).await {
+                    None => return,
+                    Some(Ok(())) => {}
+                    Some(Err(error)) => {
+                        let reason = error.to_string();
+                        let text = i18n::text_with("copilot.download_failed", &[("reason", &reason)]);
+                        let _ = events.send(Event::CopilotSignInEnded { error: Some(Message::new(text)) });
+                        return;
+                    }
                 }
+            }
+            let attempt = async {
                 let code = begin_device_sign_in(&endpoints, &client_id, SCOPE).await.map_err(|e| failure(&e))?;
                 let _ = events.send(Event::CopilotSignInStarted {
                     code: SignInUrl::new(code.user_code.clone()),
@@ -219,8 +296,11 @@ impl Engine {
                 reporter.report(Severity::Warning, text);
             }
             let _ = std::fs::remove_dir_all(hub.folder.join("state"));
-            if remove_runtime && let Err(error) = remove_pinned(&hub.runtime_folder()) {
-                tracing::warn!("removing the Copilot runtime failed: {error}");
+            if remove_runtime {
+                let _one = hub.installing.lock().await;
+                if let Err(error) = remove_pinned(&hub.runtime_folder()) {
+                    tracing::warn!("removing the Copilot runtime failed: {error}");
+                }
             }
             let _ = events.send(Event::ProviderKeySaved { provider: provider_id(), session_only: false });
         });

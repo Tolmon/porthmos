@@ -13,6 +13,8 @@ use crate::{
     secrets::TestBackend,
 };
 
+use super::CopilotHub;
+
 const ACCOUNT: &str = "provider:copilot";
 
 const PIN: Pinned<'static> =
@@ -159,4 +161,79 @@ async fn a_missing_runtime_is_not_reported_as_a_rejected_token() {
     let hub = &t.engine.agent_run.copilot.hub;
     let error = hub.provider(porthmos_provider::Secret::new("gho".to_string())).err().unwrap();
     assert_ne!(error.kind, porthmos_provider::ErrorKind::Auth);
+}
+
+#[test]
+fn only_a_lone_instance_clears_the_session_folder() {
+    let state_dir = tempfile::tempdir().unwrap();
+    let transcript = state_dir.path().join("copilot/state/transcript");
+    let write = || {
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        std::fs::write(&transcript, b"x").unwrap();
+    };
+    write();
+    let first = CopilotHub::new(state_dir.path());
+    assert!(!transcript.exists(), "left by an earlier run");
+    write();
+    let second = CopilotHub::new(state_dir.path());
+    assert!(transcript.exists(), "the first instance is still running");
+    drop(first);
+    let third = CopilotHub::new(state_dir.path());
+    assert!(transcript.exists(), "the second instance is still running");
+    drop((second, third));
+    CopilotHub::new(state_dir.path());
+    assert!(!transcript.exists());
+}
+
+#[test]
+fn an_instance_that_started_without_a_folder_holds_it_once_it_uses_the_runtime() {
+    let state_dir = tempfile::tempdir().unwrap();
+    let first = CopilotHub::new(state_dir.path());
+    assert!(!state_dir.path().join("copilot").exists());
+    first.claim();
+    let transcript = state_dir.path().join("copilot/state/transcript");
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(&transcript, b"x").unwrap();
+    let _second = CopilotHub::new(state_dir.path());
+    assert!(transcript.exists());
+}
+
+#[tokio::test]
+async fn cancelling_a_stalled_download_removes_what_was_fetched() {
+    let (t, _) = setup("{}").await;
+    let hub = t.engine.agent_run.copilot.hub.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url: &'static str = format!("https://{}/runtime.tgz", listener.local_addr().unwrap()).leak();
+    let partial = hub.runtime_folder().join(super::PARTIAL);
+    let (keep, mut cancelled) = tokio::sync::oneshot::channel::<()>();
+    let cancel = async {
+        // The server never answers the handshake, so the download is under way and stuck.
+        let _held = listener.accept().await.unwrap();
+        assert!(partial.exists());
+        drop(keep);
+        std::future::pending::<()>().await;
+    };
+    let pin = Pinned { url, ..PIN };
+    let mut progress = |_, _| {};
+    let outcome = tokio::select! {
+        outcome = hub.install(&pin, &mut cancelled, &mut progress) => outcome,
+        _ = cancel => unreachable!(),
+    };
+    assert!(outcome.is_none());
+    assert!(!partial.exists());
+}
+
+#[tokio::test]
+async fn an_install_waits_for_the_one_before_it() {
+    let (t, _) = setup("{}").await;
+    let hub = t.engine.agent_run.copilot.hub.clone();
+    let earlier = hub.installing.lock().await;
+    let (_keep, mut cancelled) = tokio::sync::oneshot::channel();
+    let mut progress = |_, _| {};
+    let mut later = Box::pin(hub.install(&PIN, &mut cancelled, &mut progress));
+    assert!(tokio::time::timeout(Duration::from_millis(50), &mut later).await.is_err());
+    assert!(!hub.runtime_folder().join(super::PARTIAL).exists());
+    put_runtime(&t);
+    drop(earlier);
+    assert_eq!(later.await, Some(Ok(())));
 }
