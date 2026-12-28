@@ -1,6 +1,10 @@
+#![doc = include_str!("../README.md")]
+#![warn(missing_docs)]
+
 mod events;
 mod input;
 mod links;
+#[cfg(feature = "local")]
 mod local;
 mod osc_guard;
 mod points;
@@ -17,6 +21,7 @@ pub use events::{
 };
 pub use input::{Key, Modifiers, MouseAction, MouseButton, MouseEvent, encode_key, encode_mouse, encode_paste};
 pub use links::{is_openable, url_at};
+#[cfg(feature = "local")]
 pub use local::{LocalShell, default_shell, spawn_local};
 pub use points::{GridPoint, Match, SearchDirection, SelectionKind, Side, ViewPoint};
 pub use session::TerminalSession;

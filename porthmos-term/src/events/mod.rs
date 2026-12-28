@@ -2,19 +2,29 @@ const MAX_TITLE_CHARACTERS: usize = 256;
 const MAX_URI_PATH_BYTES: usize = 4096;
 const FILE_PREFIX: &str = "file://";
 
+/// A working directory reported by the shell through OSC 7.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkingDirectory {
+    /// The host in the report; empty when the shell named none.
     pub host: String,
+    /// The percent-decoded absolute path.
     pub path: String,
 }
 
+/// Something the program did that the screen does not show.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
+    /// The bell rang.
     Bell,
+    /// The program set the window title. Control and hidden formatting characters are already removed.
     Title(String),
+    /// The program asked for the default title again.
     ResetTitle,
+    /// The shell reported its working directory.
     WorkingDirectory(WorkingDirectory),
+    /// The program asked to put this text on the clipboard. Sent only when [`TerminalConfig`](crate::TerminalConfig) allows it.
     ClipboardStore(String),
+    /// The session ended, with the exit status if one is known.
     Exited(Option<u32>),
 }
 
@@ -32,6 +42,7 @@ pub(crate) fn is_hidden_formatting(character: char) -> bool {
     )
 }
 
+/// Removes control and hidden formatting characters from a title, trims it and limits it to 256 characters.
 pub fn sanitize_title(raw: &str) -> String {
     let visible: String = raw.chars().filter(|c| !c.is_control() && !is_hidden_formatting(*c)).collect();
     visible.trim().chars().take(MAX_TITLE_CHARACTERS).collect()
@@ -59,6 +70,7 @@ fn percent_decode(encoded: &str) -> Option<String> {
     String::from_utf8(decoded).ok()
 }
 
+/// Parses a `file://host/path` URI from OSC 7. Returns `None` for other schemes, `..` segments, control characters and paths over 4096 bytes.
 pub fn parse_working_directory(uri: &str) -> Option<WorkingDirectory> {
     let rest = uri.strip_prefix(FILE_PREFIX)?;
     let slash = rest.find('/')?;
@@ -76,12 +88,16 @@ pub fn parse_working_directory(uri: &str) -> Option<WorkingDirectory> {
     Some(WorkingDirectory { host: host.to_string(), path })
 }
 
+/// Where the shell of a terminal runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectoryOwner {
+    /// On this machine.
     Local,
+    /// On another machine.
     Remote,
 }
 
+/// Follows the shell's working directory and ignores reports from other hosts, such as a nested SSH login.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectoryTracker {
     owner: DirectoryOwner,
@@ -90,14 +106,17 @@ pub struct DirectoryTracker {
 }
 
 impl DirectoryTracker {
+    /// A tracker that knows no directory yet.
     pub fn new(owner: DirectoryOwner) -> Self {
         Self { owner, shell_host: None, directory: None }
     }
 
+    /// The last accepted directory.
     pub fn directory(&self) -> Option<&str> {
         self.directory.as_deref()
     }
 
+    /// Takes a report. A local shell accepts an empty host or one of `local_names`; a remote one accepts the first host it saw. A rejected report clears the directory.
     pub fn update(&mut self, report: &WorkingDirectory, local_names: &[String]) {
         let host = report.host.to_ascii_lowercase();
         let accepted = match self.owner {
@@ -124,6 +143,7 @@ fn machine_host_name() -> Option<String> {
     std::env::var("COMPUTERNAME").ok()
 }
 
+/// The names of this machine, for [`DirectoryTracker::update`].
 pub fn local_host_names() -> Vec<String> {
     let mut names = vec!["localhost".to_string()];
     if let Some(name) = machine_host_name().map(|name| name.to_ascii_lowercase()).filter(|name| !name.is_empty()) {

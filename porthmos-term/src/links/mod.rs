@@ -4,6 +4,7 @@ const SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
 const BOUNDARIES: &str = "<>\"'`";
 const TRAILING: &str = ".,;:!?'\"]}";
 
+/// Whether a URI is safe to hand to the system: `http`, `https` or `mailto`, without whitespace, control or hidden formatting characters.
 pub fn is_openable(uri: &str) -> bool {
     if uri.chars().any(|character| {
         character.is_control() || character.is_whitespace() || crate::events::is_hidden_formatting(character)
@@ -46,6 +47,7 @@ fn trim_end(characters: &[char], start: usize, mut end: usize) -> usize {
     end
 }
 
+/// The openable URL covering the character at index `column` of `text`, as a range of character indices.
 pub fn url_at(text: &str, column: usize) -> Option<Range<usize>> {
     let characters: Vec<char> = text.chars().collect();
     if column >= characters.len() || is_boundary(characters[column]) {

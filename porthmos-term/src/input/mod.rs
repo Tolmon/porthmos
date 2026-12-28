@@ -5,10 +5,14 @@ const PASTE_START: &[u8] = b"\x1b[200~";
 const PASTE_END: &[u8] = b"\x1b[201~";
 const LEGACY_MOUSE_LIMIT: u16 = 222;
 
+/// The modifier keys held during a key or mouse event.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Modifiers {
+    /// Shift is held.
     pub shift: bool,
+    /// Control is held.
     pub control: bool,
+    /// Alt is held.
     pub alt: bool,
 }
 
@@ -22,23 +26,40 @@ impl Modifiers {
     }
 }
 
+/// A key to encode with [`encode_key`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
+    /// A character key, with the character it types.
     Char(char),
+    /// Enter.
     Enter,
+    /// Tab.
     Tab,
+    /// Backspace.
     Backspace,
+    /// Escape.
     Escape,
+    /// Up arrow.
     Up,
+    /// Down arrow.
     Down,
+    /// Left arrow.
     Left,
+    /// Right arrow.
     Right,
+    /// Home.
     Home,
+    /// End.
     End,
+    /// Page up.
     PageUp,
+    /// Page down.
     PageDown,
+    /// Insert.
     Insert,
+    /// Delete.
     Delete,
+    /// A function key, 1 to 12.
     Function(u8),
 }
 
@@ -93,6 +114,7 @@ fn function_key(number: u8, modifiers: Modifiers) -> Option<Vec<u8>> {
     }
 }
 
+/// The bytes to send for a key in the terminal's current modes, or `None` if the key has no encoding.
 pub fn encode_key(key: Key, modifiers: Modifiers, modes: Modes) -> Option<Vec<u8>> {
     let application = modes.application_cursor;
     Some(match key {
@@ -123,27 +145,42 @@ pub fn encode_key(key: Key, modifiers: Modifiers, modes: Modes) -> Option<Vec<u8
     })
 }
 
+/// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseButton {
+    /// The left button.
     Left,
+    /// The middle button.
     Middle,
+    /// The right button.
     Right,
 }
 
+/// What the mouse did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseAction {
+    /// A button went down.
     Press(MouseButton),
+    /// A button came up.
     Release(MouseButton),
+    /// The pointer moved, with the held button if any.
     Move(Option<MouseButton>),
+    /// The wheel turned up.
     WheelUp,
+    /// The wheel turned down.
     WheelDown,
 }
 
+/// A mouse event to encode with [`encode_mouse`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MouseEvent {
+    /// What the mouse did.
     pub action: MouseAction,
+    /// Cell column on the screen, from 0.
     pub column: u16,
+    /// Cell row on the screen, from 0.
     pub row: u16,
+    /// The held modifier keys.
     pub modifiers: Modifiers,
 }
 
@@ -163,6 +200,7 @@ fn is_reported(action: MouseAction, mode: MouseMode) -> bool {
     }
 }
 
+/// The bytes to send for a mouse event, or `None` if the program did not ask for this event or the position does not fit the legacy encoding.
 pub fn encode_mouse(event: MouseEvent, modes: Modes) -> Option<Vec<u8>> {
     if !is_reported(event.action, modes.mouse) {
         return None;
@@ -192,6 +230,7 @@ pub fn encode_mouse(event: MouseEvent, modes: Modes) -> Option<Vec<u8>> {
     Some(vec![ESCAPE, b'[', b'M', 32 + code, 33 + event.column as u8, 33 + event.row as u8])
 }
 
+/// The bytes to send for pasted text. Removes escape and C1 control characters, and uses bracketed paste if the program asked for it.
 pub fn encode_paste(text: &str, modes: Modes) -> Vec<u8> {
     let controls = |character: &char| *character == char::from(ESCAPE) || ('\u{80}'..='\u{9f}').contains(character);
     let clean: String = text.chars().filter(|character| !controls(character)).collect();

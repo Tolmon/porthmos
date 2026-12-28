@@ -16,6 +16,9 @@ fn locked(terminal: &Mutex<Terminal>) -> MutexGuard<'_, Terminal> {
     terminal.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// A [`Terminal`] connected to a [`Transport`]: output is parsed in a background task, input and query replies are written back.
+///
+/// Dropping the session stops its tasks and closes the streams.
 pub struct TerminalSession {
     terminal: Arc<Mutex<Terminal>>,
     input: mpsc::UnboundedSender<Vec<u8>>,
@@ -49,6 +52,11 @@ async fn pump_output(
 }
 
 impl TerminalSession {
+    /// Starts the session and returns it with its event queue. The queue is bounded: events are dropped while it is full, except [`TerminalEvent::Exited`].
+    ///
+    /// # Panics
+    ///
+    /// Panics outside a Tokio runtime.
     pub fn spawn(
         transport: Transport, size: TermSize, config: TerminalConfig,
     ) -> (TerminalSession, mpsc::Receiver<TerminalEvent>) {
@@ -85,24 +93,29 @@ impl TerminalSession {
         (session, receiver)
     }
 
+    /// Queues input for the program. Never blocks.
     pub fn write(&self, bytes: Vec<u8>) {
         let _ = self.input.send(bytes);
     }
 
+    /// Resizes the screen and tells the transport. The size is clamped as by [`TermSize::clamped`].
     pub fn resize(&self, size: TermSize) {
         let size = TermSize::clamped(size.columns, size.rows);
         locked(&self.terminal).resize(size);
         (self.resize)(size);
     }
 
+    /// A copy of the visible screen.
     pub fn snapshot(&self) -> Snapshot {
         locked(&self.terminal).snapshot()
     }
 
+    /// Runs `action` on the terminal, for scrolling, selection and search. Output is not parsed while it runs.
     pub fn with_terminal<R>(&self, action: impl FnOnce(&mut Terminal) -> R) -> R {
         action(&mut locked(&self.terminal))
     }
 
+    /// A counter that changes whenever new output was parsed; wait on it to redraw.
     pub fn redraws(&self) -> watch::Receiver<u64> {
         self.redraws.clone()
     }

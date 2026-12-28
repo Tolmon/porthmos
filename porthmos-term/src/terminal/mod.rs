@@ -21,21 +21,42 @@ use crate::{
     search,
 };
 
+/// What [`Terminal::feed`] produced besides changes to the screen.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Feed {
+    /// Bytes to write back to the program: answers to its queries.
     pub replies: Vec<u8>,
+    /// What happened, in order of kind: working directories first, then the rest.
     pub events: Vec<TerminalEvent>,
 }
 
+/// Settings of a [`Terminal`]. Start from [`Default`] and use the `with_` methods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TerminalConfig {
+    /// Lines of history to keep; 10,000 by default.
     pub scrollback: usize,
+    /// Whether the program may write the clipboard with OSC 52; off by default.
     pub allow_clipboard_store: bool,
 }
 
 impl Default for TerminalConfig {
     fn default() -> Self {
         Self { scrollback: 10_000, allow_clipboard_store: false }
+    }
+}
+
+impl TerminalConfig {
+    /// Sets the lines of history.
+    pub fn with_scrollback(mut self, lines: usize) -> Self {
+        self.scrollback = lines;
+        self
+    }
+
+    /// Allows or refuses clipboard writes by the program.
+    pub fn with_clipboard_store(mut self, allow: bool) -> Self {
+        self.allow_clipboard_store = allow;
+        self
     }
 }
 
@@ -95,6 +116,7 @@ impl vte::Perform for WorkingDirectoryScanner {
     }
 }
 
+/// The headless terminal: parses output and holds the screen, history and selection.
 pub struct Terminal {
     term: Term<Collector>,
     processor: Processor<StdSyncHandler>,
@@ -105,6 +127,7 @@ pub struct Terminal {
 }
 
 impl Terminal {
+    /// An empty terminal. The size is clamped as by [`TermSize::clamped`].
     pub fn new(size: TermSize, config: TerminalConfig) -> Self {
         let size = TermSize::clamped(size.columns, size.rows);
         let osc52 = if config.allow_clipboard_store { Osc52::OnlyCopy } else { Osc52::Disabled };
@@ -120,6 +143,7 @@ impl Terminal {
         }
     }
 
+    /// Parses output of the program.
     pub fn feed(&mut self, bytes: &[u8]) -> Feed {
         let bytes = self.guard.filter(bytes);
         let mut scan = WorkingDirectoryScanner::default();
@@ -130,19 +154,23 @@ impl Terminal {
         Feed { replies: pending.replies, events: scan.found }
     }
 
+    /// Changes the size of the screen.
     pub fn resize(&mut self, size: TermSize) {
         self.size = TermSize::clamped(size.columns, size.rows);
         self.term.resize(GridSize(self.size));
     }
 
+    /// The current size.
     pub fn size(&self) -> TermSize {
         self.size
     }
 
+    /// The current modes.
     pub fn modes(&self) -> Modes {
         convert_modes(*self.term.mode())
     }
 
+    /// A copy of the visible screen.
     pub fn snapshot(&self) -> Snapshot {
         let grid = self.term.grid();
         let offset = grid.display_offset();
@@ -170,14 +198,17 @@ impl Terminal {
         }
     }
 
+    /// Scrolls the view: positive values go into the history.
     pub fn scroll(&mut self, lines: i32) {
         self.term.scroll_display(Scroll::Delta(lines));
     }
 
+    /// Scrolls back to the newest output.
     pub fn scroll_to_bottom(&mut self) {
         self.term.scroll_display(Scroll::Bottom);
     }
 
+    /// Starts a selection at a cell of the visible screen.
     pub fn start_selection(&mut self, kind: SelectionKind, point: ViewPoint, side: Side) {
         let kind = match kind {
             SelectionKind::Simple => SelectionType::Simple,
@@ -188,6 +219,7 @@ impl Terminal {
         self.term.selection = Some(Selection::new(kind, self.view_point(point), grid_side(side)));
     }
 
+    /// Moves the end of the selection.
     pub fn update_selection(&mut self, point: ViewPoint, side: Side) {
         let point = self.view_point(point);
         if let Some(selection) = self.term.selection.as_mut() {
@@ -195,31 +227,38 @@ impl Terminal {
         }
     }
 
+    /// Removes the selection.
     pub fn clear_selection(&mut self) {
         self.term.selection = None;
     }
 
+    /// The selected text, if any.
     pub fn selected_text(&self) -> Option<String> {
         self.term.selection_to_string()
     }
 
+    /// Finds the next occurrence of the literal `query` from a position. Case is ignored unless the query has an uppercase letter.
     pub fn search(&self, query: &str, from: GridPoint, direction: SearchDirection) -> Option<Match> {
         search::find(&self.term, query, from, direction)
     }
 
+    /// The ends of the current selection.
     pub fn selection_match(&self) -> Option<Match> {
         let range = self.term.selection.as_ref()?.to_range(&self.term)?;
         Some(Match { start: search::to_grid_point(range.start), end: search::to_grid_point(range.end) })
     }
 
+    /// How many lines the view is scrolled into the history.
     pub fn display_offset(&self) -> usize {
         self.term.grid().display_offset()
     }
 
+    /// How many lines the history holds.
     pub fn history(&self) -> usize {
         self.term.history_size()
     }
 
+    /// Selects a match and scrolls it into view.
     pub fn select_match(&mut self, found: Match) {
         let start = search::to_point(&self.term, found.start);
         let end = search::to_point(&self.term, found.end);
@@ -229,6 +268,7 @@ impl Terminal {
         self.term.scroll_to_point(start);
     }
 
+    /// Scrolls a match into view without selecting it.
     pub fn reveal(&mut self, found: Match) {
         let point = search::to_point(&self.term, found.start);
         self.term.scroll_to_point(point);
