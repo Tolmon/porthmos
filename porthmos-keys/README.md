@@ -24,4 +24,4 @@ assert_eq!((file.as_str(), removed), ("", 1));
 
 ## License
 
-MIT, see the `LICENSE` file.
+MIT OR Apache-2.0, at your option: see the `LICENSE-MIT` and `LICENSE-APACHE` files. Versions released earlier under MIT alone stay MIT; the dual licence covers new versions.
