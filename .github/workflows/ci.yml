@@ -34,12 +34,7 @@ jobs:
       - run: cargo test --workspace --no-fail-fast --no-default-features
       - name: Dependency boundaries
         if: runner.os == 'Linux'
-        run: |
-          # the terminal is headless: no UI crate, no other porthmos crate
-          if cargo tree --workspace -e normal | grep -E 'porthmos-|iced|russh' | grep -vE '^porthmos-term '; then
-            echo "porthmos-term must not depend on a UI crate, russh or another porthmos crate"
-            exit 1
-          fi
+        run: python3 scripts/layers.py
 
   downstream:
     # Does the desktop still build with this pull request's crates in place of the tagged ones?
