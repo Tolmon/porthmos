@@ -8,7 +8,6 @@ use std::{
 
 use std::time::Duration;
 
-use anyhow::anyhow;
 use porthmos_audit::Entry;
 use porthmos_ops::Subject;
 use porthmos_redact::PathRules;
@@ -74,7 +73,7 @@ pub(crate) fn resolving(resolved: &str, read: &[u8], forbidden_in_reads: &'stati
 
 pub(crate) fn failing() -> Arc<FakeRunner> {
     let runner = FakeRunner::new();
-    runner.push(Err(ProtocolError::new(ErrorKind::Other, anyhow!("connection reset by peer"))));
+    runner.push(Err(ProtocolError::new(ErrorKind::Other, "connection reset by peer")));
     runner
 }
 

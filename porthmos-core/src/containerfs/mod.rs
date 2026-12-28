@@ -7,7 +7,6 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::anyhow;
 use porthmos_monitor::{ContainerRef, Privilege, in_container};
 use porthmos_vfs::{
     CommandOutput, CommandRunner, DirItem, Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, StreamEnd,
@@ -39,7 +38,7 @@ fn failure(stderr: &[u8], stdout: &[u8], status: Option<u32>, path: &VfsPath, na
     if matches!(status, Some(126 | 127)) && (missing_shell(stderr) || missing_shell(stdout)) {
         return ProtocolError::new(
             ErrorKind::Unsupported,
-            anyhow!("this container has no shell, so its files can't be browsed"),
+            "this container has no shell, so its files can't be browsed",
         );
     }
     posix::failure(stderr, status, path, name)
@@ -48,7 +47,7 @@ fn failure(stderr: &[u8], stdout: &[u8], status: Option<u32>, path: &VfsPath, na
 fn refuse_root(path: &VfsPath) -> Result<(), ProtocolError> {
     match path.parent() {
         Some(parent) if parent != *path => Ok(()),
-        _ => Err(ProtocolError::new(ErrorKind::Other, anyhow!("the container's root folder can't be changed"))),
+        _ => Err(ProtocolError::new(ErrorKind::Other, "the container's root folder can't be changed")),
     }
 }
 
@@ -91,7 +90,7 @@ impl ContainerFs {
         let command = self.command(false, inner);
         tokio::time::timeout(COMMAND_TIMEOUT, self.runner.run(&command))
             .await
-            .map_err(|_| ProtocolError::new(ErrorKind::Other, anyhow!("the container did not answer")))?
+            .map_err(|_| ProtocolError::new(ErrorKind::Other, "the container did not answer"))?
     }
 
     async fn run_ok(&self, inner: &str, path: &VfsPath) -> Result<(), ProtocolError> {
@@ -155,7 +154,7 @@ impl FileSystem for ContainerFs {
             .into_iter()
             .next()
             .map(|line| line.metadata)
-            .ok_or_else(|| ProtocolError::new(ErrorKind::NotFound, anyhow!("{path} not found")))
+            .ok_or_else(|| ProtocolError::new(ErrorKind::NotFound, format!("{path} not found")))
     }
 
     async fn create_dir(&self, path: &VfsPath) -> Result<(), ProtocolError> {
@@ -166,7 +165,7 @@ impl FileSystem for ContainerFs {
         refuse_root(from)?;
         match self.stat(to).await {
             Ok(metadata) if metadata.is_dir() => {
-                return Err(ProtocolError::new(ErrorKind::Other, anyhow!("{to} already exists")));
+                return Err(ProtocolError::new(ErrorKind::Other, format!("{to} already exists")));
             }
             Ok(_) => {}
             Err(err) if err.kind() == ErrorKind::NotFound => {}

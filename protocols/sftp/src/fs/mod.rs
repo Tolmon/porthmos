@@ -46,7 +46,7 @@ pub fn sftp_error(error: SftpError) -> ProtocolError {
         _ => ErrorKind::Other,
     };
     match &error {
-        SftpError::Status(status) => ProtocolError::new(kind, anyhow::anyhow!(status_text(status))),
+        SftpError::Status(status) => ProtocolError::new(kind, status_text(status)),
         _ => ProtocolError::new(kind, error),
     }
 }

@@ -371,7 +371,7 @@ async fn a_target_times_out_on_its_own_and_the_others_finish_at_once() {
 async fn a_failing_target_does_not_hide_the_others() {
     let mut t = test_engine();
     let broken = FakeRunner::new();
-    broken.respond_with(|_| Err(ProtocolError::new(ErrorKind::Connect, anyhow::anyhow!("channel refused"))));
+    broken.respond_with(|_| Err(ProtocolError::new(ErrorKind::Connect, "channel refused")));
     session(&mut t, "broken", broken);
     session(&mut t, "fine", answering("fine out"));
 

@@ -12,7 +12,7 @@ fn user_message_formats_context_and_error_on_separate_lines() {
 }
 
 fn failure(kind: ErrorKind) -> ProtocolError {
-    ProtocolError::new(kind, anyhow::anyhow!("detail"))
+    ProtocolError::new(kind, "detail")
 }
 
 #[test]
@@ -38,7 +38,8 @@ fn connect_failures_keep_their_established_wording() {
 }
 
 fn through_a_library(error: std::io::Error) -> ProtocolError {
-    ProtocolError::new(ErrorKind::Connect, anyhow::Error::from(error).context("transport"))
+    let chained = anyhow::Error::from(error).context("transport");
+    ProtocolError::new(ErrorKind::Connect, chained.reallocate_into_boxed_dyn_error_without_backtrace())
 }
 
 #[test]
@@ -111,7 +112,7 @@ mod error_codes {
     }
 
     fn failed(kind: ErrorKind, text: &str) -> (String, Option<String>) {
-        parts(protocol_error(&ProtocolError::new(kind, anyhow::anyhow!("{text}"))))
+        parts(protocol_error(&ProtocolError::new(kind, text.to_string())))
     }
 
     #[test]

@@ -383,7 +383,7 @@ fn flaky(failing: impl Fn(usize) -> bool + Send + Sync + 'static) -> (Arc<FakeRu
     runner.respond_with(move |command| {
         let call = counter.fetch_add(1, Ordering::SeqCst) + 1;
         if failing(call) {
-            Err(ProtocolError::new(ErrorKind::Connect, anyhow::anyhow!("channel refused")))
+            Err(ProtocolError::new(ErrorKind::Connect, "channel refused"))
         } else {
             success(linux_output(command, 1000, call))
         }

@@ -1,4 +1,3 @@
-use anyhow::anyhow;
 use porthmos_vfs::{Answer, ErrorKind, Prompter, ProtocolError, Question};
 
 use crate::{KnownCertificates, TrustProblem};
@@ -17,18 +16,18 @@ pub async fn ask_to_trust(
                 expires: details.expires.clone(),
             };
             if !matches!(prompter.ask(question).await, Some(Answer::Confirmed)) {
-                return Err(ProtocolError::new(ErrorKind::Cancelled, anyhow!("Connection cancelled")));
+                return Err(ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled"));
             }
             store.remember(host, port, &details)
         }
         TrustProblem::Changed => Err(ProtocolError::new(
             ErrorKind::Connect,
-            anyhow!(
+            format!(
                 "CERTIFICATE CHANGED for {host}:{port} \u{2014} refusing to connect (see {})",
                 store.path().display()
             ),
         )),
-        TrustProblem::Store(message) => Err(ProtocolError::new(ErrorKind::Connect, anyhow!(message))),
+        TrustProblem::Store(message) => Err(ProtocolError::new(ErrorKind::Connect, message)),
     }
 }
 

@@ -4,7 +4,6 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use anyhow::anyhow;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use md5::{Digest, Md5};
@@ -68,11 +67,11 @@ fn other(failure: Failure) -> ProtocolError {
 }
 
 fn buckets_refused() -> ProtocolError {
-    ProtocolError::new(ErrorKind::PermissionDenied, anyhow!("buckets can't be created or removed here"))
+    ProtocolError::new(ErrorKind::PermissionDenied, "buckets can't be created or removed here")
 }
 
 fn already_exists(path: &VfsPath) -> ProtocolError {
-    ProtocolError::new(ErrorKind::Other, anyhow!("{} already exists", path))
+    ProtocolError::new(ErrorKind::Other, format!("{} already exists", path))
 }
 
 fn folder() -> Metadata {
@@ -356,7 +355,7 @@ impl S3Fs {
             if let Some(failure) = xml::delete_failures(&self.client.text(response).await?)?.into_iter().next() {
                 return Err(ProtocolError::new(
                     ErrorKind::Other,
-                    anyhow!("{}: could not delete {} ({})", path, failure.key, failure.code),
+                    format!("{}: could not delete {} ({})", path, failure.key, failure.code),
                 ));
             }
         }
@@ -436,7 +435,7 @@ impl S3Fs {
             Some(copied) if copied.size == size => Ok(()),
             _ => {
                 let _ = self.send(Call::new(Method::DELETE, Some(bucket), to), path).await;
-                Err(ProtocolError::new(ErrorKind::Other, anyhow!("the copy of {} is incomplete", path)))
+                Err(ProtocolError::new(ErrorKind::Other, format!("the copy of {} is incomplete", path)))
             }
         }
     }
@@ -457,7 +456,7 @@ impl S3Fs {
                 return Err(to_protocol(&error, path));
             }
             let etag = xml::copy_part_etag(&reply).ok_or_else(|| {
-                ProtocolError::new(ErrorKind::Other, anyhow!("the server did not confirm a copied part of {}", path))
+                ProtocolError::new(ErrorKind::Other, format!("the server did not confirm a copied part of {}", path))
             })?;
             parts.push((number, etag));
         }
@@ -471,7 +470,7 @@ impl S3Fs {
             if let Err(err) = self.copy(bucket, &object.key, &target, object.size, path).await {
                 return Err(ProtocolError::new(
                     ErrorKind::Other,
-                    anyhow!("{}: could not move {} ({err})", path, object.key),
+                    format!("{}: could not move {} ({err})", path, object.key),
                 ));
             }
         }
@@ -566,7 +565,7 @@ impl FileSystem for S3Fs {
     }
 
     async fn stat(&self, path: &VfsPath) -> Result<Metadata, ProtocolError> {
-        self.find(path).await?.ok_or_else(|| ProtocolError::new(ErrorKind::NotFound, anyhow!("{} not found", path)))
+        self.find(path).await?.ok_or_else(|| ProtocolError::new(ErrorKind::NotFound, format!("{} not found", path)))
     }
 
     async fn create_dir(&self, path: &VfsPath) -> Result<(), ProtocolError> {
@@ -580,7 +579,7 @@ impl FileSystem for S3Fs {
         let (source, target) = (self.locate(from), self.locate(to));
         let ((bucket, from_key), (to_bucket, to_key)) = (object(&source)?, object(&target)?);
         if bucket != to_bucket {
-            return Err(ProtocolError::new(ErrorKind::Other, anyhow!("moving between buckets is not supported")));
+            return Err(ProtocolError::new(ErrorKind::Other, "moving between buckets is not supported"));
         }
         if from_key == to_key {
             return Ok(());
@@ -648,10 +647,7 @@ impl FileSystem for S3Fs {
         if status != StatusCode::PARTIAL_CONTENT && offset > 0 {
             let skipped = tokio::io::copy(&mut (&mut reader).take(offset), &mut tokio::io::sink()).await?;
             if skipped < offset {
-                return Err(ProtocolError::new(
-                    ErrorKind::Other,
-                    anyhow!("the server sent fewer bytes than the resume offset"),
-                ));
+                return Err(ProtocolError::new(ErrorKind::Other, "the server sent fewer bytes than the resume offset"));
             }
         }
         Ok(Box::new(reader))

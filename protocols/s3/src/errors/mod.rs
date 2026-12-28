@@ -1,6 +1,5 @@
 use std::error::Error as _;
 
-use anyhow::anyhow;
 use porthmos_vfs::{ErrorKind, ProtocolError, VfsPath};
 use reqwest::StatusCode;
 
@@ -29,16 +28,16 @@ impl S3Error {
 pub(crate) fn to_protocol(error: &S3Error, path: &VfsPath) -> ProtocolError {
     match (error.code.as_str(), error.status) {
         ("NoSuchKey" | "NoSuchBucket" | "NoSuchUpload", _) | ("", 404) => {
-            ProtocolError::new(ErrorKind::NotFound, anyhow!("{path} not found"))
+            ProtocolError::new(ErrorKind::NotFound, format!("{path} not found"))
         }
         ("AccessDenied", _) | ("", 403) => {
-            ProtocolError::new(ErrorKind::PermissionDenied, anyhow!("{path}: permission denied"))
+            ProtocolError::new(ErrorKind::PermissionDenied, format!("{path}: permission denied"))
         }
         ("SlowDown", _) | ("", 503) => {
-            ProtocolError::new(ErrorKind::Other, anyhow!("the server is busy (SlowDown) \u{2014} try again"))
+            ProtocolError::new(ErrorKind::Other, "the server is busy (SlowDown) \u{2014} try again")
         }
-        ("EntityTooLarge", _) => ProtocolError::new(ErrorKind::Other, anyhow!("{path} is too large for this server")),
-        _ => ProtocolError::new(ErrorKind::Other, anyhow!(error.describe())),
+        ("EntityTooLarge", _) => ProtocolError::new(ErrorKind::Other, format!("{path} is too large for this server")),
+        _ => ProtocolError::new(ErrorKind::Other, error.describe()),
     }
 }
 
@@ -57,14 +56,14 @@ impl Failure {
     pub(crate) fn into_error(self, kind: ErrorKind) -> ProtocolError {
         match self {
             Failure::Request(err) => request_error(kind, err),
-            Failure::TimedOut => ProtocolError::new(kind, anyhow!(NO_RESPONSE)),
+            Failure::TimedOut => ProtocolError::new(kind, NO_RESPONSE),
         }
     }
 }
 
 pub(crate) fn request_error(kind: ErrorKind, err: reqwest::Error) -> ProtocolError {
     if err.is_timeout() {
-        return ProtocolError::new(kind, anyhow!(NO_RESPONSE));
+        return ProtocolError::new(kind, NO_RESPONSE);
     }
     let err = err.without_url();
     let mut message = err.to_string();
@@ -74,7 +73,7 @@ pub(crate) fn request_error(kind: ErrorKind, err: reqwest::Error) -> ProtocolErr
         message.push_str(&inner.to_string());
         cause = inner.source();
     }
-    ProtocolError::new(kind, anyhow!(message))
+    ProtocolError::new(kind, message)
 }
 
 #[cfg(test)]

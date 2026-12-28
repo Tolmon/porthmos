@@ -1,4 +1,3 @@
-use anyhow::anyhow;
 use porthmos_vfs::{ErrorKind, ProtocolError};
 use suppaftp::FtpError;
 
@@ -18,9 +17,9 @@ pub(crate) fn reply_error(code: u32, text: &str) -> ProtocolError {
         _ => ErrorKind::Other,
     };
     if code == 522 && lower.contains("reuse") {
-        return ProtocolError::new(kind, anyhow!("{code} {text} ({SESSION_REUSE})"));
+        return ProtocolError::new(kind, format!("{code} {text} ({SESSION_REUSE})"));
     }
-    ProtocolError::new(kind, anyhow!("{code} {text}"))
+    ProtocolError::new(kind, format!("{code} {text}"))
 }
 
 pub(crate) fn ftp_error(err: FtpError) -> ProtocolError {
@@ -28,7 +27,7 @@ pub(crate) fn ftp_error(err: FtpError) -> ProtocolError {
         FtpError::UnexpectedResponse(response) => {
             reply_error(response.status.code(), &String::from_utf8_lossy(&response.body))
         }
-        other => ProtocolError::new(ErrorKind::Other, anyhow!(other)),
+        other => ProtocolError::new(ErrorKind::Other, other),
     }
 }
 

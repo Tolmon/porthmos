@@ -9,7 +9,6 @@ mod streams;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use anyhow::anyhow;
 use porthmos_tls::{KnownCertificates, ask_to_trust, client_config};
 use porthmos_vfs::{
     Answer, Choice, ConnectionForm, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
@@ -99,7 +98,7 @@ impl Protocol for Ftp {
 }
 
 fn cancelled() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Cancelled, anyhow!("Connection cancelled"))
+    ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled")
 }
 
 async fn open_trusted(
@@ -127,14 +126,14 @@ async fn authenticate(
     connection: &mut Connection, target: &Target, settings: &FtpSettings, timeout: Duration,
     prompter: &mut dyn Prompter,
 ) -> Result<String, ProtocolError> {
-    let rejected = || ProtocolError::new(ErrorKind::AuthRejected, anyhow!("Authentication failed for {}", target.name));
+    let rejected = || ProtocolError::new(ErrorKind::AuthRejected, format!("Authentication failed for {}", target.name));
     if let Some(saved) = settings.password.clone() {
         let reply = match bounded(timeout, login(connection, &settings.username, &saved)).await? {
             Login::Accepted => return Ok(saved),
             Login::Rejected(reply) => reply,
         };
         if requires_encryption(&reply) {
-            return Err(ProtocolError::new(ErrorKind::Auth, anyhow!("{reply}")));
+            return Err(ProtocolError::new(ErrorKind::Auth, reply.to_string()));
         }
         if settings.is_anonymous() {
             return Err(rejected());
@@ -152,7 +151,7 @@ async fn authenticate(
     match bounded(timeout, login(connection, &settings.username, &password)).await? {
         Login::Accepted => Ok(password),
         Login::Rejected(reply) if requires_encryption(&reply) => {
-            Err(ProtocolError::new(ErrorKind::Auth, anyhow!("{reply}")))
+            Err(ProtocolError::new(ErrorKind::Auth, reply.to_string()))
         }
         Login::Rejected(_) => Err(rejected()),
     }

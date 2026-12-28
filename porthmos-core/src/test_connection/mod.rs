@@ -46,12 +46,7 @@ pub fn stage_of(kind: ErrorKind) -> Option<TestStage> {
     match kind {
         ErrorKind::Auth | ErrorKind::AuthRejected => Some(TestStage::Login),
         ErrorKind::Cancelled => None,
-        ErrorKind::Connect
-        | ErrorKind::SessionStart
-        | ErrorKind::Other
-        | ErrorKind::Unsupported
-        | ErrorKind::NotFound
-        | ErrorKind::PermissionDenied => Some(TestStage::Connect),
+        _ => Some(TestStage::Connect),
     }
 }
 

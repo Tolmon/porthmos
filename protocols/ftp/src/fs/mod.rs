@@ -6,7 +6,6 @@ use std::{
     time::Duration,
 };
 
-use anyhow::anyhow;
 use chrono::Datelike;
 use futures_util::future::BoxFuture;
 use porthmos_vfs::{
@@ -36,7 +35,7 @@ const LAST_MFMT_YEAR: i32 = 9999;
 const CHMOD_BITS: u32 = 0o7777;
 
 fn chmod_unsupported() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Unsupported, anyhow!("this server doesn't support changing permissions (SITE CHMOD)"))
+    ProtocolError::new(ErrorKind::Unsupported, "this server doesn't support changing permissions (SITE CHMOD)")
 }
 
 pub(crate) fn mfmt_stamp(seconds: u64) -> Result<String, ProtocolError> {
@@ -47,7 +46,7 @@ pub(crate) fn mfmt_stamp(seconds: u64) -> Result<String, ProtocolError> {
         .ok_or_else(|| {
             ProtocolError::new(
                 ErrorKind::Other,
-                anyhow!(
+                format!(
                     "a modification time of {seconds} seconds is beyond year {LAST_MFMT_YEAR}, which FTP can't express"
                 ),
             )
@@ -87,7 +86,7 @@ async fn advertises_mfmt(pool: &Pool) -> bool {
 }
 
 fn not_found(path: &str) -> ProtocolError {
-    ProtocolError::new(ErrorKind::NotFound, anyhow!("No such file or directory: {path}"))
+    ProtocolError::new(ErrorKind::NotFound, format!("No such file or directory: {path}"))
 }
 
 fn is_unavailable(err: &FtpError) -> bool {
@@ -321,7 +320,7 @@ impl FtpFs {
                 let child_path = remote(&child.path);
                 match child.metadata.kind {
                     FileKind::File => self.simple(&child_path, SimpleCommand::RemoveFile).await?,
-                    FileKind::Dir | FileKind::Symlink => self.remove_path(child_path).await?,
+                    _ => self.remove_path(child_path).await?,
                 }
             }
             self.simple(&path, SimpleCommand::RemoveDir).await
@@ -347,7 +346,7 @@ impl FileSystem for FtpFs {
             let is_dir = match item.metadata.kind {
                 FileKind::Dir => true,
                 FileKind::Symlink => self.is_directory(&path).await?,
-                FileKind::File => false,
+                _ => false,
             };
             entries.push(Entry {
                 path: VfsPath::new(&path),
@@ -426,7 +425,7 @@ impl FileSystem for FtpFs {
         if !self.mfmt {
             return Err(ProtocolError::new(
                 ErrorKind::Unsupported,
-                anyhow!("this server doesn't support setting modification times (MFMT)"),
+                "this server doesn't support setting modification times (MFMT)",
             ));
         }
         let command = format!("MFMT {} {}", mfmt_stamp(seconds)?, remote(path));

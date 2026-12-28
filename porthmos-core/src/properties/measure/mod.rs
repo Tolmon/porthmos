@@ -61,6 +61,7 @@ pub(crate) async fn measure_with_interval(
             FileKind::Dir => pending.push(root.clone()),
             FileKind::File => total.add_file(metadata.size),
             FileKind::Symlink => total.symlinks += 1,
+            _ => {}
         }
     }
     let mut last_report = Instant::now();
@@ -78,6 +79,7 @@ pub(crate) async fn measure_with_interval(
                         }
                         FileKind::File => total.add_file(item.metadata.size),
                         FileKind::Symlink => total.symlinks += 1,
+                        _ => {}
                     }
                 }
             }

@@ -38,7 +38,7 @@ impl Protocol for TestProtocol {
     async fn connect(
         &self, _target: &Target, _prompter: &mut dyn Prompter,
     ) -> Result<Arc<dyn FileSystem>, ProtocolError> {
-        Err(ProtocolError::new(porthmos_vfs::ErrorKind::Unsupported, anyhow::anyhow!("test protocol")))
+        Err(ProtocolError::new(porthmos_vfs::ErrorKind::Unsupported, "test protocol"))
     }
 }
 
