@@ -1,4 +1,5 @@
-use porthmos_vfs::{Environment, Protocol};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::Environment;
 
 use super::*;
 
@@ -23,24 +24,24 @@ fn the_form_offers_the_same_optional_jump_host() {
 
     let jump = form.option("proxy_jump").expect("a jump host field");
     assert_eq!((jump.label, jump.required), ("Jump host", false));
-    assert_eq!(jump, &porthmos_ssh::PROXY_JUMP_FIELD);
+    assert_eq!(jump, &porthmos_protocol::ssh::PROXY_JUMP_FIELD);
 }
 
 #[test]
 fn the_form_offers_the_same_optional_proxy_and_proxy_command() {
     let form = Scp::default().connection_form();
 
-    assert_eq!(form.option("proxy"), Some(&porthmos_ssh::PROXY_FIELD));
-    assert_eq!(form.option("proxy_command"), Some(&porthmos_ssh::PROXY_COMMAND_FIELD));
+    assert_eq!(form.option("proxy"), Some(&porthmos_protocol::ssh::PROXY_FIELD));
+    assert_eq!(form.option("proxy_command"), Some(&porthmos_protocol::ssh::PROXY_COMMAND_FIELD));
 }
 
 #[test]
 fn the_form_offers_a_proxy_login_with_the_password_kept_secret() {
     let form = Scp::default().connection_form();
 
-    assert_eq!(form.option("proxy_user"), Some(&porthmos_ssh::PROXY_USER_FIELD));
-    assert_eq!(form.option("proxy_password"), Some(&porthmos_ssh::PROXY_PASSWORD_FIELD));
-    assert_eq!(porthmos_ssh::PROXY_PASSWORD_FIELD.kind, porthmos_vfs::OptionKind::Secret);
+    assert_eq!(form.option("proxy_user"), Some(&porthmos_protocol::ssh::PROXY_USER_FIELD));
+    assert_eq!(form.option("proxy_password"), Some(&porthmos_protocol::ssh::PROXY_PASSWORD_FIELD));
+    assert_eq!(porthmos_protocol::ssh::PROXY_PASSWORD_FIELD.kind, porthmos_protocol::OptionKind::Secret);
 }
 
 #[test]

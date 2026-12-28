@@ -1,20 +1,23 @@
 #![cfg(unix)]
 
+use porthmos_protocol::{ssh::from_ssh, testing::answers};
 use std::sync::Arc;
 
 use porthmos_lfs::from_os_path;
+use porthmos_protocol::{Answer, Protocol};
 use porthmos_scp::Scp;
-use porthmos_ssh::testing::{self, Options, SshServer};
-use porthmos_vfs::{Answer, ErrorKind, FileSystem, Protocol, VfsPath};
+use porthmos_ssh::testing::{Options, SshServer};
+use porthmos_vfs::{ErrorKind, FileSystem, VfsPath};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 async fn open() -> (SshServer, Arc<dyn FileSystem>) {
     let server = SshServer::start(Options::default()).await;
     let fs = Scp::default()
         .with_connect_options(server.connect_options())
-        .connect(&server.target(), &mut testing::answers(vec![Some(Answer::Confirmed)]))
+        .connect(&from_ssh(server.target()), &mut answers(vec![Some(Answer::Confirmed)]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
     (server, fs)
 }
 

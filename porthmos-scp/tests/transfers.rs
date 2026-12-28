@@ -1,11 +1,13 @@
 #![cfg(unix)]
 
+use porthmos_protocol::{ssh::from_ssh, testing::answers};
 use std::{sync::Arc, time::Duration};
 
 use porthmos_lfs::from_os_path;
+use porthmos_protocol::{Answer, Protocol};
 use porthmos_scp::Scp;
-use porthmos_ssh::testing::{self, Options, SshServer};
-use porthmos_vfs::{Answer, FileSystem, Protocol, VfsPath};
+use porthmos_ssh::testing::{Options, SshServer};
+use porthmos_vfs::{FileSystem, VfsPath};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const MIB: usize = 1024 * 1024;
@@ -15,9 +17,10 @@ async fn open_with(options: Options, timeout: Duration) -> (SshServer, Arc<dyn F
     let fs = Scp::default()
         .with_connect_options(server.connect_options())
         .with_timeout(timeout)
-        .connect(&server.target(), &mut testing::answers(vec![Some(Answer::Confirmed)]))
+        .connect(&from_ssh(server.target()), &mut answers(vec![Some(Answer::Confirmed)]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
     (server, fs)
 }
 
