@@ -5166,6 +5166,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "porthmos-feature-settings"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "chrono",
+ "porthmos-core",
+ "porthmos-update",
+ "porthmos-vfs",
+ "tempfile",
+ "tokio",
+ "toml 1.1.6+spec-1.1.0",
+]
+
+[[package]]
 name = "porthmos-feature-terminal"
 version = "2026.5.0-dev.4"
 dependencies = [
@@ -5229,6 +5242,7 @@ dependencies = [
  "iced",
  "iced_runtime",
  "porthmos-core",
+ "porthmos-feature-settings",
  "porthmos-feature-terminal",
  "porthmos-feature-tunnels",
  "porthmos-ssh",

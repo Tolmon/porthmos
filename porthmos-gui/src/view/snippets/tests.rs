@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use porthmos_core::SnippetResult;
-use porthmos_core::theme::ColorScheme;
+use porthmos_feature_settings::theme::ColorScheme;
 
 use super::{elapsed_text, first_line, phase_color, phase_glyph, summary_text};
 use crate::snippets_view::{RunPhase, RunSummary};

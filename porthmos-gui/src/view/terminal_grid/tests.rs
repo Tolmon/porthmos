@@ -1,6 +1,6 @@
 use crate::theme::palette_for;
 use iced::Size;
-use porthmos_core::theme::ColorScheme;
+use porthmos_feature_settings::theme::ColorScheme;
 use porthmos_term::{TermSize, Terminal, TerminalConfig};
 
 use super::*;

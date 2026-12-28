@@ -1,15 +1,11 @@
-use crate::{Paths, config::UpdateMode};
-
-#[cfg(feature = "update")]
 use std::{path::Path, time::Duration};
 
-#[cfg(feature = "update")]
+use porthmos_core::{
+    Paths, UpdateMode,
+    update::{AppIdentity, record::UpdateRecord},
+};
 use porthmos_update::{InstallError, InstallPlace, UpdateDir, find_staged, install, install_place};
 
-#[cfg(feature = "update")]
-use crate::update::{AppIdentity, record::UpdateRecord};
-
-#[cfg(feature = "update")]
 const INSTALL_BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,18 +15,11 @@ pub enum ApplyOutcome {
     Failed { version: String, message: String },
 }
 
-#[cfg(feature = "update")]
 pub fn apply_staged_update(paths: &Paths, mode: UpdateMode, identity: &AppIdentity) -> ApplyOutcome {
     let Ok(executable) = std::env::current_exe() else { return ApplyOutcome::Nothing };
     apply_with(paths, mode, &executable, std::env::home_dir().as_deref(), identity, INSTALL_BUDGET)
 }
 
-#[cfg(not(feature = "update"))]
-pub fn apply_staged_update(_paths: &Paths, _mode: UpdateMode) -> ApplyOutcome {
-    ApplyOutcome::Nothing
-}
-
-#[cfg(feature = "update")]
 pub(super) fn apply_with(
     paths: &Paths, mode: UpdateMode, executable: &Path, home: Option<&Path>, identity: &AppIdentity, budget: Duration,
 ) -> ApplyOutcome {
@@ -59,7 +48,6 @@ pub(super) fn apply_with(
     }
 }
 
-#[cfg(feature = "update")]
 fn remember_failure(paths: &Paths, identity: &AppIdentity, failure: Option<String>) {
     let mut record = UpdateRecord::load(paths, identity.product.id()).0;
     if !record.is_writable() || (failure.is_none() && record.last_failure().is_none()) {
@@ -69,5 +57,5 @@ fn remember_failure(paths: &Paths, identity: &AppIdentity, failure: Option<Strin
     let _ = record.save();
 }
 
-#[cfg(all(test, feature = "update", unix))]
+#[cfg(all(test, unix))]
 mod tests;

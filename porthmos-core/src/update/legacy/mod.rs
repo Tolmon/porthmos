@@ -2,7 +2,7 @@ use std::fs;
 
 use crate::Paths;
 
-pub(crate) fn remove(paths: &Paths) {
+pub fn remove(paths: &Paths) {
     for name in ["update.toml", "update.toml.broken"] {
         let _ = fs::remove_file(paths.state_dir.join(name));
     }
