@@ -1,8 +1,8 @@
 use iced::Color;
 use porthmos_core::ServerColor;
-use porthmos_core::theme::ColorScheme;
 
 pub use porthmos_core::theme::Rgb;
+pub use porthmos_feature_settings::theme::ThemeSettings;
 pub use porthmos_ui::{Palette, mix};
 
 pub fn color_of(rgb: Rgb) -> Color {
@@ -44,49 +44,6 @@ pub fn palette_for(settings: &ThemeSettings) -> Palette {
         syntax_function: color_of(scheme.syntax_function),
         server: scheme.server.map(color_of),
         light: scheme.is_light(),
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ThemeSettings {
-    pub accent: Option<Rgb>,
-    pub scheme: ColorScheme,
-}
-
-impl ThemeSettings {
-    pub fn with_scheme(self, scheme: ColorScheme) -> Self {
-        Self { scheme, accent: None }
-    }
-
-    pub fn from_frontend(frontend: &toml::Table) -> (Self, Vec<String>) {
-        let mut settings = Self::default();
-        let mut warnings = Vec::new();
-        let Some(gui) = frontend.get("gui") else {
-            return (settings, warnings);
-        };
-        let Some(gui) = gui.as_table() else {
-            warnings.push("[gui] must be a table; using the default settings".to_string());
-            return (settings, warnings);
-        };
-        let Some(theme) = gui.get("theme") else {
-            return (settings, warnings);
-        };
-        let Some(theme) = theme.as_table() else {
-            warnings.push("[gui.theme] must be a table; using the default theme".to_string());
-            return (settings, warnings);
-        };
-        for (key, value) in theme {
-            match (key.as_str(), value.as_str()) {
-                ("accent", Some(text)) => match Rgb::parse(text) {
-                    Some(color) => settings.accent = Some(color),
-                    None => warnings
-                        .push(format!("invalid gui theme accent \"{text}\": expected a colour like \"#9fb3c8\"")),
-                },
-                ("accent", None) => warnings.push("gui theme accent must be a string; using the default".to_string()),
-                _ => warnings.push(format!("unknown gui theme setting \"{key}\"")),
-            }
-        }
-        (settings, warnings)
     }
 }
 

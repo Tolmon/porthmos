@@ -1,6 +1,6 @@
 use crate::features::terminal::{TerminalCommand, TerminalReply, replied, requested};
 use crate::theme::palette_for;
-use porthmos_core::theme::ColorScheme;
+use porthmos_feature_settings::theme::ColorScheme;
 
 use super::*;
 use crate::testing::Harness;

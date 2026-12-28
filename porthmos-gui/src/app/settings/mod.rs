@@ -10,10 +10,11 @@ use iced::widget::operation::{self, RelativeOffset};
 use porthmos_core::config::{
     DEFAULT_CONTEXT_WINDOW, EndpointSettings, MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, address_problem, is_this_computer,
 };
-use porthmos_core::theme::{self, ThemeBase};
+use porthmos_core::theme::ThemeBase;
 use porthmos_core::{
     Command, ProviderId, ProviderKey, ProviderKind, ProviderStatus, RedactionSettings, ReopenMode, Severity, UpdateMode,
 };
+use porthmos_feature_settings::theme;
 
 use super::{App, Message};
 use crate::dialogs::Typed;
@@ -123,7 +124,7 @@ impl App {
         self
     }
 
-    pub fn with_theme_accent(mut self, accent: Option<theme::Rgb>) -> App {
+    pub fn with_theme_accent(mut self, accent: Option<porthmos_core::theme::Rgb>) -> App {
         self.theme_accent = accent;
         self
     }

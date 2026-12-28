@@ -1,6 +1,6 @@
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
-use crate::Paths;
+use porthmos_core::Paths;
 
 pub(crate) fn script(version: &str) -> String {
     format!("#!/bin/sh\necho \"porthmos-gui {version}\"\n")
@@ -31,7 +31,7 @@ pub(crate) fn staged_dir(paths: &Paths, product: porthmos_update::Product) -> po
 }
 
 pub(crate) fn stage_on_disk(paths: &Paths, version: &str) -> porthmos_update::Staged {
-    stage_on_disk_for(paths, crate::update::GUI, version)
+    stage_on_disk_for(paths, porthmos_core::GUI, version)
 }
 
 pub(crate) fn stage_on_disk_for(

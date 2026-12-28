@@ -3,7 +3,8 @@ use iced::widget::button::Status;
 
 use super::flat;
 use crate::theme::{Palette, ThemeSettings, palette_for};
-use porthmos_core::theme::{ColorScheme, Rgb};
+use porthmos_core::theme::Rgb;
+use porthmos_feature_settings::theme::ColorScheme;
 use porthmos_ui::button::{Kind, face};
 
 fn palette() -> Palette {

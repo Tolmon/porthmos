@@ -1,5 +1,6 @@
+use porthmos_core::AppIdentity;
 use porthmos_core::i18n;
-use porthmos_core::{AppIdentity, HeadlessUpdate};
+use porthmos_feature_settings::update::HeadlessUpdate;
 
 pub fn app_identity() -> AppIdentity {
     AppIdentity::new(porthmos_core::GUI, env!("CARGO_PKG_VERSION"))

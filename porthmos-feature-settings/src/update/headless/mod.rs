@@ -1,21 +1,13 @@
-use crate::Paths;
-
-#[cfg(feature = "update")]
 use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
 
-#[cfg(feature = "update")]
+use porthmos_core::{
+    Paths, UpdateMode,
+    update::{AppIdentity, Outcome, ReleaseUpdater, UpdateInfo, Updater, legacy, origin::install_place},
+};
 use porthmos_update::{InstallPlace, UpdateDir, find_staged};
 
-#[cfg(feature = "update")]
-use crate::{
-    config::UpdateMode,
-    update::{
-        AppIdentity, ApplyOutcome, Outcome, ReleaseUpdater, UpdateInfo, Updater, apply::apply_with,
-        origin::install_place,
-    },
-};
+use super::{ApplyOutcome, apply::apply_with};
 
-#[cfg(feature = "update")]
 const INSTALL_BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +18,6 @@ pub enum HeadlessUpdate {
     Installed { version: String },
 }
 
-#[cfg(feature = "update")]
 pub async fn run_update(paths: &Paths, check_only: bool, identity: &AppIdentity) -> Result<HeadlessUpdate, String> {
     let updater = ReleaseUpdater::new(identity, paths.update_dir()).map_err(|err| format!("{err:#}"))?;
     let executable = std::env::current_exe().map_err(|err| format!("couldn't find the running program: {err}"))?;
@@ -34,17 +25,11 @@ pub async fn run_update(paths: &Paths, check_only: bool, identity: &AppIdentity)
         .await
 }
 
-#[cfg(not(feature = "update"))]
-pub async fn run_update(_paths: &Paths, _check_only: bool) -> Result<HeadlessUpdate, String> {
-    Err("this build can't check for updates".to_string())
-}
-
-#[cfg(feature = "update")]
 async fn run_update_with(
     updater: &dyn Updater, paths: &Paths, executable: &Path, home: Option<&Path>, identity: &AppIdentity,
     check_only: bool, budget: Duration,
 ) -> Result<HeadlessUpdate, String> {
-    super::legacy::remove(paths);
+    legacy::remove(paths);
     let current = &identity.version;
     let info = match updater.check(current).await.map_err(|error| error.to_string())? {
         Outcome::UpToDate => return Ok(HeadlessUpdate::UpToDate { current: current.to_string() }),
@@ -65,7 +50,6 @@ async fn run_update_with(
     }
 }
 
-#[cfg(feature = "update")]
 async fn stage_unless_ready(
     updater: &dyn Updater, paths: &Paths, info: &UpdateInfo, identity: &AppIdentity,
 ) -> Result<(), String> {
@@ -77,5 +61,5 @@ async fn stage_unless_ready(
     updater.stage(info, &cancel, &mut |_, _| {}).await.map(|_| ()).map_err(|error| error.to_string())
 }
 
-#[cfg(all(test, feature = "update", unix))]
+#[cfg(all(test, unix))]
 mod tests;

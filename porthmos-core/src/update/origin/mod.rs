@@ -21,7 +21,7 @@ fn marked(executable: &Path) -> Option<InstallOrigin> {
 }
 
 #[cfg(feature = "update")]
-pub(crate) fn install_place(executable: &Path, home: Option<&Path>) -> porthmos_update::InstallPlace {
+pub fn install_place(executable: &Path, home: Option<&Path>) -> porthmos_update::InstallPlace {
     if marked(executable) == Some(InstallOrigin::Package) {
         let reason = "it was installed from a package; update it with your package manager".to_string();
         return porthmos_update::InstallPlace::Managed { reason };
