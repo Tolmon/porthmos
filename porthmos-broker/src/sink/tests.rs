@@ -58,3 +58,15 @@ fn sink_error_says_only_that_the_log_could_not_be_written() {
     assert_eq!(SinkError.to_string(), "the audit log could not be written");
     assert_eq!(format!("{SinkError:?}"), "SinkError");
 }
+
+#[test]
+fn a_long_or_odd_text_is_cut_so_the_entry_is_still_written() {
+    let connection = format!("web\n{}", "x".repeat(600));
+    let summary = format!("{}; outcome unknown", "y".repeat(600));
+    let details = Details { connection: &connection, summary: &summary, ..Details::default() };
+    let folder = tempfile::tempdir().unwrap();
+    let log = AuditLog::open(folder.path().join("audit.jsonl"), fixed_clock).unwrap();
+    let record = log.append(details.entry(Actor::User, "probe", Outcome::Ok)).unwrap();
+    assert!(record.payload["connection"].as_str().unwrap().starts_with("web x"));
+    assert!(record.payload["summary"].as_str().unwrap().ends_with("; outcome unknown"));
+}
