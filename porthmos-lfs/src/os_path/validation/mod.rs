@@ -9,6 +9,8 @@ mod problem;
 pub(crate) use problem::path_problem;
 
 #[cfg(unix)]
+/// Like [`to_os_path`](crate::to_os_path), but fails with [`io::ErrorKind::InvalidInput`] for a path that this
+/// platform cannot express as written.
 pub fn checked_os_path(path: &VfsPath) -> io::Result<PathBuf> {
     Ok(super::to_os_path(path))
 }
