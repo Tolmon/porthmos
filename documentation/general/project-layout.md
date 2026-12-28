@@ -3,15 +3,16 @@
 The repository is a Cargo workspace:
 
 - `porthmos-vfs` — from the `porthmos-vfs` repository by tag; `scripts/link-vfs.sh` links a local checkout. The virtual filesystem contract every protocol
-  implements (`FileSystem`, `Protocol`, `Prompter`) and the shared file types.
+  implements (`FileSystem`) and the shared file types.
 - `porthmos-lfs` — from the same repository. The local file system as a `FileSystem`.
 - `porthmos-ssh` — SSH connections (including hops through `ProxyJump`
   bastion hosts and connections through HTTP, SOCKS or command proxies), host
   keys, `~/.ssh/config` discovery and the `ssh` terminal hand-off, shared by the
   SFTP and SCP protocols. Lives in the `porthmos-access` repository with `porthmos-tunnel` and `porthmos-keys`, used by tag; `scripts/link-access.sh` links a local checkout.
-- `porthmos-exec-runner` — offers an `Exec` (from `porthmos-common`) to the
-  code that still asks for a `CommandRunner`; SFTP and SCP run commands through
-  `SshExec` with it.
+- `porthmos-protocol` — the connection model: `Protocol`, the fields it asks
+  for, its prompts, and what connecting gives (the file system and, where the
+  server takes commands, an `Exec` from `porthmos-common`). Also the bridge to
+  `porthmos-ssh`'s own target and prompt types.
 - `porthmos-tls` — certificate trust shared by the FTPS and WebDAV protocols.
 - `protocols/` — one crate per remote protocol:
   - `protocols/sftp` (`porthmos-sftp`) — SFTP.

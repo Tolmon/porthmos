@@ -8,6 +8,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+porthmos-protocol.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
 porthmos-tls.workspace = true

@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::Recorded;
 use std::{
     sync::{
         Arc,
@@ -6,13 +7,11 @@ use std::{
     time::Duration,
 };
 
+use porthmos_exec::{CommandOutput, Exec, FakeExec, ScriptedStream, StreamEnd};
 use porthmos_monitor::{
     ContainerRef, ContainerState, ContainerVerb, LogSource, POLL_TIMEOUT, Privilege, change_script,
 };
-use porthmos_vfs::{
-    CommandOutput, CommandRunner, ProtocolError, StreamEnd, async_trait,
-    testing::{FakeFs, FakeRunner, ScriptedStream},
-};
+use porthmos_vfs::{async_trait, testing::FakeFs};
 use tokio::time::{sleep, timeout};
 
 use crate::{
@@ -35,11 +34,11 @@ fn answered(input: &str, access: &str, rows: &str) -> String {
 
 const ROWS: &str = "aaa\tweb\tnginx\trunning\tUp\t\t\"\"\nbbb\tjob\talpine\texited\tExited (0)\t\t\"\"\n";
 
-fn success(text: String) -> Result<CommandOutput, ProtocolError> {
+fn success(text: String) -> Result<CommandOutput, porthmos_exec::ExecError> {
     Ok(CommandOutput { stdout: text.into_bytes(), stderr: Vec::new(), status: Some(0) })
 }
 
-fn exit(status: u32, stderr: &str) -> Result<CommandOutput, ProtocolError> {
+fn exit(status: u32, stderr: &str) -> Result<CommandOutput, porthmos_exec::ExecError> {
     Ok(CommandOutput { stdout: Vec::new(), stderr: stderr.as_bytes().to_vec(), status: Some(status) })
 }
 
@@ -52,17 +51,18 @@ fn is_inspect(input: &str) -> bool {
 }
 
 struct Server {
-    runner: Arc<FakeRunner>,
+    runner: Arc<FakeExec>,
     listings: Arc<AtomicUsize>,
 }
 
 fn server(
-    access: &'static str, other: impl Fn(&str) -> Result<CommandOutput, ProtocolError> + Send + Sync + 'static,
+    access: &'static str,
+    other: impl Fn(&str) -> Result<CommandOutput, porthmos_exec::ExecError> + Send + Sync + 'static,
 ) -> Server {
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     let listings = Arc::new(AtomicUsize::new(0));
     let counter = listings.clone();
-    runner.respond_with(move |input| {
+    runner.respond_to_text(move |input| {
         if is_listing(input) {
             counter.fetch_add(1, Ordering::SeqCst);
             success(answered(input, access, ROWS))
@@ -73,15 +73,17 @@ fn server(
     Server { runner, listings }
 }
 
-fn actions(runner: &FakeRunner) -> Vec<String> {
+fn actions(runner: &FakeExec) -> Vec<String> {
     runner.commands().into_iter().filter(|command| !is_listing(command)).collect()
 }
 
 struct Stalled(AtomicUsize);
 
 #[async_trait]
-impl CommandRunner for Stalled {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Stalled {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         std::future::pending().await
     }
@@ -90,8 +92,10 @@ impl CommandRunner for Stalled {
 struct SlowAction(Duration);
 
 #[async_trait]
-impl CommandRunner for SlowAction {
-    async fn run_with_input(&self, _command: &str, input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for SlowAction {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         let input = String::from_utf8_lossy(input);
         if is_listing(&input) {
             return success(answered(&input, "direct", ROWS));
@@ -104,8 +108,10 @@ impl CommandRunner for SlowAction {
 struct StalledInspect(AtomicUsize);
 
 #[async_trait]
-impl CommandRunner for StalledInspect {
-    async fn run_with_input(&self, _command: &str, input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for StalledInspect {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         let input = String::from_utf8_lossy(input);
         if is_listing(&input) {
             return success(answered(&input, "direct", ROWS));
@@ -119,8 +125,8 @@ fn reference(text: &str) -> ContainerRef {
     ContainerRef::new(text).unwrap()
 }
 
-fn connect(t: &mut TestEngine, runner: Arc<dyn CommandRunner>) -> SessionId {
-    t.add_session_with("prod", Arc::new(FakeFs::new().with_runner(runner)))
+fn connect(t: &mut TestEngine, runner: Arc<dyn Exec>) -> SessionId {
+    t.add_exec_session("prod", runner)
 }
 
 fn start(t: &mut TestEngine, session: SessionId) {
@@ -172,7 +178,8 @@ async fn next_notice(t: &mut TestEngine) -> (Severity, String) {
 }
 
 async fn with_snapshot(
-    access: &'static str, other: impl Fn(&str) -> Result<CommandOutput, ProtocolError> + Send + Sync + 'static,
+    access: &'static str,
+    other: impl Fn(&str) -> Result<CommandOutput, porthmos_exec::ExecError> + Send + Sync + 'static,
 ) -> (TestEngine, Server, SessionId) {
     let mut t = test_engine();
     let fake = server(access, other);
@@ -242,8 +249,8 @@ async fn each_unavailable_case_reaches_the_panel_with_its_own_words() {
 #[tokio::test(start_paused = true)]
 async fn a_server_that_is_not_linux_is_asked_once() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.respond_with(|input| {
+    let runner = FakeExec::new();
+    runner.respond_to_text(|input| {
         let token = token_of(input);
         success(format!("@@{token}:os\nDarwin\n@@{token}:end\n"))
     });
@@ -252,7 +259,7 @@ async fn a_server_that_is_not_linux_is_asked_once() {
     assert!(unavailable(next_state(&mut t).await).contains("Darwin"));
     refresh(&mut t, session);
     assert!(unavailable(next_state(&mut t).await).contains("Darwin"));
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -365,7 +372,7 @@ async fn sudo_failures_name_the_container_and_the_reason() {
     }
 }
 
-fn inspect_answer(input: &str) -> Result<CommandOutput, ProtocolError> {
+fn inspect_answer(input: &str) -> Result<CommandOutput, porthmos_exec::ExecError> {
     assert!(is_inspect(input));
     let t = token_of(input);
     success(format!("@@{t}:os\nLinux\n@@{t}:inspect\nimage\t\"nginx\"\nstate\t\"running\"\n@@{t}:end\n"))
@@ -441,7 +448,7 @@ async fn unanswered_detail_requests_do_not_pile_up_and_only_the_latest_waits() {
 async fn a_container_log_reports_a_missing_docker() {
     let (mut t, fake, session) = with_snapshot("direct", |_| success(String::new())).await;
     let runner = fake.runner;
-    runner.push_stream(ScriptedStream {
+    runner.push_scripted_stream(ScriptedStream {
         chunks: Vec::new(),
         delay: None,
         end: StreamEnd { status: Some(127), stderr: Vec::new() },
@@ -515,7 +522,7 @@ async fn a_containers_files_open_once_as_their_own_tab_and_close_with_the_server
 
     assert_ne!(child, session);
     assert_eq!(t.engine.book.sessions[&child].name, "web @ prod");
-    assert!(t.engine.book.sessions[&child].fs.runner().is_none());
+    assert!(t.engine.book.sessions[&child].exec.is_none());
     assert!(t.engine.shell_target(child).is_none(), "a terminal here would open on the server itself");
     t.engine.remember_open_connections();
     assert!(!t.engine.ui_state.reopen.contains(&"web @ prod".to_string()));

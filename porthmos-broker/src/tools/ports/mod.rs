@@ -1,3 +1,4 @@
+use porthmos_exec::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -206,7 +207,8 @@ impl Tool for CheckPort {
     async fn call(&self, context: &ToolContext<'_>, arguments: &Value) -> Result<ToolOutput, ToolError> {
         let check = check_arguments(arguments).map_err(bad_arguments)?;
         let script = check_script(&check);
-        let ran = timeout(CHECK_TIME, context.runner.run_with_input(SHELL_COMMAND, script.as_bytes())).await;
+        let ran =
+            timeout(CHECK_TIME, context.runner.run_with_input(&Command::shell(SHELL_COMMAND), script.as_bytes())).await;
         let output = match ran {
             Err(_) => return Err(failed("the check timed out")),
             Ok(Err(_)) => return Err(failed("the check could not be run")),

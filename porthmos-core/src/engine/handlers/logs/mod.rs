@@ -1,3 +1,5 @@
+use porthmos_exec::Command;
+use porthmos_protocol::exec_failure;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -7,8 +9,9 @@ use std::{
     time::Duration,
 };
 
+use porthmos_exec::{CommandStream, Exec, StreamEnd};
 use porthmos_monitor::{LineSplitter, LogLine, LogSource, LogSourceError, SHELL_COMMAND, log_script};
-use porthmos_vfs::{CommandRunner, CommandStream, ErrorKind, StreamEnd};
+use porthmos_vfs::ErrorKind;
 use tokio::{
     io::AsyncReadExt,
     sync::{mpsc::UnboundedSender, oneshot::error::RecvError},
@@ -150,8 +153,9 @@ async fn read_until_end(stream: CommandStream, source: &LogSource, outbox: &Outb
     }
 }
 
-async fn follow(runner: Arc<dyn CommandRunner>, script: String, source: LogSource, outbox: Outbox) {
-    let state = match runner.open_stream(SHELL_COMMAND, script.as_bytes()).await {
+async fn follow(runner: Arc<dyn Exec>, script: String, source: LogSource, outbox: Outbox) {
+    let state = match runner.open_stream(&Command::shell(SHELL_COMMAND), script.as_bytes()).await.map_err(exec_failure)
+    {
         Err(error) if error.kind() == ErrorKind::Unsupported => unavailable("logs.unavailable_no_runner"),
         Err(error) => LogState::Ended(Message::new(error.to_string())),
         Ok(stream) => {
@@ -179,7 +183,7 @@ impl Engine {
         let Some(live) = self.book.sessions.get(&session) else {
             return self.refuse_log(id, unavailable("logs.unavailable_no_session"));
         };
-        let Some(runner) = live.fs.runner() else {
+        let Some(runner) = live.exec.clone() else {
             return self.refuse_log(id, unavailable("logs.unavailable_no_runner"));
         };
         if let LogSource::Container { container, .. } = source

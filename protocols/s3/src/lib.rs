@@ -16,11 +16,11 @@ use std::{
     time::Duration,
 };
 
-use porthmos_tls::{KnownCertificates, ProblemSlot, TrustProblem, ask_to_trust, client_config};
-use porthmos_vfs::{
-    Answer, Choice, ConnectionForm, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
-    Question, Target, async_trait,
+use porthmos_protocol::{
+    Answer, Choice, Connected, ConnectionForm, OptionField, OptionKind, Prompter, Protocol, Question, Target,
 };
+use porthmos_tls::{KnownCertificates, ProblemSlot, TrustProblem, ask_to_trust, client_config};
+use porthmos_vfs::{ErrorKind, FileSystem, ProtocolError, async_trait};
 use reqwest::{Method, Response, StatusCode, header::LOCATION};
 
 use crate::{
@@ -109,9 +109,7 @@ impl Protocol for S3 {
         form
     }
 
-    async fn connect(
-        &self, target: &Target, prompter: &mut dyn Prompter,
-    ) -> Result<Arc<dyn FileSystem>, ProtocolError> {
+    async fn connect(&self, target: &Target, prompter: &mut dyn Prompter) -> Result<Connected, ProtocolError> {
         let settings = S3Settings::from_target(target);
         let store = KnownCertificates::new(self.known_certificates.clone());
         let (tls, problem) = if settings.secure {
@@ -157,7 +155,7 @@ impl Protocol for S3 {
             return Err(probe_failure(&error, status, location, &settings));
         }
         let info = settings.identity(&client.region());
-        Ok(Arc::new(S3Fs::new(Arc::new(client), settings.bucket.clone(), info)))
+        Ok((Arc::new(S3Fs::new(Arc::new(client), settings.bucket.clone(), info)) as Arc<dyn FileSystem>).into())
     }
 }
 

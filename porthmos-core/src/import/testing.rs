@@ -1,8 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use porthmos_vfs::{
-    Choice, ConnectionForm, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError, Target,
-};
+use porthmos_protocol::{Choice, ConnectionForm, OptionField, OptionKind, Prompter, Protocol, Target};
+use porthmos_vfs::ProtocolError;
 
 use super::Candidate;
 
@@ -37,7 +36,7 @@ impl Protocol for TestProtocol {
 
     async fn connect(
         &self, _target: &Target, _prompter: &mut dyn Prompter,
-    ) -> Result<Arc<dyn FileSystem>, ProtocolError> {
+    ) -> Result<porthmos_protocol::Connected, ProtocolError> {
         Err(ProtocolError::new(porthmos_vfs::ErrorKind::Unsupported, "test protocol"))
     }
 }

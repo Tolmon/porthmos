@@ -15,11 +15,11 @@ use std::{
     time::Duration,
 };
 
-use porthmos_tls::{KnownCertificates, ProblemSlot, TrustProblem, ask_to_trust, client_config};
-use porthmos_vfs::{
-    Answer, Choice, ConnectionForm, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
-    Question, Target, VfsPath, async_trait,
+use porthmos_protocol::{
+    Answer, Choice, Connected, ConnectionForm, OptionField, OptionKind, Prompter, Protocol, Question, Target,
 };
+use porthmos_tls::{KnownCertificates, ProblemSlot, TrustProblem, ask_to_trust, client_config};
+use porthmos_vfs::{ErrorKind, FileSystem, ProtocolError, VfsPath, async_trait};
 use reqwest::{Method, Response, StatusCode};
 
 use crate::{
@@ -85,9 +85,7 @@ impl Protocol for WebDav {
         form
     }
 
-    async fn connect(
-        &self, target: &Target, prompter: &mut dyn Prompter,
-    ) -> Result<Arc<dyn FileSystem>, ProtocolError> {
+    async fn connect(&self, target: &Target, prompter: &mut dyn Prompter) -> Result<Connected, ProtocolError> {
         let settings = WebDavSettings::from_target(target);
         let store = KnownCertificates::new(self.known_certificates.clone());
         let (tls, problem) = if settings.secure {
@@ -111,7 +109,7 @@ impl Protocol for WebDav {
         }
         let info = server_info::server_info(&announced);
         let partial_update = options.as_ref().is_some_and(allows_partial_update);
-        Ok(Arc::new(WebDavFs::new(Arc::new(client), partial_update, info)))
+        Ok((Arc::new(WebDavFs::new(Arc::new(client), partial_update, info)) as Arc<dyn FileSystem>).into())
     }
 }
 
@@ -170,7 +168,7 @@ async fn authenticate(
     let question = Question::Password {
         username: settings.username.clone(),
         name: target.name.clone(),
-        secret: porthmos_vfs::PASSWORD_LABEL,
+        secret: porthmos_protocol::PASSWORD_LABEL,
         retry: false,
     };
     let Some(Answer::Password(password)) = prompter.ask(question).await else {

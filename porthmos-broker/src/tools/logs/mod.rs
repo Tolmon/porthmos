@@ -1,8 +1,9 @@
+use porthmos_exec::Command;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use porthmos_exec::CommandOutput;
 use porthmos_monitor::{MAX_INITIAL_LINES, MAX_LOG_LINE_BYTES, SHELL_COMMAND, UnitName};
-use porthmos_vfs::CommandOutput;
 use serde_json::Value;
 
 use super::resolve::{preview, read_resolved, resolved_path};
@@ -157,7 +158,7 @@ fn follow_file(quoted_path: &str, seconds: u64) -> String {
 }
 
 async fn watch(context: &ToolContext<'_>, script: String) -> Result<CommandOutput, ToolError> {
-    let ran = context.runner.run_with_input(SHELL_COMMAND, script.as_bytes()).await;
+    let ran = context.runner.run_with_input(&Command::shell(SHELL_COMMAND), script.as_bytes()).await;
     ran.map_err(|_| failed("the command could not be run"))
 }
 

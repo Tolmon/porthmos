@@ -1,9 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
-use porthmos_vfs::{
-    ErrorKind, VfsPath,
-    testing::{FakeFs, FakeProtocol},
-};
+use porthmos_protocol::testing::FakeProtocol;
+use porthmos_vfs::{ErrorKind, VfsPath, testing::FakeFs};
 
 use super::*;
 use crate::{

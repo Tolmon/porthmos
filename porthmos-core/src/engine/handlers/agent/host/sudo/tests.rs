@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use porthmos_vfs::{CommandOutput, CommandRunner, ProtocolError, async_trait};
+use porthmos_exec::{CommandOutput, Exec};
+use porthmos_vfs::async_trait;
 
 use super::{Password, SudoRunner, with_password};
 use crate::Passphrase;
@@ -12,8 +13,10 @@ struct Recorder {
 }
 
 #[async_trait]
-impl CommandRunner for Recorder {
-    async fn run_with_input(&self, _command: &str, input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Recorder {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         self.seen.lock().unwrap().push(String::from_utf8_lossy(input).into_owned());
         Ok(CommandOutput { stdout: self.reply.as_bytes().to_vec(), stderr: Vec::new(), status: Some(0) })
     }
@@ -38,8 +41,8 @@ async fn the_password_is_used_once_for_a_script_that_uses_sudo_and_is_taken_out_
     let inner = Arc::new(Recorder { reply: "ok hunter2 ok", ..Recorder::default() });
     let runner = SudoRunner::new(inner.clone(), password("hunter2"));
 
-    let first = runner.run_with_input("sh -s", b"sudo id").await.unwrap();
-    let second = runner.run_with_input("sh -s", b"sudo id").await.unwrap();
+    let first = runner.run_with_input(&porthmos_exec::Command::shell("sh -s"), b"sudo id").await.unwrap();
+    let second = runner.run_with_input(&porthmos_exec::Command::shell("sh -s"), b"sudo id").await.unwrap();
 
     assert_eq!(String::from_utf8(first.stdout).unwrap(), "ok [REDACTED] ok");
     let seen = inner.seen.lock().unwrap();
@@ -53,7 +56,7 @@ async fn a_script_without_sudo_leaves_the_password_for_the_command_that_needs_it
     let held = password("hunter2");
     let runner = SudoRunner::new(inner.clone(), held.clone());
 
-    runner.run_with_input("sh -s", b"readlink -f /etc").await.unwrap();
+    runner.run_with_input(&porthmos_exec::Command::shell("sh -s"), b"readlink -f /etc").await.unwrap();
 
     assert!(held.lock().unwrap().is_some());
     assert_eq!(inner.seen.lock().unwrap()[0], "readlink -f /etc");

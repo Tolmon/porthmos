@@ -1,11 +1,10 @@
+use porthmos_protocol::testing::Recorded;
 use std::sync::{Arc, Mutex};
 
+use porthmos_exec::{CommandOutput, FakeExec};
 use porthmos_kernel::{Context, Envelope, Feature, FeatureId, Features, Summary};
 use porthmos_monitor::Privilege;
-use porthmos_vfs::{
-    CommandOutput, FileSystem,
-    testing::{FakeFs, FakeRunner},
-};
+use porthmos_vfs::FileSystem;
 
 use super::ListedContainers;
 use crate::{
@@ -142,9 +141,9 @@ async fn features_start_once_when_the_engine_starts() {
 async fn the_session_lifecycle_is_broadcast_to_every_feature() {
     let (mut t, log) = engine_with_recorder();
     let fs: Arc<dyn porthmos_vfs::FileSystem> = Arc::new(porthmos_vfs::testing::FakeFs::new());
-    let protocol: Arc<dyn porthmos_vfs::Protocol> =
-        Arc::new(porthmos_vfs::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new()));
-    t.engine.finish_connect(sample_entry("web"), protocol, fs, None);
+    let protocol: Arc<dyn porthmos_protocol::Protocol> =
+        Arc::new(porthmos_protocol::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new()));
+    t.engine.finish_connect(sample_entry("web"), protocol, fs.into(), None);
     let session = *t.engine.book.sessions.keys().next().unwrap();
 
     t.engine.session_health_changed(session, false);
@@ -177,8 +176,8 @@ async fn renaming_and_deleting_a_connection_is_broadcast() {
 
 #[tokio::test]
 async fn a_feature_can_read_the_session_filesystem_and_its_listed_containers() {
-    let runner = FakeRunner::new();
-    runner.respond_with(|input| {
+    let runner = FakeExec::new();
+    runner.respond_to_text(|input| {
         let start = input.find("@@").expect("a token") + 2;
         let token = &input[start..start + input[start..].find(':').unwrap()];
         let rows = "aaa\tweb\tnginx\trunning\tUp\t\t\"\"\n";
@@ -186,7 +185,7 @@ async fn a_feature_can_read_the_session_filesystem_and_its_listed_containers() {
         Ok(CommandOutput { stdout: text.into_bytes(), stderr: Vec::new(), status: Some(0) })
     });
     let mut t = test_engine();
-    let session = t.add_session_with("srv", Arc::new(FakeFs::new().with_runner(runner)));
+    let session = t.add_exec_session("srv", runner);
 
     assert!(Context::new(&t.engine).capability::<Arc<dyn FileSystem>>(session).is_some());
     assert!(Context::new(&t.engine).capability::<ListedContainers>(session).is_none());

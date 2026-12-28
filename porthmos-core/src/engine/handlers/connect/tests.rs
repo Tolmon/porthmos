@@ -3,10 +3,8 @@ use std::sync::Arc;
 use porthmos_lfs::from_os_path;
 use porthmos_vfs::VfsPath;
 
-use porthmos_vfs::{
-    Answer, Entry, Question, ShellInvocation,
-    testing::{FakeFs, FakeProtocol},
-};
+use porthmos_protocol::{Answer, Question, testing::FakeProtocol};
+use porthmos_vfs::{Entry, ShellInvocation, testing::FakeFs};
 
 use super::*;
 use crate::{
@@ -550,7 +548,7 @@ fn connecting_to_a_missing_ssh_host_fails_with_a_message() {
 #[tokio::test]
 async fn a_profile_wins_over_shadowed_labels_of_the_same_name() {
     let (mut t, _remote) = with_fake_profile_lines("[ssh_hosts.srv]\ngroup = \"A\"\n", |fs| {
-        FakeProtocol::new(fs).with_discovered(vec![porthmos_vfs::Target {
+        FakeProtocol::new(fs).with_discovered(vec![porthmos_protocol::Target {
             name: "srv".into(),
             host: "srv.example".into(),
             port: 22,
@@ -589,8 +587,8 @@ fn with_secured_profile(backend: &Arc<TestBackend>, protocol: impl FnOnce(FakeFs
     with_secured_profile_lines(backend, "", protocol)
 }
 
-fn discovered_host(name: &str) -> porthmos_vfs::Target {
-    porthmos_vfs::Target {
+fn discovered_host(name: &str) -> porthmos_protocol::Target {
+    porthmos_protocol::Target {
         name: name.into(),
         host: format!("{name}.example"),
         port: 22,
@@ -945,13 +943,13 @@ fn an_answer_never_shows_the_password_when_printed() {
     assert!(!format!("{command:?}").contains("hunter2"));
 }
 
-fn token_form() -> porthmos_vfs::ConnectionForm {
-    let mut form = porthmos_vfs::ConnectionForm::standard(22);
-    form.options.push(porthmos_vfs::OptionField {
+fn token_form() -> porthmos_protocol::ConnectionForm {
+    let mut form = porthmos_protocol::ConnectionForm::standard(22);
+    form.options.push(porthmos_protocol::OptionField {
         key: "token",
         label: "Token",
         required: false,
-        kind: porthmos_vfs::OptionKind::Secret,
+        kind: porthmos_protocol::OptionKind::Secret,
     });
     form
 }
@@ -1065,10 +1063,7 @@ fn announced_can_exec(t: &mut TestEngine) -> Vec<bool> {
 #[test]
 fn a_session_with_a_command_runner_says_it_can_exec() {
     let mut t = test_engine();
-    t.add_session_with(
-        "ssh",
-        std::sync::Arc::new(porthmos_vfs::testing::FakeFs::new().with_runner(porthmos_vfs::testing::FakeRunner::new())),
-    );
+    t.add_exec_session("ssh", porthmos_exec::FakeExec::new());
     t.drain();
 
     t.engine.connect("ssh");

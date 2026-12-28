@@ -1,3 +1,4 @@
+use porthmos_exec::Exec;
 pub use porthmos_kernel::testing::capture_logs;
 
 use std::sync::Arc;
@@ -107,10 +108,18 @@ impl TestEngine {
             LiveSession {
                 name: name.to_string(),
                 entry: sample_entry(name),
-                protocol: Arc::new(porthmos_vfs::testing::FakeProtocol::new(FakeFs::new())),
+                protocol: Arc::new(porthmos_protocol::testing::FakeProtocol::new(FakeFs::new())),
                 fs,
+                exec: None,
             },
         );
+        id
+    }
+
+    /// A session on an empty fake file system whose server takes commands.
+    pub(crate) fn add_exec_session(&mut self, name: &str, exec: Arc<dyn Exec>) -> SessionId {
+        let id = self.add_session_with(name, Arc::new(FakeFs::new()));
+        self.engine.book.sessions.get_mut(&id).expect("just added").exec = Some(exec);
         id
     }
 

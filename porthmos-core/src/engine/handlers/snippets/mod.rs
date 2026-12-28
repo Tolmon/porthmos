@@ -1,5 +1,7 @@
 use super::audit::OwnerTrail;
 use porthmos_audit::Outcome;
+use porthmos_exec::{Command, ExecError};
+use porthmos_protocol::exec_failure;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::Path,
@@ -8,9 +10,10 @@ use std::{
 };
 
 use porthmos_broker::{Broker, BrokerError, Call, Mode, OWNER_ROLE, Subject, ToolResult};
+use porthmos_exec::{CommandOutput, Exec};
 use porthmos_monitor::hides_or_reorders_text;
 use porthmos_redact::PathRules;
-use porthmos_vfs::{CommandOutput, CommandRunner, ProtocolError, async_trait};
+use porthmos_vfs::async_trait;
 use serde_json::json;
 use tokio::{
     sync::{Semaphore, mpsc::UnboundedSender, oneshot},
@@ -68,7 +71,7 @@ fn shown(bytes: &[u8]) -> (String, usize) {
 }
 
 struct Observed {
-    inner: Arc<dyn CommandRunner>,
+    inner: Arc<dyn Exec>,
     failure: Mutex<Option<String>>,
 }
 
@@ -79,11 +82,12 @@ impl Observed {
 }
 
 #[async_trait]
-impl CommandRunner for Observed {
-    async fn run_with_input(&self, command: &str, input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Observed {
+    async fn run_with_input(&self, command: &Command, input: &[u8]) -> Result<CommandOutput, ExecError> {
         let ran = self.inner.run_with_input(command, input).await;
         if let Err(error) = &ran {
-            *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(error.to_string());
+            *self.failure.lock().unwrap_or_else(PoisonError::into_inner) =
+                Some(exec_failure(error.clone()).to_string());
         }
         ran
     }
@@ -127,7 +131,7 @@ struct Target {
     run: RunId,
     connection: String,
     command: String,
-    runner: Arc<dyn CommandRunner>,
+    runner: Arc<dyn Exec>,
     broker: Arc<Broker>,
     permits: Arc<Semaphore>,
     internal: UnboundedSender<Internal>,
@@ -335,7 +339,7 @@ impl Engine {
     }
 
     fn start_snippet_target(&mut self, run: RunId, name: String, session: SessionId, command: &str) {
-        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.fs.runner()) else {
+        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.exec.clone()) else {
             self.snippet_unsupported(run, &name);
             return;
         };

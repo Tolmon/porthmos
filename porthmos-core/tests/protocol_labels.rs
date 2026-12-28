@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use porthmos_core::{ProtocolInfo, i18n};
-use porthmos_vfs::{OptionKind, Protocol};
+use porthmos_protocol::{OptionKind, Protocol};
 
 fn all_labels(info: &ProtocolInfo) -> Vec<String> {
     let form = &info.form;

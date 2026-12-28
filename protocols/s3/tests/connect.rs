@@ -1,7 +1,8 @@
 mod support;
 
+use porthmos_protocol::{Answer, Protocol, Question, Target};
 use porthmos_s3::S3;
-use porthmos_vfs::{Answer, ErrorKind, Protocol, Question, Target, VfsPath};
+use porthmos_vfs::{ErrorKind, VfsPath};
 use support::{ACCESS_KEY, BUCKET, Options, Quirk, SECRET};
 
 fn s3(dir: &tempfile::TempDir) -> S3 {
@@ -22,7 +23,8 @@ async fn without_a_bucket_the_root_lists_buckets() {
     let fs = s3(&dir)
         .connect(&support::target(server.port, None, Some(SECRET)), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     let mut items = fs.read_dir(&VfsPath::new("/")).await.unwrap();
     items.sort_by(|left, right| left.name.cmp(&right.name));
@@ -42,7 +44,8 @@ async fn a_configured_bucket_is_the_root() {
     let fs = s3(&dir)
         .connect(&support::target(server.port, Some(BUCKET), Some(SECRET)), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     assert_eq!(fs.home().await.unwrap(), VfsPath::new("/"));
     let items = fs.read_dir(&VfsPath::new("/")).await.unwrap();
@@ -122,7 +125,8 @@ async fn a_region_redirect_is_followed_once() {
     let fs = s3(&dir)
         .connect(&support::target(server.port, Some(BUCKET), Some(SECRET)), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     assert_eq!(fs.read_dir(&VfsPath::new("/")).await.unwrap().len(), 1);
 }
@@ -166,7 +170,8 @@ async fn the_filesystem_reports_the_endpoint_it_reached() {
     let fs = s3(&dir)
         .connect(&support::target(server.port, None, Some(SECRET)), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     let info = fs.server_info().expect("an endpoint is always known");
     assert!(info.starts_with("127.0.0.1"), "{info}");

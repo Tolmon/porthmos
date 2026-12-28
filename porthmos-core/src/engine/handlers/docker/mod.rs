@@ -1,12 +1,14 @@
+use porthmos_exec::Command;
+use porthmos_protocol::exec_failure;
 use std::{sync::Arc, time::Duration};
 
+use porthmos_exec::{CommandOutput, Exec};
 use porthmos_monitor::{
     ContainerRef, DockerProblem, DockerTask, POLL_TIMEOUT, Privilege, Resource, ResourceDetails, ResourceKind,
     ResourceList, ResourceRef, ResourceVerb, SHELL_COMMAND, SudoProblem, Token, docker_task_command,
     parse_resource_inspect, parse_resources, resource_allows, resource_command, resource_inspect_command,
     resources_command, sudo_problem,
 };
-use porthmos_vfs::{CommandOutput, CommandRunner};
 use tokio::time::timeout;
 
 use super::{
@@ -19,25 +21,25 @@ use crate::{Message, Severity, i18n, tasks::Scope};
 pub(crate) const RESOURCE_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const SLOW_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
-async fn list(runner: Arc<dyn CommandRunner>, kind: ResourceKind) -> Result<Box<ResourceList>, Message> {
+async fn list(runner: Arc<dyn Exec>, kind: ResourceKind) -> Result<Box<ResourceList>, Message> {
     let token = Token::new();
     let script = resources_command(&token, kind);
     let failed = |reason: String| Message::new(i18n::text_with("containers.resources_failing", &[("reason", &reason)]));
-    let output = timeout(POLL_TIMEOUT, runner.run_with_input(SHELL_COMMAND, script.as_bytes()))
+    let output = timeout(POLL_TIMEOUT, runner.run_with_input(&Command::shell(SHELL_COMMAND), script.as_bytes()))
         .await
         .map_err(|_| failed(i18n::text("containers.reason_timeout")))?
-        .map_err(|error| failed(error.to_string()))?;
+        .map_err(|error| failed(exec_failure(error).to_string()))?;
     if output.status.is_some_and(|status| status > 1) {
         return Err(failed(first_line(&output.stderr).unwrap_or_else(|| i18n::text("containers.reason_failed"))));
     }
     parse_resources(&output.stdout, &token, kind).map_err(|problem| listing_problem(problem, failed))
 }
 
-async fn inspect(runner: Arc<dyn CommandRunner>, script: String, token: Token) -> Result<ResourceDetails, String> {
-    let output = timeout(POLL_TIMEOUT, runner.run_with_input(SHELL_COMMAND, script.as_bytes()))
+async fn inspect(runner: Arc<dyn Exec>, script: String, token: Token) -> Result<ResourceDetails, String> {
+    let output = timeout(POLL_TIMEOUT, runner.run_with_input(&Command::shell(SHELL_COMMAND), script.as_bytes()))
         .await
         .map_err(|_| i18n::text("containers.reason_timeout"))?
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| exec_failure(error).to_string())?;
     parse_resource_inspect(&output.stdout, &token).map_err(|problem| {
         i18n::text(match problem {
             Some(DockerProblem::NoSuchContainer) => "containers.reason_gone",
@@ -80,7 +82,7 @@ impl Engine {
         let Some(live) = self.book.sessions.get(&session) else {
             return;
         };
-        let Some(runner) = live.fs.runner() else {
+        let Some(runner) = live.exec.clone() else {
             let message = Message::new(i18n::text("containers.unavailable_no_runner"));
             self.emit(Event::Docker { session, kind, list: Err(message) });
             return;
@@ -130,7 +132,7 @@ impl Engine {
 
     fn listed_resource(
         &mut self, session: SessionId, kind: ResourceKind, reference: &ResourceRef,
-    ) -> Option<(Resource, Privilege, Arc<dyn CommandRunner>)> {
+    ) -> Option<(Resource, Privilege, Arc<dyn Exec>)> {
         let found = self
             .docker_run
             .slot(session)
@@ -140,7 +142,7 @@ impl Engine {
                 let row = list.rows.iter().find(|row| &row.reference == reference)?;
                 Some((row.clone(), list.privilege))
             });
-        let runner = self.book.sessions.get(&session).and_then(|live| live.fs.runner());
+        let runner = self.book.sessions.get(&session).and_then(|live| live.exec.clone());
         match (found, runner) {
             (Some((row, privilege)), Some(runner)) => Some((row, privilege, runner)),
             _ => {
@@ -196,7 +198,7 @@ impl Engine {
             .and_then(|slot| slot.latest.as_ref())
             .filter(|list| list.kind == kind)
             .map(|list| list.privilege);
-        let runner = self.book.sessions.get(&session).and_then(|live| live.fs.runner());
+        let runner = self.book.sessions.get(&session).and_then(|live| live.exec.clone());
         let command = privilege.and_then(|privilege| Some((privilege, docker_task_command(&task, privilege)?)));
         let (Some((privilege, command)), Some(runner)) = (command, runner) else {
             self.report(Severity::Warning, i18n::text("containers.unknown_resource"));
@@ -209,7 +211,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     fn run_docker_change(
         &mut self, session: SessionId, kind: ResourceKind, name: String, command: String, privilege: Privilege,
-        key: &'static str, runner: Arc<dyn CommandRunner>, slow: bool,
+        key: &'static str, runner: Arc<dyn Exec>, slow: bool,
     ) {
         if slow {
             self.report(Severity::Info, i18n::text_with("containers.working", &[("name", &name)]));

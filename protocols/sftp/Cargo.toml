@@ -8,12 +8,13 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+porthmos-exec.workspace = true
+porthmos-protocol = { workspace = true, features = ["ssh"] }
 anyhow.workspace = true
 futures-util.workspace = true
 russh.workspace = true
 russh-sftp.workspace = true
 porthmos-ssh.workspace = true
-porthmos-exec-runner.workspace = true
 porthmos-vfs.workspace = true
 tokio.workspace = true
 tracing.workspace = true

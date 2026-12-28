@@ -1,9 +1,11 @@
+use porthmos_exec::Command;
+use porthmos_protocol::exec_failure;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
+use porthmos_exec::{CommandOutput, Exec};
 use porthmos_keys::import::{self, ImportError, MAX_IMPORT_BYTES};
 use porthmos_keys::{KeyKind, NameProblem, authorized, local, name_problem, parse_public};
-use porthmos_vfs::{CommandOutput, CommandRunner};
 use tokio::time::timeout;
 
 use super::{
@@ -70,10 +72,10 @@ fn remote_failed(reason: &str) -> Message {
     Message::new(i18n::text_with("keys.remote_failed", &[("reason", reason)]))
 }
 
-async fn run_remote(runner: &Arc<dyn CommandRunner>, command: &str) -> Result<CommandOutput, Message> {
-    match timeout(REMOTE_TIMEOUT, runner.run(command)).await {
+async fn run_remote(runner: &Arc<dyn Exec>, command: &str) -> Result<CommandOutput, Message> {
+    match timeout(REMOTE_TIMEOUT, runner.run(&Command::shell(command))).await {
         Err(_) => Err(Message::new(i18n::text("keys.timed_out"))),
-        Ok(Err(error)) => Err(remote_failed(&error.to_string())),
+        Ok(Err(error)) => Err(remote_failed(&exec_failure(error).to_string())),
         Ok(Ok(output)) if output.status == Some(0) => Ok(output),
         Ok(Ok(output)) => {
             let reason = first_line(&output.stderr).unwrap_or_else(|| i18n::text("keys.no_reason"));
@@ -82,7 +84,7 @@ async fn run_remote(runner: &Arc<dyn CommandRunner>, command: &str) -> Result<Co
     }
 }
 
-async fn read_authorized(runner: &Arc<dyn CommandRunner>) -> Result<String, Message> {
+async fn read_authorized(runner: &Arc<dyn Exec>) -> Result<String, Message> {
     let output = run_remote(runner, READ_COMMAND).await?;
     if output.stdout.len() > MAX_AUTHORIZED_BYTES {
         return Err(Message::new(i18n::text("keys.too_large")));
@@ -90,7 +92,7 @@ async fn read_authorized(runner: &Arc<dyn CommandRunner>) -> Result<String, Mess
     String::from_utf8(output.stdout).map_err(|_| Message::new(i18n::text("keys.not_text")))
 }
 
-async fn write_authorized(runner: &Arc<dyn CommandRunner>, text: &str) -> Result<(), Message> {
+async fn write_authorized(runner: &Arc<dyn Exec>, text: &str) -> Result<(), Message> {
     if text.len() > MAX_AUTHORIZED_BYTES {
         return Err(Message::new(i18n::text("keys.too_large")));
     }
@@ -106,12 +108,12 @@ impl Engine {
         self.host.env.home.as_ref().map(|home| home.join(".ssh"))
     }
 
-    fn key_runner(&self, connection: &str) -> Option<Arc<dyn CommandRunner>> {
+    fn key_runner(&self, connection: &str) -> Option<Arc<dyn Exec>> {
         let Some(session) = self.session_for(connection) else {
             self.report(Severity::Warning, i18n::text("connection.connect_first"));
             return None;
         };
-        let runner = self.book.sessions[&session].fs.runner();
+        let runner = self.book.sessions[&session].exec.clone();
         if runner.is_none() {
             self.report(Severity::Warning, i18n::text_with("keys.cannot_run", &[("name", connection)]));
         }

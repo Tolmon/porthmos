@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use porthmos_core::{Answer, Command, Entry, Event, Location, Question, transfer::rows::RowState};
 use porthmos_lfs::from_os_path;
-use porthmos_vfs::testing::FakeProtocol;
+use porthmos_protocol::testing::FakeProtocol;
 
 #[tokio::test]
 async fn the_core_starts_by_publishing_the_saved_bookmarks() {

@@ -1,7 +1,8 @@
 mod support;
 
 use porthmos_ftp::Ftp;
-use porthmos_vfs::{Answer, ErrorKind, Protocol, Question, VfsPath};
+use porthmos_protocol::{Answer, Protocol, Question};
+use porthmos_vfs::{ErrorKind, VfsPath};
 use tokio::io::AsyncReadExt;
 
 #[tokio::test]
@@ -19,7 +20,7 @@ async fn explicit_ftps_asks_once_then_trusts_silently_and_transfers_over_tls() {
     assert!(support::store_path(dir.path()).exists());
 
     let mut second = support::answers(vec![]);
-    let fs = Ftp::new(support::store_path(dir.path())).connect(&target, &mut second).await.unwrap();
+    let fs = Ftp::new(support::store_path(dir.path())).connect(&target, &mut second).await.unwrap().fs;
     assert!(second.asked.is_empty());
 
     let mut reader = fs.open_read(&VfsPath::new("/secret.txt"), 0).await.unwrap();
@@ -90,7 +91,8 @@ async fn implicit_ftps_asks_to_trust_and_logs_in() {
     let fs = Ftp::new(support::store_path(dir.path()))
         .connect(&support::target(port, support::USER, Some("pw"), "implicit"), &mut prompter)
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     assert!(matches!(prompter.asked.as_slice(), [Question::TrustCertificate { .. }]));
     assert_eq!(fs.home().await.unwrap(), VfsPath::new("/"));

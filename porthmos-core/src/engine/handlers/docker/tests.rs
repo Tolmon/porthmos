@@ -1,13 +1,11 @@
+use porthmos_protocol::testing::Recorded;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
 
+use porthmos_exec::{CommandOutput, FakeExec};
 use porthmos_monitor::{ContainerRef, LogSource, Privilege, ResourceKind, ResourceRef, ResourceVerb};
-use porthmos_vfs::{
-    CommandOutput,
-    testing::{FakeFs, FakeRunner},
-};
 use tokio::time::timeout;
 
 use crate::{
@@ -28,8 +26,8 @@ fn token_of(input: &str) -> String {
 fn server(t: &mut TestEngine, rows: &'static str, used: &'static str, status: u32) -> (SessionId, Changes) {
     let changes: Changes = Arc::default();
     let seen = changes.clone();
-    let runner = FakeRunner::new();
-    runner.respond_with(move |input| {
+    let runner = FakeExec::new();
+    runner.respond_to_text(move |input| {
         let (stdout, stderr, status) = if input.contains("m resources") {
             let t = token_of(input);
             let text =
@@ -41,7 +39,7 @@ fn server(t: &mut TestEngine, rows: &'static str, used: &'static str, status: u3
         };
         Ok(CommandOutput { stdout: stdout.into_bytes(), stderr: stderr.into_bytes(), status: Some(status) })
     });
-    (t.add_session_with("prod", Arc::new(FakeFs::new().with_runner(runner))), changes)
+    (t.add_exec_session("prod", runner), changes)
 }
 
 async fn until(t: &mut TestEngine, mut done: impl FnMut(&Event) -> bool) {

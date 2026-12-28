@@ -4,7 +4,8 @@ use porthmos_keys::KeyKind;
 use porthmos_monitor::{ContainerRef, ContainerVerb};
 use porthmos_monitor::{ResourceKind, ResourceRef, ResourceVerb};
 
-use porthmos_vfs::{Answer, Entry, VfsPath};
+use porthmos_protocol::Answer;
+use porthmos_vfs::{Entry, VfsPath};
 
 use crate::{
     config::{

@@ -1,9 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
-use porthmos_vfs::{
-    Answer, ErrorKind, Question,
-    testing::{FakeFs, FakeProtocol},
-};
+use porthmos_protocol::{Answer, Question, testing::FakeProtocol};
+use porthmos_vfs::{ErrorKind, testing::FakeFs};
 
 use crate::{
     NotTrusted, StartFolder, TestOutcome, TestReport, TestStage,
@@ -300,7 +298,7 @@ async fn shutdown_cancels_a_running_test() {
 mod hardening {
     use std::{collections::BTreeMap, path::PathBuf};
 
-    use porthmos_vfs::{ConnectionForm, OptionField, OptionKind};
+    use porthmos_protocol::{ConnectionForm, OptionField, OptionKind};
 
     use super::*;
     use crate::{

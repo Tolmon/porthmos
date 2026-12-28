@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use porthmos_vfs::{Environment, OptionKind, Protocol, Target};
+use porthmos_protocol::{OptionKind, Protocol, Target};
+use porthmos_vfs::Environment;
 
 use super::*;
 

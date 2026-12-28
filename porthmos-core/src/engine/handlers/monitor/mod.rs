@@ -1,3 +1,6 @@
+use porthmos_exec::Command;
+use porthmos_exec::ExecError;
+use porthmos_protocol::exec_failure;
 use std::{
     collections::HashMap,
     sync::{
@@ -7,11 +10,11 @@ use std::{
     time::Duration,
 };
 
+use porthmos_exec::{CommandOutput, Exec};
 use porthmos_monitor::{
     CommandError, POLL_TIMEOUT, PROCESS_ACTION_MAX_AGE, Parsed, SHELL_COMMAND, Sample, Token, may_signal, parse,
     probe_command, renice_command, signal_command,
 };
-use porthmos_vfs::{CommandOutput, CommandRunner, ProtocolError};
 use tokio::{
     sync::mpsc::UnboundedSender,
     time::{Instant, timeout},
@@ -52,12 +55,12 @@ enum Change {
 }
 
 fn judge(
-    ran: Result<Result<CommandOutput, ProtocolError>, tokio::time::error::Elapsed>, token: &Token,
+    ran: Result<Result<CommandOutput, ExecError>, tokio::time::error::Elapsed>, token: &Token,
     previous: Option<&Sample>, elapsed: Duration, started: Instant, last: bool,
 ) -> MonitorUpdate {
     let output = match ran {
         Err(_) => return MonitorUpdate::Failed(i18n::text("monitor.reason_timeout")),
-        Ok(Err(error)) => return MonitorUpdate::Failed(error.to_string()),
+        Ok(Err(error)) => return MonitorUpdate::Failed(exec_failure(error).to_string()),
         Ok(Ok(output)) => output,
     };
     if output.status != Some(0) {
@@ -74,16 +77,18 @@ fn judge(
     }
 }
 
-async fn probe(runner: &Arc<dyn CommandRunner>, previous: Option<&(Sample, Instant)>, last: bool) -> MonitorUpdate {
+async fn probe(runner: &Arc<dyn Exec>, previous: Option<&(Sample, Instant)>, last: bool) -> MonitorUpdate {
     let token = Token::new();
     let started = Instant::now();
-    let ran = timeout(POLL_TIMEOUT, runner.run_with_input(SHELL_COMMAND, probe_command(&token).as_bytes())).await;
+    let ran =
+        timeout(POLL_TIMEOUT, runner.run_with_input(&Command::shell(SHELL_COMMAND), probe_command(&token).as_bytes()))
+            .await;
     let elapsed = previous.map_or(Duration::ZERO, |(_, at)| started.duration_since(*at));
     judge(ran, &token, previous.map(|(sample, _)| sample), elapsed, started, last)
 }
 
 async fn fetch(
-    runner: Arc<dyn CommandRunner>, session: SessionId, generation: u64, internal: UnboundedSender<Internal>,
+    runner: Arc<dyn Exec>, session: SessionId, generation: u64, internal: UnboundedSender<Internal>,
     cancel: Arc<AtomicBool>, pair: bool, previous: Option<(Sample, Instant)>,
 ) {
     let mut previous = previous;
@@ -146,7 +151,7 @@ impl Engine {
         let Some(live) = self.book.sessions.get(&session) else {
             return;
         };
-        let runner = live.fs.runner();
+        let runner = live.exec.clone();
         if self.replay_monitor_unavailable(session) {
             return;
         }
@@ -246,7 +251,7 @@ impl Engine {
                 return;
             }
         };
-        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.fs.runner()) else {
+        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.exec.clone()) else {
             self.report(Severity::Warning, i18n::text("monitor.unavailable_no_runner"));
             return;
         };

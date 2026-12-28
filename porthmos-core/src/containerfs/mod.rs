@@ -1,3 +1,5 @@
+use porthmos_exec::Command;
+use porthmos_protocol::exec_failure;
 use std::{
     future::Future,
     io,
@@ -7,10 +9,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use porthmos_exec::{CommandOutput, Exec, StreamEnd};
 use porthmos_monitor::{ContainerRef, Privilege, in_container};
 use porthmos_vfs::{
-    CommandOutput, CommandRunner, DirItem, Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, StreamEnd,
-    VfsPath, Writer, async_trait, posix,
+    DirItem, Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, VfsPath, Writer, async_trait, posix,
 };
 use tokio::{
     io::{AsyncRead, ReadBuf},
@@ -21,7 +23,7 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
 const TRANSFERS: usize = 3;
 
 pub(crate) struct ContainerFs {
-    runner: Arc<dyn CommandRunner>,
+    runner: Arc<dyn Exec>,
     container: ContainerRef,
     privilege: Privilege,
 }
@@ -78,7 +80,7 @@ impl AsyncRead for CheckedReader {
 }
 
 impl ContainerFs {
-    pub(crate) fn new(runner: Arc<dyn CommandRunner>, container: ContainerRef, privilege: Privilege) -> Self {
+    pub(crate) fn new(runner: Arc<dyn Exec>, container: ContainerRef, privilege: Privilege) -> Self {
         Self { runner, container, privilege }
     }
 
@@ -88,9 +90,10 @@ impl ContainerFs {
 
     async fn run(&self, inner: &str) -> Result<CommandOutput, ProtocolError> {
         let command = self.command(false, inner);
-        tokio::time::timeout(COMMAND_TIMEOUT, self.runner.run(&command))
+        tokio::time::timeout(COMMAND_TIMEOUT, self.runner.run(&Command::shell(command)))
             .await
             .map_err(|_| ProtocolError::new(ErrorKind::Other, "the container did not answer"))?
+            .map_err(exec_failure)
     }
 
     async fn run_ok(&self, inner: &str, path: &VfsPath) -> Result<(), ProtocolError> {
@@ -195,13 +198,13 @@ impl FileSystem for ContainerFs {
 
     async fn open_read(&self, path: &VfsPath, offset: u64) -> Result<Reader, ProtocolError> {
         let command = self.command(false, &posix::read_from(path, offset));
-        let stream = self.runner.open_stream(&command, &[]).await?;
+        let stream = self.runner.open_stream(&Command::shell(command), &[]).await.map_err(exec_failure)?;
         Ok(Box::new(CheckedReader { output: stream.output, ended: Some(stream.ended), path: path.clone() }))
     }
 
     async fn open_write(&self, path: &VfsPath, offset: u64) -> Result<Writer, ProtocolError> {
         let inner = if offset > 0 { posix::append(path) } else { posix::create(path) };
-        let stream = self.runner.open_sink(&self.command(true, &inner)).await?;
+        let stream = self.runner.open_sink(&Command::shell(self.command(true, &inner))).await.map_err(exec_failure)?;
         Ok(Writer { stream, offset })
     }
 

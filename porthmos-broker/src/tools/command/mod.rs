@@ -1,3 +1,4 @@
+use porthmos_exec::Command;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -49,7 +50,8 @@ impl Tool for RunCommand {
 
     async fn call(&self, context: &ToolContext<'_>, arguments: &Value) -> Result<ToolOutput, ToolError> {
         let command = command_argument(arguments).map_err(bad_arguments)?;
-        let output = context.runner.run(command).await.map_err(|_| failed("the command could not be run"))?;
+        let output =
+            context.runner.run(&Command::shell(command)).await.map_err(|_| failed("the command could not be run"))?;
         Ok(ToolOutput {
             text: String::from_utf8_lossy(&output.stdout).into_owned(),
             truncated: false,

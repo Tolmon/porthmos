@@ -1,5 +1,6 @@
+use porthmos_exec::Command;
+use porthmos_exec::CommandOutput;
 use porthmos_monitor::{POLL_TIMEOUT, SHELL_COMMAND, Token};
-use porthmos_vfs::CommandOutput;
 use serde_json::Value;
 use tokio::time::timeout;
 
@@ -67,7 +68,8 @@ fn filter_argument(arguments: &Value) -> Result<Option<String>, ArgumentError> {
 }
 
 async fn run(context: &ToolContext<'_>, script: &str) -> Result<CommandOutput, ToolError> {
-    match timeout(POLL_TIMEOUT, context.runner.run_with_input(SHELL_COMMAND, script.as_bytes())).await {
+    match timeout(POLL_TIMEOUT, context.runner.run_with_input(&Command::shell(SHELL_COMMAND), script.as_bytes())).await
+    {
         Err(_) => Err(failed("the command timed out")),
         Ok(Err(_)) => Err(failed("the command could not be run")),
         Ok(Ok(output)) => Ok(output),

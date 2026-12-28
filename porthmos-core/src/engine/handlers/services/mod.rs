@@ -1,11 +1,14 @@
+use porthmos_exec::Command;
+use porthmos_exec::ExecError;
+use porthmos_protocol::exec_failure;
 use std::sync::Arc;
 
+use porthmos_exec::{CommandOutput, Exec};
 use porthmos_monitor::{
     InitSystem, POLL_TIMEOUT, ParsedServices, Privilege, SHELL_COMMAND, ServiceVerb, ServicesSnapshot, SudoProblem,
     Token, Unit, UnitName, hides_or_reorders_text, parse_services, service_command, services_command, status_command,
     sudo_problem, verb_allowed,
 };
-use porthmos_vfs::{CommandOutput, CommandRunner, ProtocolError};
 use tokio::{sync::mpsc::UnboundedSender, time::timeout};
 
 use super::{
@@ -24,12 +27,10 @@ pub(crate) enum ServicesUpdate {
     Failed(String),
 }
 
-fn judge(
-    ran: Result<Result<CommandOutput, ProtocolError>, tokio::time::error::Elapsed>, token: &Token,
-) -> ServicesUpdate {
+fn judge(ran: Result<Result<CommandOutput, ExecError>, tokio::time::error::Elapsed>, token: &Token) -> ServicesUpdate {
     let output = match ran {
         Err(_) => return ServicesUpdate::Failed(i18n::text("services.reason_timeout")),
-        Ok(Err(error)) => return ServicesUpdate::Failed(error.to_string()),
+        Ok(Err(error)) => return ServicesUpdate::Failed(exec_failure(error).to_string()),
         Ok(Ok(output)) => output,
     };
     if output.status != Some(0) {
@@ -47,11 +48,13 @@ fn judge(
     }
 }
 
-async fn fetch(
-    runner: Arc<dyn CommandRunner>, session: SessionId, generation: u64, internal: UnboundedSender<Internal>,
-) {
+async fn fetch(runner: Arc<dyn Exec>, session: SessionId, generation: u64, internal: UnboundedSender<Internal>) {
     let token = Token::new();
-    let ran = timeout(POLL_TIMEOUT, runner.run_with_input(SHELL_COMMAND, services_command(&token).as_bytes())).await;
+    let ran = timeout(
+        POLL_TIMEOUT,
+        runner.run_with_input(&Command::shell(SHELL_COMMAND), services_command(&token).as_bytes()),
+    )
+    .await;
     let _ = internal.send(Internal::Services { session, generation, update: judge(ran, &token) });
 }
 
@@ -122,7 +125,7 @@ impl Engine {
         let Some(live) = self.book.sessions.get(&session) else {
             return;
         };
-        let runner = live.fs.runner();
+        let runner = live.exec.clone();
         if self.replay_services_unavailable(session) {
             return;
         }
@@ -202,7 +205,7 @@ impl Engine {
             self.report(Severity::Warning, i18n::text_with("services.not_possible", &[("name", name)]));
             return;
         }
-        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.fs.runner()) else {
+        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.exec.clone()) else {
             self.report(Severity::Warning, i18n::text("services.unavailable_no_runner"));
             return;
         };
@@ -241,7 +244,7 @@ impl Engine {
         let Some((_, _, checked, init)) = self.listed_unit(session, name) else {
             return;
         };
-        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.fs.runner()) else {
+        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.exec.clone()) else {
             self.report(Severity::Warning, i18n::text("services.unavailable_no_runner"));
             return;
         };

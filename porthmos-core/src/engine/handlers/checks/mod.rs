@@ -1,7 +1,9 @@
+use porthmos_exec::Command;
+use porthmos_protocol::exec_failure;
 use std::{sync::Arc, time::Duration};
 
+use porthmos_exec::Exec;
 use porthmos_monitor::{Check, CheckOutcome, SHELL_COMMAND, check_script, parse_check};
-use porthmos_vfs::CommandRunner;
 use tokio::time::timeout;
 
 use super::{
@@ -12,11 +14,13 @@ use crate::{i18n, tasks::Scope};
 
 pub(crate) const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 
-async fn run(runner: Arc<dyn CommandRunner>, check: &Check) -> CheckOutcome {
-    let ran = timeout(CHECK_TIMEOUT, runner.run_with_input(SHELL_COMMAND, check_script(check).as_bytes())).await;
+async fn run(runner: Arc<dyn Exec>, check: &Check) -> CheckOutcome {
+    let ran =
+        timeout(CHECK_TIMEOUT, runner.run_with_input(&Command::shell(SHELL_COMMAND), check_script(check).as_bytes()))
+            .await;
     match ran {
         Err(_) => CheckOutcome::Failed(i18n::text("monitor.reason_timeout")),
-        Ok(Err(error)) => CheckOutcome::Failed(error.to_string()),
+        Ok(Err(error)) => CheckOutcome::Failed(exec_failure(error).to_string()),
         Ok(Ok(output)) => parse_check(check, &output.stdout).unwrap_or_else(|| {
             CheckOutcome::Failed(first_line(&output.stderr).unwrap_or_else(|| i18n::text("ports.reason_unreadable")))
         }),
@@ -28,7 +32,7 @@ impl Engine {
         let Some(live) = self.book.sessions.get(&session) else {
             return;
         };
-        let Some(runner) = live.fs.runner() else {
+        let Some(runner) = live.exec.clone() else {
             let outcome = CheckOutcome::Failed(i18n::text("ports.unavailable_no_runner"));
             self.emit(Event::Connectivity { session, check, outcome });
             return;

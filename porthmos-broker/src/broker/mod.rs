@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use porthmos_audit::{Actor, Outcome};
+use porthmos_exec::Exec;
 use porthmos_ops::{Grant, Grants, OWNER_ROLE, Operation, Subject, SubjectKind};
 use porthmos_redact::{PathRules, Redaction, redact_bytes, redact_text};
-use porthmos_vfs::CommandRunner;
 use serde_json::Value;
 use tokio::sync::{Semaphore, oneshot};
 use tokio::time::{Instant, timeout};
@@ -97,7 +97,7 @@ pub struct Call<'a> {
     pub tier: Option<Tier>,
     pub tool: &'a str,
     pub arguments: Value,
-    pub runner: Option<&'a dyn CommandRunner>,
+    pub runner: Option<&'a dyn Exec>,
     pub rules: &'a PathRules,
     pub desk: Option<&'a dyn Desk>,
     pub timeout: Option<Duration>,

@@ -1,8 +1,8 @@
 use porthmos_audit::{Actor, AuditLog, MAX_TEXT_CHARS, Outcome, Verdict, read};
 use porthmos_broker::Details;
+use porthmos_exec::CommandOutput;
 use porthmos_monitor::hides_or_reorders_text;
 use porthmos_redact::{PathRules, redact_text};
-use porthmos_vfs::CommandOutput;
 
 use super::super::{AuditStatus, Engine, Event, Internal, Location, SessionId};
 use crate::{

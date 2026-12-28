@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use porthmos_vfs::{Environment, FileSystem, Protocol};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::{Environment, FileSystem};
 
 use crate::Paths;
 

@@ -1,14 +1,14 @@
-use porthmos_vfs::testing::FakeRunner;
+use porthmos_exec::FakeExec;
 
 use super::*;
 
-fn fs(runner: FakeRunner, privilege: Privilege) -> ContainerFs {
+fn fs(runner: FakeExec, privilege: Privilege) -> ContainerFs {
     ContainerFs::new(Arc::new(runner), ContainerRef::new("abc123").unwrap(), privilege)
 }
 
 #[tokio::test]
 async fn the_root_folder_is_never_removed_or_renamed() {
-    let fs = fs(FakeRunner::default(), Privilege::Direct);
+    let fs = fs(FakeExec::default(), Privilege::Direct);
     let root = VfsPath::new("/");
 
     assert!(fs.delete(&root).await.is_err());
@@ -18,7 +18,7 @@ async fn the_root_folder_is_never_removed_or_renamed() {
 
 #[test]
 fn every_command_runs_inside_the_container_with_the_path_quoted() {
-    let fs = fs(FakeRunner::default(), Privilege::Sudo);
+    let fs = fs(FakeExec::default(), Privilege::Sudo);
 
     let command = fs.command(true, &posix::create(&VfsPath::new("/srv/it's $x")));
 
@@ -35,7 +35,7 @@ fn a_container_without_a_shell_says_so() {
 
 #[cfg(target_os = "linux")]
 mod on_this_machine {
-    use porthmos_vfs::{CommandStream, StreamEnd};
+    use porthmos_exec::{CommandStream, StreamEnd};
     use tokio::{
         io::{AsyncReadExt, AsyncWrite, AsyncWriteExt},
         process::Command,
@@ -45,26 +45,33 @@ mod on_this_machine {
 
     struct LocalShell;
 
-    fn local(command: &str) -> String {
+    fn local(command: &porthmos_exec::Command) -> String {
+        let porthmos_exec::Invocation::Shell(command) = &command.invocation else { panic!("{command:?}") };
         format!("docker() {{ while [ \"$1\" != abc123 ]; do shift; done; shift; \"$@\"; }}; {command}")
     }
 
     #[async_trait]
-    impl CommandRunner for LocalShell {
-        async fn run_with_input(&self, command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+    impl Exec for LocalShell {
+        async fn run_with_input(
+            &self, command: &porthmos_exec::Command, _input: &[u8],
+        ) -> Result<CommandOutput, porthmos_exec::ExecError> {
             let output = Command::new("sh").arg("-c").arg(local(command)).output().await.unwrap();
             let status = output.status.code().map(|code| code as u32);
             Ok(CommandOutput { stdout: output.stdout, stderr: output.stderr, status })
         }
 
-        async fn open_stream(&self, command: &str, input: &[u8]) -> Result<CommandStream, ProtocolError> {
+        async fn open_stream(
+            &self, command: &porthmos_exec::Command, input: &[u8],
+        ) -> Result<CommandStream, porthmos_exec::ExecError> {
             let output = self.run_with_input(command, input).await?;
             let (tx, ended) = oneshot::channel();
             let _ = tx.send(StreamEnd { status: output.status, stderr: output.stderr });
             Ok(CommandStream { output: Box::new(io::Cursor::new(output.stdout)), ended })
         }
 
-        async fn open_sink(&self, command: &str) -> Result<Box<dyn AsyncWrite + Send + Unpin>, ProtocolError> {
+        async fn open_sink(
+            &self, command: &porthmos_exec::Command,
+        ) -> Result<Box<dyn AsyncWrite + Send + Unpin>, porthmos_exec::ExecError> {
             let mut child =
                 Command::new("sh").arg("-c").arg(local(command)).stdin(std::process::Stdio::piped()).spawn().unwrap();
             let input = child.stdin.take().unwrap();

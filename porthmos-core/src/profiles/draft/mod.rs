@@ -1,7 +1,7 @@
 use crate::i18n;
 use std::{collections::BTreeMap, fmt};
 
-use porthmos_vfs::{ConnectionForm, OptionKind};
+use porthmos_protocol::{ConnectionForm, OptionKind};
 
 use super::{ConnectionEntry, ConnectionProfile, EnvironmentTier, PASSWORD_MARKER, labels};
 

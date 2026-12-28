@@ -205,11 +205,6 @@ impl FileSystem for ScpFs {
         Some(Arc::new(porthmos_ssh::SshForwarder::new(self.session.clone())))
     }
 
-    fn runner(&self) -> Option<Arc<dyn porthmos_vfs::CommandRunner>> {
-        let exec = Arc::new(porthmos_ssh::SshExec::new(self.session.clone()));
-        Some(Arc::new(porthmos_exec_runner::ExecRunner::new(exec)))
-    }
-
     async fn open_shell(
         &self, term: &str, size: porthmos_vfs::ShellSize, env: &[(&str, &str)],
     ) -> Result<porthmos_vfs::ShellStream, ProtocolError> {

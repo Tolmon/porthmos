@@ -1,7 +1,8 @@
 mod support;
 
 use porthmos_ftp::Ftp;
-use porthmos_vfs::{Answer, ErrorKind, Protocol, Question};
+use porthmos_protocol::{Answer, Protocol, Question};
+use porthmos_vfs::ErrorKind;
 
 #[tokio::test]
 async fn logs_in_with_the_saved_password_and_lists_the_home_directory() {
@@ -13,7 +14,8 @@ async fn logs_in_with_the_saved_password_and_lists_the_home_directory() {
     let fs = Ftp::new(support::store_path(dir.path()))
         .connect(&support::target(server.port, support::USER, Some("pw"), "plain"), &mut prompter)
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     let home = fs.home().await.unwrap();
     let names: Vec<String> = fs.list(&home).await.unwrap().into_iter().map(|entry| entry.name).collect();
@@ -99,7 +101,8 @@ async fn the_filesystem_reports_the_servers_greeting() {
     let fs = Ftp::new(support::store_path(dir.path()))
         .connect(&support::target(server.port, support::USER, Some("pw"), "plain"), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     let info = fs.server_info().expect("the test server greets");
     assert!(!info.starts_with("220"), "{info}");

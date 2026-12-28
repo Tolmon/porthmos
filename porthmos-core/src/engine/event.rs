@@ -8,7 +8,8 @@ use porthmos_keys::{authorized::Entry as AuthorizedEntry, local::LocalKey};
 use porthmos_monitor::{
     ContainerDetails, ContainerRef, ContainersSnapshot, ResourceDetails, ResourceKind, ResourceList, ResourceRef,
 };
-use porthmos_vfs::{Entry, Question, ShellInvocation, VfsPath};
+use porthmos_protocol::Question;
+use porthmos_vfs::{Entry, ShellInvocation, VfsPath};
 
 use porthmos_agent::AgentEvent;
 use porthmos_provider::{Locality, ModelInfo, ProviderId};

@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use chrono::{DateTime, Utc};
-use porthmos_vfs::testing::{FakeFs, FakeProtocol};
+use porthmos_protocol::testing::FakeProtocol;
+use porthmos_vfs::testing::FakeFs;
 
 use crate::{
     Severity,
@@ -37,7 +38,7 @@ fn engine_discovering(names: &[&str]) -> TestEngine {
     let mut t = test_engine();
     let discovered = names
         .iter()
-        .map(|name| porthmos_vfs::Target {
+        .map(|name| porthmos_protocol::Target {
             name: name.to_string(),
             host: format!("{name}.example"),
             port: 22,
@@ -388,7 +389,7 @@ fn engine_with_profile_shadowing_a_host(name: &str, other_host: &str) -> TestEng
     let mut t = engine_with_profile(name);
     let hosts = [name, other_host]
         .iter()
-        .map(|host| porthmos_vfs::Target {
+        .map(|host| porthmos_protocol::Target {
             name: host.to_string(),
             host: format!("{host}.example"),
             port: 22,

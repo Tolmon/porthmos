@@ -12,15 +12,16 @@ use crate::{
 
 fn engine_with_sftp() -> TestEngine {
     let mut t = test_engine();
-    let mut form = porthmos_vfs::ConnectionForm::standard(22);
-    form.options.push(porthmos_vfs::OptionField {
+    let mut form = porthmos_protocol::ConnectionForm::standard(22);
+    form.options.push(porthmos_protocol::OptionField {
         key: "identity_file",
         label: "Identity file",
         required: false,
-        kind: porthmos_vfs::OptionKind::Text { default: "" },
+        kind: porthmos_protocol::OptionKind::Text { default: "" },
     });
-    let protocol =
-        porthmos_vfs::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new()).with_id("sftp").with_form(form);
+    let protocol = porthmos_protocol::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new())
+        .with_id("sftp")
+        .with_form(form);
     t.engine.host.protocols = vec![std::sync::Arc::new(protocol)];
     t
 }
@@ -279,8 +280,8 @@ fn editing_an_entry_of_a_protocol_missing_from_this_build_keeps_its_options() {
     assert_eq!(profiles[0].options.get("security").map(String::as_str), Some("explicit"));
 }
 
-fn discovered(name: &str) -> porthmos_vfs::Target {
-    porthmos_vfs::Target {
+fn discovered(name: &str) -> porthmos_protocol::Target {
+    porthmos_protocol::Target {
         name: name.to_string(),
         host: format!("{name}.example"),
         port: 22,
@@ -292,7 +293,7 @@ fn discovered(name: &str) -> porthmos_vfs::Target {
 
 fn engine_discovering(names: &[&str]) -> TestEngine {
     let mut t = test_engine();
-    let protocol = porthmos_vfs::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new())
+    let protocol = porthmos_protocol::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new())
         .with_id("sftp")
         .with_discovered(names.iter().map(|name| discovered(name)).collect());
     t.engine.host.protocols = vec![std::sync::Arc::new(protocol)];
@@ -403,20 +404,20 @@ fn a_saved_profile_carries_its_group_and_tags() {
     assert_eq!((profile.group.as_deref(), profile.tags), (Some("Work"), vec!["prod".to_string()]));
 }
 
-fn secured_form() -> porthmos_vfs::ConnectionForm {
-    let mut form = porthmos_vfs::ConnectionForm::standard(22);
-    form.options.push(porthmos_vfs::OptionField {
+fn secured_form() -> porthmos_protocol::ConnectionForm {
+    let mut form = porthmos_protocol::ConnectionForm::standard(22);
+    form.options.push(porthmos_protocol::OptionField {
         key: "token",
         label: "Token",
         required: false,
-        kind: porthmos_vfs::OptionKind::Secret,
+        kind: porthmos_protocol::OptionKind::Secret,
     });
     form
 }
 
 fn engine_with_sftp_and(backend: &std::sync::Arc<TestBackend>) -> TestEngine {
     let mut t = test_engine_with_secrets(backend.clone());
-    let protocol = porthmos_vfs::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new())
+    let protocol = porthmos_protocol::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new())
         .with_id("sftp")
         .with_form(secured_form());
     t.engine.host.protocols = vec![std::sync::Arc::new(protocol)];
@@ -725,7 +726,7 @@ async fn switching_protocol_forgets_the_old_protocols_saved_secrets() {
     backend.put("option:token:web", "tok");
     let mut t = engine_with_sftp_and(&backend);
     t.engine.host.protocols.push(std::sync::Arc::new(
-        porthmos_vfs::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new()).with_id("ftp"),
+        porthmos_protocol::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new()).with_id("ftp"),
     ));
     seed_with_markers(&t, "web", &["password", "token"]);
     let mut switched = draft("web", "h", "21");
@@ -742,7 +743,7 @@ async fn switching_protocol_forgets_the_old_protocols_saved_secrets() {
 
 fn engine_discovering_with(backend: &std::sync::Arc<TestBackend>, names: &[&str]) -> TestEngine {
     let mut t = test_engine_with_secrets(backend.clone());
-    let protocol = porthmos_vfs::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new())
+    let protocol = porthmos_protocol::testing::FakeProtocol::new(porthmos_vfs::testing::FakeFs::new())
         .with_id("sftp")
         .with_discovered(names.iter().map(|name| discovered(name)).collect());
     t.engine.host.protocols = vec![std::sync::Arc::new(protocol)];

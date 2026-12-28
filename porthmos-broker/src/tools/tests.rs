@@ -1,4 +1,5 @@
 use porthmos_ops::{Mode, OWNER_ROLE, Subject};
+use porthmos_protocol::testing::Recorded;
 use serde_json::{Value, json};
 
 use super::testing::{NOT_LINUX, PORTS, PROBE, SERVICES, answering, answering_bytes, failing, failure, run, token_in};
@@ -104,7 +105,7 @@ async fn unknown_argument_is_rejected_by_every_tool() {
         assert_eq!(failure(run(&*tool, &runner, arguments).await), "the arguments are not valid", "{name}");
         assert_eq!(tool.preview(&json!([])), Err(ArgumentError::NotAnObject), "{name}");
         assert_eq!(failure(run(&*tool, &runner, json!("text")).await), "the arguments are not valid", "{name}");
-        assert_eq!(runner.calls(), 0, "{name}");
+        assert_eq!(runner.calls().len(), 0, "{name}");
     }
 }
 

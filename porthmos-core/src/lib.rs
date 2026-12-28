@@ -100,11 +100,13 @@ pub use porthmos_monitor::{
     DockerTask, Resource, ResourceDetail, ResourceDetails, ResourceKind, ResourceList, ResourceRef, ResourceVerb,
     compose_file, resource_allows,
 };
+pub use porthmos_protocol::{
+    Answer, Choice, CommonField, ConnectionForm, OptionField, OptionKind, PortField, Protocol, Question, Target,
+};
 pub use porthmos_provider::{CHATGPT_USAGE_URL, Locality, ModelInfo, ProviderId, ProviderKind, Usage};
 pub use porthmos_vfs::{
-    Answer, Choice, CommonField, ConnectionForm, DirItem, Entry, Environment, ErrorKind, FileKind, FileSystem,
-    Metadata, OptionField, OptionKind, PortField, Protocol, ProtocolError, Question, SearchEvent, SearchQuery,
-    ShellInvocation, ShellSize, ShellStream, Target, VfsPath, glob_match,
+    DirItem, Entry, Environment, ErrorKind, FileKind, FileSystem, Metadata, ProtocolError, SearchEvent, SearchQuery,
+    ShellInvocation, ShellSize, ShellStream, VfsPath, glob_match,
 };
 pub use profiles::{EnvironmentTier, ServerColor};
 pub use protocol_info::ProtocolInfo;

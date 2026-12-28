@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use porthmos_vfs::{Choice, CommonField, ConnectionForm, OptionField, OptionKind};
+use porthmos_protocol::{Choice, CommonField, ConnectionForm, OptionField, OptionKind};
 
 use super::*;
 use crate::profiles::ConnectionSource;

@@ -1,4 +1,4 @@
-use porthmos_vfs::{ConnectionForm, Protocol};
+use porthmos_protocol::{ConnectionForm, Protocol};
 
 use crate::i18n;
 
