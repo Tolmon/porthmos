@@ -101,7 +101,7 @@ pub(crate) fn with_processes(count: u32) -> String {
 }
 
 pub(crate) async fn run(tool: &dyn Tool, runner: &FakeRunner, arguments: Value) -> Result<ToolOutput, ToolError> {
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let context = ToolContext { runner, rules: &rules, desk: None };
     tool.call(&context, &arguments).await
 }
@@ -137,7 +137,7 @@ pub(crate) async fn through_broker(
         Arc::new(RefusedConsent),
         Duration::from_secs(1),
     );
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let (_keep_open, cancel) = oneshot::channel();
     broker
         .run(Call {
@@ -204,7 +204,7 @@ impl CommandRunner for LocalShell {
 pub(crate) async fn run_on(
     tool: &dyn Tool, runner: &dyn porthmos_vfs::CommandRunner, arguments: Value,
 ) -> Result<ToolOutput, ToolError> {
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let context = ToolContext { runner, rules: &rules, desk: None };
     tool.call(&context, &arguments).await
 }

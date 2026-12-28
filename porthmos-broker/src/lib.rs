@@ -19,7 +19,7 @@ pub use porthmos_ops::{
 };
 pub use quote::shell_quote;
 pub use registry::{Registry, ToolInfo};
-pub use sink::{AuditSink, SinkError};
+pub use sink::{AuditSink, Details, SinkError};
 pub use tool::{FollowUp, Tool, ToolContext, ToolError, ToolOutput};
 
 static STANDARD: std::sync::LazyLock<Registry> = std::sync::LazyLock::new(Registry::standard);

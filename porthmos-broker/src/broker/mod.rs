@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use porthmos_audit::{Actor, Entry, Outcome};
+use porthmos_audit::{Actor, Outcome};
 use porthmos_ops::{Grant, Grants, OWNER_ROLE, Operation, Subject, SubjectKind};
 use porthmos_redact::{PathRules, Redaction, redact_bytes, redact_text};
 use porthmos_vfs::CommandRunner;
@@ -17,7 +17,7 @@ use tokio::time::{Instant, timeout};
 use crate::arguments::ArgumentError;
 use crate::desk::Desk;
 use crate::registry::{Registry, ToolInfo};
-use crate::sink::{AuditSink, SinkError};
+use crate::sink::{AuditSink, Details, SinkError};
 use crate::tool::{FollowUp, Tool, ToolContext, ToolError, ToolOutput};
 use porthmos_ops::Caution;
 use porthmos_ops::{CommandRules, Ruling, is_read_only};
@@ -198,17 +198,15 @@ impl Trail<'_> {
         if lost && self.sent.load(Ordering::SeqCst) {
             summary.push_str("; outcome unknown");
         }
-        self.audit.append(Entry {
-            actor: self.actor.clone(),
-            action: self.action.clone(),
-            connection: self.connection.to_string(),
-            environment: self.environment.to_string(),
-            outcome,
-            summary,
+        let details = Details {
+            connection: self.connection,
+            environment: self.environment,
+            summary: &summary,
             duration_ms: u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
             output_bytes: output_bytes as u64,
             redactions: u32::try_from(redactions).unwrap_or(u32::MAX),
-        })
+        };
+        self.audit.append(details.entry(self.actor.clone(), self.action.clone(), outcome))
     }
 
     fn request(&self) -> Result<(), SinkError> {

@@ -432,7 +432,12 @@ async fn the_audit_records_carry_the_brokers_tier_labels() {
 
         let written = records(&rig.t);
         assert_eq!(written.len(), 2, "{shown}");
-        assert!(written.iter().all(|record| record.environment == shown && record.connection == "box"), "{shown}");
+        assert!(
+            written
+                .iter()
+                .all(|record| record.payload["environment"] == shown && record.payload["connection"] == "box"),
+            "{shown}"
+        );
     }
 }
 

@@ -5,7 +5,7 @@ use super::*;
 use crate::tools::testing::{answering_bytes, failing, output, resolving};
 
 async fn resolve(runner: &FakeRunner, path: &str) -> Result<Resolved, ToolError> {
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let context = ToolContext { runner, rules: &rules, desk: None };
     read_resolved(&context, path, |quoted| format!("cat -- {quoted}")).await
 }
@@ -158,7 +158,7 @@ mod real_shell {
 
     #[tokio::test]
     async fn the_real_phase_one_script_never_yields_a_symlink_or_an_unwithheld_secret() {
-        let rules = PathRules::new(&[]);
+        let rules = PathRules::default();
         for fallback_only in [false, true] {
             let directory = tempfile::tempdir().unwrap();
             let root = directory.path().canonicalize().unwrap();
@@ -252,7 +252,7 @@ mod real_shell {
         let shell = LocalShell { cwd: None, path: None };
 
         for given in ["link", "link/", "link//"] {
-            let rules = PathRules::new(&[]);
+            let rules = PathRules::default();
             let context = ToolContext { runner: &shell, rules: &rules, desk: None };
             let path = format!("{}/{given}", root.display());
             let result = read_resolved(&context, &path, |quoted| format!("cat -- {quoted}")).await;

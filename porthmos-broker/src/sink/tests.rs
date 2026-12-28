@@ -8,17 +8,15 @@ fn fixed_clock() -> DateTime<Utc> {
 }
 
 fn entry(outcome: Outcome) -> Entry {
-    Entry {
-        actor: Actor::Agent("diagnostics".to_string()),
-        action: "get_server_info".to_string(),
-        connection: "web".to_string(),
-        environment: "prod".to_string(),
-        outcome,
-        summary: "get_server_info".to_string(),
+    let details = Details {
+        connection: "web",
+        environment: "prod",
+        summary: "get_server_info",
         duration_ms: 3,
         output_bytes: 10,
         redactions: 0,
-    }
+    };
+    details.entry(Actor::Agent("diagnostics".to_string()), "get_server_info", outcome)
 }
 
 #[test]
@@ -42,7 +40,7 @@ fn audit_log_sink_reports_a_rejected_entry_as_a_sink_error() {
     let folder = tempfile::tempdir().unwrap();
     let log = AuditLog::open(&folder.path().join("audit.jsonl"), fixed_clock).unwrap();
     let mut bad = entry(Outcome::Ok);
-    bad.summary = "line one\nline two".to_string();
+    bad.payload["summary"] = "line one\nline two".into();
     assert_eq!(AuditSink::append(&log, bad), Err(SinkError));
 }
 
