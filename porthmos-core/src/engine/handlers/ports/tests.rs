@@ -39,7 +39,7 @@ fn success(text: String) -> Result<CommandOutput, ProtocolError> {
 }
 
 fn refused() -> Result<CommandOutput, ProtocolError> {
-    Err(ProtocolError::new(ErrorKind::Connect, anyhow::anyhow!("channel refused")))
+    Err(ProtocolError::new(ErrorKind::Connect, "channel refused"))
 }
 
 fn counting(

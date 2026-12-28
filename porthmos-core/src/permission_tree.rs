@@ -20,13 +20,14 @@ pub(crate) async fn expand(fs: &dyn FileSystem, roots: Vec<VfsPath>) -> Permissi
             Ok(items) => {
                 for item in items {
                     match item.metadata.kind {
-                        FileKind::Symlink => {}
                         FileKind::File => paths.push(folder.join(&item.name)),
                         FileKind::Dir => {
                             let child = folder.join(&item.name);
                             paths.push(child.clone());
                             pending.push(child);
                         }
+                        // symlinks, and kinds this version does not know
+                        _ => {}
                     }
                 }
             }

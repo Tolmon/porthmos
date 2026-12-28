@@ -416,7 +416,7 @@ async fn an_unknown_session_is_unavailable() {
 async fn a_runner_that_cannot_follow_is_unavailable_once() {
     let mut t = test_engine();
     let runner = FakeRunner::new();
-    runner.push_stream_failure(ProtocolError::new(ErrorKind::Unsupported, anyhow::anyhow!("no streams")));
+    runner.push_stream_failure(ProtocolError::new(ErrorKind::Unsupported, "no streams"));
     let session = connect(&mut t, runner);
 
     start(&mut t, 1, session, file("/var/log/syslog"));
@@ -430,7 +430,7 @@ async fn a_runner_that_cannot_follow_is_unavailable_once() {
 async fn a_refused_channel_ends_the_log_with_the_reason() {
     let mut t = test_engine();
     let runner = FakeRunner::new();
-    runner.push_stream_failure(ProtocolError::new(ErrorKind::Connect, anyhow::anyhow!("channel refused")));
+    runner.push_stream_failure(ProtocolError::new(ErrorKind::Connect, "channel refused"));
     let session = connect(&mut t, runner);
 
     start(&mut t, 1, session, file("/var/log/syslog"));

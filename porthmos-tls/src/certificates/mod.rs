@@ -5,7 +5,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use anyhow::anyhow;
 use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
 use porthmos_vfs::{ErrorKind, ProtocolError};
 use rustls::{
@@ -57,7 +56,7 @@ pub struct KnownCertificates {
 }
 
 fn store_error(path: &std::path::Path, err: impl fmt::Display) -> ProtocolError {
-    ProtocolError::new(ErrorKind::Connect, anyhow!("invalid {}: {err}", path.display()))
+    ProtocolError::new(ErrorKind::Connect, format!("invalid {}: {err}", path.display()))
 }
 
 impl KnownCertificates {

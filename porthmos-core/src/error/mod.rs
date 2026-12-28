@@ -45,13 +45,14 @@ pub fn protocol_error(error: &ProtocolError) -> Error {
     let code = match error.kind() {
         ErrorKind::AuthRejected => return Error::new("connection.auth_failed"),
         ErrorKind::Connect => network_failure(error).unwrap_or("connection.unable"),
-        ErrorKind::Other => network_failure(error).unwrap_or("operation.failed"),
         ErrorKind::Auth => "connection.auth_error",
         ErrorKind::SessionStart => "connection.session_start",
         ErrorKind::Cancelled => "connection.cancelled",
         ErrorKind::NotFound => "file.not_found",
         ErrorKind::PermissionDenied => "file.permission_denied",
         ErrorKind::Unsupported => "operation.unsupported",
+        // Other, and the kinds that have no code of their own.
+        _ => network_failure(error).unwrap_or("operation.failed"),
     };
     Error::new(code).cause(error)
 }

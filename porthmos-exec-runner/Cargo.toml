@@ -8,7 +8,6 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
-anyhow.workspace = true
 porthmos-error.workspace = true
 porthmos-exec.workspace = true
 porthmos-vfs.workspace = true

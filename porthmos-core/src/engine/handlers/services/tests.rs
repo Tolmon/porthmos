@@ -55,7 +55,7 @@ fn exit(status: u32, stdout: &str, stderr: &str) -> Result<CommandOutput, Protoc
 }
 
 fn refused() -> Result<CommandOutput, ProtocolError> {
-    Err(ProtocolError::new(ErrorKind::Connect, anyhow::anyhow!("channel refused")))
+    Err(ProtocolError::new(ErrorKind::Connect, "channel refused"))
 }
 
 fn is_listing(command: &str) -> bool {

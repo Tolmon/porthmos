@@ -20,7 +20,7 @@ fn check_relative(path: &VfsPath) -> Result<(), ProtocolError> {
     }
     Err(ProtocolError::new(
         ErrorKind::Other,
-        anyhow::anyhow!(
+        format!(
             "The listing contains the path {:?}, which would lead outside the chosen folder",
             path.to_string_lossy()
         ),
@@ -36,10 +36,7 @@ fn check_parent_is_a_folder(tree: &Tree, path: &VfsPath) -> Result<(), ProtocolE
     }
     Err(ProtocolError::new(
         ErrorKind::Other,
-        anyhow::anyhow!(
-            "The listing contains the path {:?}, but not the folder it should be in",
-            path.to_string_lossy()
-        ),
+        format!("The listing contains the path {:?}, but not the folder it should be in", path.to_string_lossy()),
     ))
 }
 
@@ -49,10 +46,7 @@ fn check_depth(path: &VfsPath, subfolders: bool) -> Result<(), ProtocolError> {
     }
     Err(ProtocolError::new(
         ErrorKind::Other,
-        anyhow::anyhow!(
-            "The listing contains the nested path {:?} although subfolders are off",
-            path.to_string_lossy()
-        ),
+        format!("The listing contains the nested path {:?} although subfolders are off", path.to_string_lossy()),
     ))
 }
 
@@ -60,7 +54,7 @@ fn insert_once(tree: &mut Tree, path: VfsPath, entry: TreeEntry) -> Result<(), P
     if tree.contains_key(&path) {
         return Err(ProtocolError::new(
             ErrorKind::Other,
-            anyhow::anyhow!("The listing contains the path {:?} more than once", path.to_string_lossy()),
+            format!("The listing contains the path {:?} more than once", path.to_string_lossy()),
         ));
     }
     tree.insert(path, entry);
@@ -96,7 +90,7 @@ pub async fn scan_tree(
 ) -> Result<Option<Scanned>, ProtocolError> {
     let found = discover_skipping_unreadable(fs, root, subfolders, cancel)
         .await
-        .map_err(|err| ProtocolError::new(err.kind(), anyhow::anyhow!("{}: {err}", root)))?;
+        .map_err(|err| ProtocolError::new(err.kind(), format!("{}: {err}", root)))?;
     let Some(found) = found else {
         return Ok(None);
     };

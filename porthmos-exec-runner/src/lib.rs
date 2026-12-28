@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use anyhow::anyhow;
 use porthmos_exec::{Command, Exec, ExecError};
 use porthmos_vfs::{CommandOutput, CommandRunner, CommandStream, ErrorKind, ProtocolError, StreamEnd, async_trait};
 use tokio::{io::AsyncWrite, sync::oneshot};
@@ -27,7 +26,7 @@ fn protocol_error(error: ExecError) -> ProtocolError {
         "exec.root_unsupported" => (ErrorKind::Unsupported, error.to_string()),
         _ => (ErrorKind::Other, error.to_string()),
     };
-    ProtocolError::new(kind, anyhow!(text))
+    ProtocolError::new(kind, text)
 }
 
 #[async_trait]

@@ -49,7 +49,7 @@ pub async fn count_contents(
                     count.folders += 1;
                     pending.push(folder.join(&item.name));
                 }
-                FileKind::File | FileKind::Symlink => count.files += 1,
+                _ => count.files += 1,
             }
             if count.items() > limit {
                 count.capped = true;

@@ -64,19 +64,19 @@ pub(crate) fn known_size(reported: u64, shown: usize) -> Option<u64> {
 }
 
 fn too_slow() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("the server took too long to answer"))
+    ProtocolError::new(ErrorKind::Other, "the server took too long to answer")
 }
 
 fn cancelled() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Cancelled, anyhow::anyhow!("cancelled"))
+    ProtocolError::new(ErrorKind::Cancelled, "cancelled")
 }
 
 fn check_readable(path: &VfsPath, metadata: &Metadata) -> Result<(), ProtocolError> {
     if metadata.is_dir() {
-        return Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("{} is a folder", path)));
+        return Err(ProtocolError::new(ErrorKind::Other, format!("{} is a folder", path)));
     }
     if metadata.permissions.is_some_and(is_special) {
-        return Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("{} is not a regular file", path)));
+        return Err(ProtocolError::new(ErrorKind::Other, format!("{} is not a regular file", path)));
     }
     Ok(())
 }

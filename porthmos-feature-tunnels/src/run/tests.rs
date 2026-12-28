@@ -40,7 +40,7 @@ impl PortForwarder for Loopback {
     async fn connect(&self, _host: &str, _port: u16) -> Result<ForwardStream, ProtocolError> {
         let stream = TcpStream::connect(self.0)
             .await
-            .map_err(|err| ProtocolError::new(porthmos_vfs::ErrorKind::Connect, anyhow::anyhow!(err.to_string())))?;
+            .map_err(|err| ProtocolError::new(porthmos_vfs::ErrorKind::Connect, err.to_string()))?;
         Ok(Box::new(stream))
     }
 }

@@ -104,10 +104,7 @@ async fn a_runner_error_in_either_phase_is_a_fixed_reason() {
         if command.starts_with("p=") {
             Ok(output(Some(0), b"/srv/x\n", b""))
         } else {
-            Err(porthmos_vfs::ProtocolError::new(
-                porthmos_vfs::ErrorKind::Other,
-                anyhow::anyhow!("connection reset by peer"),
-            ))
+            Err(porthmos_vfs::ProtocolError::new(porthmos_vfs::ErrorKind::Other, "connection reset by peer"))
         }
     });
     let failure = reason(resolve(&runner, "x").await);

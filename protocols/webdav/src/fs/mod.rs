@@ -1,6 +1,5 @@
 use std::{io, sync::Arc};
 
-use anyhow::anyhow;
 use bytes::Bytes;
 use futures_util::TryStreamExt;
 use porthmos_vfs::{
@@ -68,7 +67,7 @@ async fn stat_resource(client: &DavClient, path: &VfsPath) -> Result<Resource, P
         .await?
         .into_iter()
         .next()
-        .ok_or_else(|| ProtocolError::new(ErrorKind::NotFound, anyhow!("{} not found", path)))
+        .ok_or_else(|| ProtocolError::new(ErrorKind::NotFound, format!("{} not found", path)))
 }
 
 fn expect_success(response: &Response, path: &VfsPath) -> Result<(), ProtocolError> {
@@ -116,7 +115,7 @@ impl WebDavFs {
                     self.client.locator().path_of_href(&resource.href).unwrap_or_else(|| VfsPath::new(&resource.href));
                 Err(ProtocolError::new(
                     ErrorKind::Other,
-                    anyhow!("{}: could not {action} {} ({})", path, shown, resource.status.unwrap_or_default()),
+                    format!("{}: could not {action} {} ({})", path, shown, resource.status.unwrap_or_default()),
                 ))
             }
             None => Ok(()),
@@ -198,7 +197,7 @@ impl FileSystem for WebDavFs {
         if located.is_empty() {
             return Err(ProtocolError::new(
                 ErrorKind::Other,
-                anyhow!("the server answered with paths outside Root path {}", self.client.locator().root()),
+                format!("the server answered with paths outside Root path {}", self.client.locator().root()),
             ));
         }
         Ok(located
@@ -219,7 +218,7 @@ impl FileSystem for WebDavFs {
         let href = self.client.locator().href(path, true);
         let response = self.client.send(method("MKCOL"), &href, |builder| builder).await.map_err(other)?;
         if response.status() == StatusCode::METHOD_NOT_ALLOWED {
-            return Err(ProtocolError::new(ErrorKind::Other, anyhow!("{} already exists", path)));
+            return Err(ProtocolError::new(ErrorKind::Other, format!("{} already exists", path)));
         }
         expect_success(&response, path)
     }
@@ -231,7 +230,7 @@ impl FileSystem for WebDavFs {
             return self.completed(response, from, "move").await;
         }
         if collection || stat_resource(&self.client, to).await?.collection {
-            return Err(ProtocolError::new(ErrorKind::Other, anyhow!("{} already exists", to)));
+            return Err(ProtocolError::new(ErrorKind::Other, format!("{} already exists", to)));
         }
         let response = self.move_to(from, to, collection, true).await?;
         self.completed(response, from, "move").await
@@ -272,10 +271,7 @@ impl FileSystem for WebDavFs {
         if status != StatusCode::PARTIAL_CONTENT && offset > 0 {
             let skipped = tokio::io::copy(&mut (&mut reader).take(offset), &mut tokio::io::sink()).await?;
             if skipped < offset {
-                return Err(ProtocolError::new(
-                    ErrorKind::Other,
-                    anyhow!("the server sent fewer bytes than the resume offset"),
-                ));
+                return Err(ProtocolError::new(ErrorKind::Other, "the server sent fewer bytes than the resume offset"));
             }
         }
         Ok(Box::new(reader))

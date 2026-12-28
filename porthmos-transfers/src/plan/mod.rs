@@ -145,6 +145,11 @@ fn discover_tree_into<'a>(
                     }
                 }
                 FileKind::File => tree.files.push((entry_relative, item.metadata.size, item.metadata.modified)),
+                // Skipping it would let a mirroring sync treat the entry as absent.
+                _ => {
+                    let message = format!("{entry_relative}: unknown kind of file");
+                    return Err(ProtocolError::new(ErrorKind::Unsupported, message));
+                }
             }
         }
         Ok(Walk::Completed)
