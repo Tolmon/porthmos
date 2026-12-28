@@ -18,6 +18,11 @@ is the one that asks for the latest version, and it carries just
 A copy owned by a package manager (a system package, Homebrew, `cargo install`)
 is never replaced; the badge then reads `↑ 2026.6.0 available`.
 
+The installers record how they installed Porthmos in a `porthmos-gui.origin`
+file beside the program (`installer`), and Settings > Updates shows it. A package
+ships that file with `package` in it, which makes Porthmos leave updating to the
+package manager wherever the program is. A copy without the file is portable.
+
 Set `mode` in the `[update]` table of `config.toml`: `"auto"` (the default),
 `"notify"` (show the badge, download and install nothing) or `"off"` (never
 check). `interval_hours` sets how often it checks. "Check for updates" in the

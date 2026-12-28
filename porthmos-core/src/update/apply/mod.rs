@@ -4,10 +4,10 @@ use crate::{Paths, config::UpdateMode};
 use std::{path::Path, time::Duration};
 
 #[cfg(feature = "update")]
-use porthmos_update::{InstallError, InstallPlace, UpdateDir, find_staged, install, install_place};
+use porthmos_update::{InstallError, InstallPlace, UpdateDir, find_staged, install};
 
 #[cfg(feature = "update")]
-use crate::update::{AppIdentity, record::UpdateRecord};
+use crate::update::{AppIdentity, origin::install_place, record::UpdateRecord};
 
 #[cfg(feature = "update")]
 const INSTALL_BUDGET: Duration = Duration::from_secs(5);

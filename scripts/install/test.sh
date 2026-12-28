@@ -505,6 +505,16 @@ test_uninstall_removes_the_program_and_its_link_and_the_empty_folder() {
   [ -d "$home/.local/bin" ]
 }
 
+test_install_records_that_the_installer_put_the_program_there() {
+  local home
+  home=$(fresh_home origin)
+  make_release "$WORK/rel-origin" one
+  run_install "$home" "file://$WORK/rel-origin/dist" > /dev/null 2>&1
+  [ "$(cat "$home/.local/share/porthmos/porthmos-gui.origin")" = installer ]
+  run_uninstall "$home" > /dev/null 2>&1
+  [ ! -e "$home/.local/share/porthmos" ]
+}
+
 test_uninstall_removes_files_left_by_an_interrupted_update() {
   local home
   home=$(fresh_home un-leftovers)

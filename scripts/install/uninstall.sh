@@ -132,6 +132,10 @@ collect_program() {
     add_action remove "$program" "the program"
   fi
 
+  if [ -e "$program.origin" ]; then
+    add_action remove "$program.origin" "the record of how it was installed"
+  fi
+
   if [ -e "$program.old" ] || [ -L "$program.old" ]; then
     add_action remove "$program.old" "a previous version"
   fi

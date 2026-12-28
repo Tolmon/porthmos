@@ -29,7 +29,7 @@ function Wait-Until([scriptblock]$condition, [string]$what) {
 try {
   Install-Silently
   $exe = Join-Path $dir 'porthmos-gui.exe'
-  foreach ($name in 'porthmos-gui.exe', 'LICENSE', 'unins000.exe') {
+  foreach ($name in 'porthmos-gui.exe', 'porthmos-gui.origin', 'LICENSE', 'unins000.exe') {
     if (-not (Test-Path (Join-Path $dir $name))) { throw "$name was not installed" }
   }
   $embedded = (Get-Item $exe).VersionInfo.ProductVersion

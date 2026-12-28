@@ -10,6 +10,7 @@ mod headless;
 mod identity;
 #[cfg(feature = "update")]
 pub(crate) mod legacy;
+pub(crate) mod origin;
 #[cfg(feature = "update")]
 mod release;
 
@@ -19,6 +20,7 @@ pub(crate) mod testing;
 pub use apply::{ApplyOutcome, apply_staged_update};
 pub use exit_line::ExitLine;
 pub use headless::{HeadlessUpdate, run_update};
+pub use origin::{InstallOrigin, install_origin};
 
 #[cfg(feature = "update")]
 pub use backend::{ReleaseUpdater, Updater};

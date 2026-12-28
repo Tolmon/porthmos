@@ -4,12 +4,15 @@ use crate::Paths;
 use std::{path::Path, sync::atomic::AtomicBool, time::Duration};
 
 #[cfg(feature = "update")]
-use porthmos_update::{InstallPlace, UpdateDir, find_staged, install_place};
+use porthmos_update::{InstallPlace, UpdateDir, find_staged};
 
 #[cfg(feature = "update")]
 use crate::{
     config::UpdateMode,
-    update::{AppIdentity, ApplyOutcome, Outcome, ReleaseUpdater, UpdateInfo, Updater, apply::apply_with},
+    update::{
+        AppIdentity, ApplyOutcome, Outcome, ReleaseUpdater, UpdateInfo, Updater, apply::apply_with,
+        origin::install_place,
+    },
 };
 
 #[cfg(feature = "update")]
