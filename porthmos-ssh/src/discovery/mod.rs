@@ -3,9 +3,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use porthmos_vfs::{Environment, ProtocolError, ShellInvocation, Target};
+use porthmos_vfs::{Environment, ErrorKind, ProtocolError, ShellInvocation, Target};
 
 use crate::{
+    connect::cause,
     jump::{declared_jump, effective_jump},
     proxy::{declared_command, declared_proxy},
     shell, ssh_config,
@@ -63,7 +64,8 @@ pub fn identity_path(path: &str, home: Option<&Path>) -> PathBuf {
 }
 
 pub fn discover(env: &Environment) -> Result<Vec<Target>, ProtocolError> {
-    let hosts = ssh_config::load(env.home.as_deref())?;
+    let hosts =
+        ssh_config::load(env.home.as_deref()).map_err(|err| ProtocolError::new(ErrorKind::Other, cause(err)))?;
     Ok(hosts.into_iter().map(|host| discovered_target(host, env)).collect())
 }
 

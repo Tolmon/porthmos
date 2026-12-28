@@ -49,11 +49,16 @@ impl Session {
     }
 }
 
+// A plain `.into()` hides the root error from `downcast_ref` on the `source()` chain.
+pub(crate) fn cause(error: anyhow::Error) -> Box<dyn std::error::Error + Send + Sync> {
+    error.reallocate_into_boxed_dyn_error_without_backtrace()
+}
+
 pub(crate) fn connect_error(err: anyhow::Error) -> ProtocolError {
     if err.downcast_ref::<HostKeyDeclined>().is_some() {
-        return ProtocolError::new(ErrorKind::Cancelled, anyhow!("Connection cancelled"));
+        return ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled");
     }
-    ProtocolError::new(ErrorKind::Connect, err)
+    ProtocolError::new(ErrorKind::Connect, cause(err))
 }
 
 pub(crate) async fn answer_host_key_questions<T>(
@@ -149,7 +154,7 @@ async fn open(
     {
         Ok(true) => return Ok((handle, server)),
         Ok(false) => {}
-        Err(err) => return Err(ProtocolError::new(ErrorKind::Auth, err)),
+        Err(err) => return Err(ProtocolError::new(ErrorKind::Auth, cause(err))),
     }
 
     for attempt in 0..PASSWORD_ATTEMPTS {
@@ -160,17 +165,17 @@ async fn open(
             retry: attempt > 0,
         };
         let Some(Answer::Password(password)) = prompter.ask(question).await else {
-            return Err(ProtocolError::new(ErrorKind::Cancelled, anyhow!("Connection cancelled")));
+            return Err(ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled"));
         };
 
         match client::authenticate_password(&mut handle, &target.username, &password).await {
             Ok(PasswordReply::Accepted) => return Ok((handle, server)),
             Ok(PasswordReply::Wrong) => {}
             Ok(PasswordReply::NotTaken) => break,
-            Err(err) => return Err(ProtocolError::new(ErrorKind::Auth, err)),
+            Err(err) => return Err(ProtocolError::new(ErrorKind::Auth, cause(err))),
         }
     }
-    Err(ProtocolError::new(ErrorKind::AuthRejected, anyhow!("Authentication failed for {}", target.name)))
+    Err(ProtocolError::new(ErrorKind::AuthRejected, format!("Authentication failed for {}", target.name)))
 }
 
 fn jump_targets(target: &Target, hosts: &[SshConfigHost], fallback_user: &str) -> Result<Vec<Target>, ProtocolError> {
@@ -178,14 +183,14 @@ fn jump_targets(target: &Target, hosts: &[SshConfigHost], fallback_user: &str) -
         return Ok(Vec::new());
     };
     resolve_chain(spec, hosts, fallback_user).map_err(|reason| {
-        ProtocolError::new(ErrorKind::Connect, anyhow!("Can't use the jump host setting \"{spec}\": {reason}"))
+        ProtocolError::new(ErrorKind::Connect, format!("Can't use the jump host setting \"{spec}\": {reason}"))
     })
 }
 
 fn reaching_jump(name: &str, error: ProtocolError) -> ProtocolError {
     match error.kind() {
         ErrorKind::Connect => {
-            ProtocolError::new(ErrorKind::Connect, anyhow!("Couldn't reach jump host {name}: {error}"))
+            ProtocolError::new(ErrorKind::Connect, format!("Couldn't reach jump host {name}: {error}"))
         }
         _ => error,
     }
@@ -196,7 +201,7 @@ async fn connect_through(
     fallback_user: &str,
 ) -> Result<Session, ProtocolError> {
     let hops = jump_targets(target, hosts, fallback_user)?;
-    let refused = |reason: String| ProtocolError::new(ErrorKind::Connect, anyhow!(reason));
+    let refused = |reason: String| ProtocolError::new(ErrorKind::Connect, reason);
     let target_route = proxy::route_for(target, hosts).map_err(refused)?;
     let first_route = match (target_route, hops.first()) {
         (Some(explicit), _) => Some(explicit),

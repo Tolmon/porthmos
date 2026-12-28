@@ -6,7 +6,6 @@ use std::{
     task::{Context, Poll, ready},
 };
 
-use anyhow::anyhow;
 use porthmos_vfs::{CommandOutput, CommandRunner, CommandStream, ErrorKind, ProtocolError, StreamEnd, async_trait};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, DuplexStream, ReadBuf},
@@ -31,7 +30,7 @@ impl SshRunner {
 }
 
 fn failed(reason: impl std::fmt::Display) -> ProtocolError {
-    ProtocolError::new(ErrorKind::Other, anyhow!("{reason}"))
+    ProtocolError::new(ErrorKind::Other, format!("{reason}"))
 }
 
 pub(crate) struct StreamReader {

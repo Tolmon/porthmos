@@ -1,6 +1,5 @@
 use std::{io, sync::Arc};
 
-use anyhow::anyhow;
 use porthmos_vfs::{ErrorKind, ProtocolError, ShellSize as VfsShellSize, ShellStream};
 use russh::{ChannelMsg, client::Msg};
 use tokio::{
@@ -77,8 +76,8 @@ impl Drop for ShellChannel {
     }
 }
 
-fn shell_error(err: impl Into<anyhow::Error>) -> ProtocolError {
-    ProtocolError::new(ErrorKind::Other, err.into())
+fn shell_error(err: impl std::error::Error + Send + Sync + 'static) -> ProtocolError {
+    ProtocolError::new(ErrorKind::Other, err)
 }
 
 async fn accepted(channel: &mut russh::Channel<Msg>, request: &str) -> Result<(), ProtocolError> {
@@ -86,7 +85,7 @@ async fn accepted(channel: &mut russh::Channel<Msg>, request: &str) -> Result<()
         match channel.wait().await {
             Some(ChannelMsg::Success) => return Ok(()),
             Some(ChannelMsg::Failure) | Some(ChannelMsg::Close) | None => {
-                return Err(shell_error(anyhow!("the server refused the {request} request")));
+                return Err(ProtocolError::new(ErrorKind::Other, format!("the server refused the {request} request")));
             }
             Some(_) => {}
         }

@@ -73,6 +73,27 @@ fn a_declined_host_key_is_reported_as_a_cancelled_connection() {
 }
 
 #[test]
+fn a_handshake_failure_keeps_its_causes_reachable() {
+    let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+    let error = connect_error(anyhow::Error::new(refused).context("the proxy command said: no route"));
+
+    let causes = std::iter::successors(std::error::Error::source(&error), |cause| cause.source());
+    let kinds: Vec<_> = causes.filter_map(|cause| cause.downcast_ref::<std::io::Error>()).map(|io| io.kind()).collect();
+
+    assert_eq!(error.to_string(), "the proxy command said: no route");
+    assert_eq!(kinds, [std::io::ErrorKind::ConnectionRefused]);
+}
+
+#[test]
+fn a_bare_io_failure_keeps_its_type() {
+    let error = connect_error(anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::ConnectionRefused)));
+
+    let cause = std::error::Error::source(&error).and_then(|cause| cause.downcast_ref::<std::io::Error>());
+
+    assert_eq!(cause.map(std::io::Error::kind), Some(std::io::ErrorKind::ConnectionRefused));
+}
+
+#[test]
 fn any_other_handshake_failure_is_a_connect_error() {
     assert_eq!(connect_error(anyhow!("connection refused")).kind(), ErrorKind::Connect);
 }

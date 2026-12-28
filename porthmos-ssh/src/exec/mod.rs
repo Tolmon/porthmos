@@ -1,6 +1,5 @@
 use std::io;
 
-use anyhow::anyhow;
 use porthmos_vfs::{ErrorKind, ProtocolError};
 use russh::{ChannelMsg, ChannelWriteHalf, Sig, client::Msg};
 use tokio::{
@@ -113,7 +112,7 @@ impl Drop for ExecChannel {
 }
 
 fn session_error(err: russh::Error) -> ProtocolError {
-    ProtocolError::new(ErrorKind::Other, anyhow!(err))
+    ProtocolError::new(ErrorKind::Other, err)
 }
 
 pub async fn open_exec(session: &Session, command: &str) -> Result<ExecChannel, ProtocolError> {
@@ -150,7 +149,7 @@ pub async fn exec(session: &Session, command: &str) -> Result<Output, ProtocolEr
     channel.output.read_to_end(&mut stdout).await.map_err(|err| ProtocolError::new(ErrorKind::Other, err))?;
     let mut output = channel.finish().await;
     if output.status.is_none() {
-        return Err(ProtocolError::new(ErrorKind::Other, anyhow!("the server did not run the command")));
+        return Err(ProtocolError::new(ErrorKind::Other, "the server did not run the command"));
     }
     output.stdout = stdout;
     Ok(output)
