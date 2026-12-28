@@ -9,11 +9,11 @@ mod streams;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use porthmos_tls::{KnownCertificates, ask_to_trust, client_config};
-use porthmos_vfs::{
-    Answer, Choice, ConnectionForm, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
-    Question, Target, async_trait,
+use porthmos_protocol::{
+    Answer, Choice, Connected, ConnectionForm, OptionField, OptionKind, Prompter, Protocol, Question, Target,
 };
+use porthmos_tls::{KnownCertificates, ask_to_trust, client_config};
+use porthmos_vfs::{ErrorKind, FileSystem, ProtocolError, async_trait};
 
 use crate::{
     fs::FtpFs,
@@ -83,9 +83,7 @@ impl Protocol for Ftp {
         form
     }
 
-    async fn connect(
-        &self, target: &Target, prompter: &mut dyn Prompter,
-    ) -> Result<Arc<dyn FileSystem>, ProtocolError> {
+    async fn connect(&self, target: &Target, prompter: &mut dyn Prompter) -> Result<Connected, ProtocolError> {
         let settings = FtpSettings::from_target(target);
         let store = KnownCertificates::new(self.known_certificates.clone());
         let (context, mut connection) = open_trusted(target, &settings, &store, self.timeout, prompter).await?;
@@ -93,7 +91,7 @@ impl Protocol for Ftp {
         bounded(self.timeout, prepare(&mut connection, &settings)).await?;
         let greeting = greeting::greeting_info(connection.get_welcome_msg());
         let pool = Pool::new(context, password, connection);
-        Ok(Arc::new(FtpFs::new(pool, greeting).await?))
+        Ok((Arc::new(FtpFs::new(pool, greeting).await?) as Arc<dyn FileSystem>).into())
     }
 }
 
@@ -142,7 +140,7 @@ async fn authenticate(
     let question = Question::Password {
         username: settings.username.clone(),
         name: target.name.clone(),
-        secret: porthmos_vfs::PASSWORD_LABEL,
+        secret: porthmos_protocol::PASSWORD_LABEL,
         retry: false,
     };
     let Some(Answer::Password(password)) = prompter.ask(question).await else {

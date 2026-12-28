@@ -2,8 +2,9 @@ mod support;
 
 use std::sync::Arc;
 
+use porthmos_protocol::Protocol;
 use porthmos_s3::S3;
-use porthmos_vfs::{ErrorKind, FileSystem, Protocol, VfsPath};
+use porthmos_vfs::{ErrorKind, FileSystem, VfsPath};
 use support::{BUCKET, Options, Quirk, SECRET, Server};
 use tokio::io::AsyncReadExt;
 
@@ -13,7 +14,8 @@ async fn open_with(options: Options, bucket: Option<&str>) -> (Server, Arc<dyn F
     let fs = S3::new(dir.path().join("k.toml"))
         .connect(&support::target(server.port, bucket, Some(SECRET)), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
     (server, fs, dir)
 }
 

@@ -1,4 +1,5 @@
-use porthmos_vfs::{SERVER_INFO_CELLS, Target, clean_server_text};
+use porthmos_protocol::Target;
+use porthmos_vfs::{SERVER_INFO_CELLS, clean_server_text};
 
 const DEFAULT_REGION: &str = "us-east-1";
 const AWS_SUFFIX: &str = ".amazonaws.com";

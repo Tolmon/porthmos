@@ -2,8 +2,9 @@ mod support;
 
 use std::{sync::Arc, time::Duration};
 
+use porthmos_protocol::Protocol;
 use porthmos_s3::S3;
-use porthmos_vfs::{FileSystem, Protocol, VfsPath};
+use porthmos_vfs::{FileSystem, VfsPath};
 use support::{BUCKET, Options, Quirk, SECRET, Server};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -15,7 +16,8 @@ async fn open(options: Options) -> (Server, Arc<dyn FileSystem>, tempfile::TempD
     let fs = S3::new(dir.path().join("k.toml"))
         .connect(&support::target(server.port, Some(BUCKET), Some(SECRET)), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
     (server, fs, dir)
 }
 
@@ -162,7 +164,8 @@ async fn a_read_the_server_never_answers_times_out() {
         .with_timeout(Duration::from_millis(100))
         .connect(&support::target(server.port, Some(BUCKET), Some(SECRET)), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     let error = fs.open_read(&VfsPath::new("/f"), 0).await.err().unwrap();
 
