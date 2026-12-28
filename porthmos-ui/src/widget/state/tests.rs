@@ -46,3 +46,11 @@ fn a_greyed_action_has_no_message() {
     assert!(action.press.is_none());
     assert_eq!(action.hint.as_deref(), Some("Waiting for the first data."));
 }
+
+#[test]
+fn two_banners_are_shown_unreachable_first_and_the_rest_are_counted() {
+    let kinds = vec![Kind::Warning, Kind::Info, Kind::Unreachable];
+    assert_eq!(stack(kinds, |kind| *kind), (vec![Kind::Unreachable, Kind::Warning], 1));
+    let two = vec![Kind::Warning, Kind::Unreachable];
+    assert_eq!(stack(two, |kind| *kind), (vec![Kind::Unreachable, Kind::Warning], 0));
+}

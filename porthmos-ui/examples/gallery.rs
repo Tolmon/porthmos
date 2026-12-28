@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use iced::widget::{column, container, responsive, row, scrollable, space, svg, text};
+use iced::widget::{Column, column, container, responsive, row, scrollable, space, svg, text};
 use iced::{Background, Color, Element, Length};
 use porthmos_ui::button::{Kind, Size, button};
 use porthmos_ui::card::{card, heading};
@@ -284,10 +284,13 @@ fn states<'a>(gallery: &Gallery, palette: &Palette) -> Element<'a, Message> {
         caption("Inline placement, and a greyed action with its reason", palette),
         row![slot(state::inline(inline, palette), 120.0, palette), slot(state::page(greyed, palette), 200.0, palette)]
             .spacing(spacing::MD),
-        caption("Banners: warning (collapsible), unreachable, notice", palette),
-        state::banner(old, Some(collapse(label)), palette),
-        state::banner(control_plane, None, palette),
-        state::banner(newer, None, palette),
+        caption("Banners: unreachable first, warning (collapsible), the third counted", palette),
+        Column::with_children(state::banners(
+            vec![(old, Some(collapse(label))), (newer, None), (control_plane, None)],
+            |n| if n == 1 { "1 notice".into() } else { format!("{n} notices") },
+            palette,
+        ))
+        .spacing(spacing::XS),
     ]
     .spacing(spacing::MD)
     .into()
