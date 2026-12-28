@@ -212,3 +212,17 @@ fn serialising_a_non_utf8_path_is_an_error() {
 
     assert!(toml::to_string(&holder).is_err());
 }
+
+#[test]
+fn normalize_resolves_parent_segments_against_the_one_before() {
+    assert_eq!(VfsPath::new("/a/b/../c").normalize(), VfsPath::new("/a/c"));
+    assert_eq!(VfsPath::new("a/b/../..").normalize(), VfsPath::new(""));
+    assert_eq!(VfsPath::new("/a/b").normalize(), VfsPath::new("/a/b"));
+}
+
+#[test]
+fn normalize_never_climbs_above_the_root_and_keeps_leading_parents_of_a_relative_path() {
+    assert_eq!(VfsPath::new("/../../etc").normalize(), VfsPath::new("/etc"));
+    assert_eq!(VfsPath::new("a/../../b").normalize(), VfsPath::new("../b"));
+    assert_eq!(VfsPath::new("../..").normalize(), VfsPath::new("../.."));
+}

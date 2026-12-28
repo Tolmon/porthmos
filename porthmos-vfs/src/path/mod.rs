@@ -10,6 +10,11 @@ const SEPARATOR: char = '/';
 const CURRENT: &str = ".";
 const PARENT: &str = "..";
 
+/// A `/`-separated path that does not depend on the operating system.
+///
+/// Empty and `.` segments are dropped. `..` segments are **kept as written**, because on a remote server
+/// `a/link/..` need not be `a`. So [`starts_with`](Self::starts_with) does not prove that a path stays inside a
+/// folder: check untrusted input after [`normalize`](Self::normalize), and use the normalized path from then on.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct VfsPath {
     absolute: bool,
@@ -50,6 +55,23 @@ impl VfsPath {
         }
         let mut segments = self.segments.clone();
         segments.extend(relative.segments);
+        Self { absolute: self.absolute, segments }
+    }
+
+    /// The same path with every `..` resolved against the segment before it, without looking at any file system,
+    /// so symbolic links are not followed. `..` cannot climb above `/`; a relative path keeps its leading `..`.
+    #[must_use]
+    pub fn normalize(&self) -> VfsPath {
+        let mut segments: Vec<OsString> = Vec::new();
+        for segment in &self.segments {
+            if segment != PARENT {
+                segments.push(segment.clone());
+            } else if segments.last().is_some_and(|last| last != PARENT) {
+                segments.pop();
+            } else if !self.absolute {
+                segments.push(segment.clone());
+            }
+        }
         Self { absolute: self.absolute, segments }
     }
 
