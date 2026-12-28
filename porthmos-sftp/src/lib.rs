@@ -16,7 +16,10 @@ use crate::fs::SftpFs;
 pub struct Sftp;
 
 async fn start_sftp(session: Session) -> Result<Arc<dyn FileSystem>, ProtocolError> {
-    let sftp = subsystem::open_sftp(&session).await.map_err(|err| ProtocolError::new(ErrorKind::SessionStart, err))?;
+    let sftp = subsystem::open_sftp(&session).await.map_err(|err| {
+        // A plain `.into()` hides the root error from `downcast_ref` on the `source()` chain.
+        ProtocolError::new(ErrorKind::SessionStart, err.reallocate_into_boxed_dyn_error_without_backtrace())
+    })?;
     Ok(Arc::new(SftpFs::new(Arc::new(session), Arc::new(sftp))))
 }
 
