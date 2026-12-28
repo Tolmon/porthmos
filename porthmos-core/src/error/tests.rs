@@ -95,3 +95,65 @@ async fn every_protocol_says_a_closed_port_in_plain_words() {
     }
     assert!(raw.is_empty(), "{raw:#?}");
 }
+
+mod error_codes {
+    use porthmos_error::Error;
+    use porthmos_vfs::{ErrorKind, ProtocolError};
+
+    use crate::{config::snippets::SnippetsError, error::protocol_error, import::ImportError, secrets::SecretError};
+
+    fn parts(error: Error) -> (String, Option<String>) {
+        (error.code.into_owned(), error.cause)
+    }
+
+    fn expected(code: &str, cause: Option<&str>) -> (String, Option<String>) {
+        (code.to_string(), cause.map(str::to_string))
+    }
+
+    fn failed(kind: ErrorKind, text: &str) -> (String, Option<String>) {
+        parts(protocol_error(&ProtocolError::new(kind, anyhow::anyhow!("{text}"))))
+    }
+
+    #[test]
+    fn each_protocol_error_kind_has_a_code() {
+        let cases = [
+            (ErrorKind::Connect, "connection.unable"),
+            (ErrorKind::Auth, "connection.auth_error"),
+            (ErrorKind::SessionStart, "connection.session_start"),
+            (ErrorKind::Cancelled, "connection.cancelled"),
+            (ErrorKind::NotFound, "file.not_found"),
+            (ErrorKind::PermissionDenied, "file.permission_denied"),
+            (ErrorKind::Unsupported, "operation.unsupported"),
+            (ErrorKind::Other, "operation.failed"),
+        ];
+        for (kind, code) in cases {
+            assert_eq!(failed(kind, "boom"), expected(code, Some("boom")));
+        }
+    }
+
+    #[test]
+    fn a_rejected_sign_in_carries_no_cause_as_on_screen() {
+        assert_eq!(failed(ErrorKind::AuthRejected, "server text"), expected("connection.auth_failed", None));
+    }
+
+    #[test]
+    fn a_known_network_failure_keeps_its_own_code() {
+        let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+        let error = protocol_error(&ProtocolError::new(ErrorKind::Connect, refused));
+        assert_eq!(error.code, "connection.refused");
+    }
+
+    #[test]
+    fn secret_snippet_and_import_errors_have_codes() {
+        assert_eq!(parts(SecretError::TimedOut.into()), expected("secrets.timed_out", None));
+        assert_eq!(parts(SecretError::Backend("locked".into()).into()), expected("secrets.backend", Some("locked")));
+        assert_eq!(parts(SnippetsError::Duplicate.into()), expected("snippets.duplicate", None));
+        assert_eq!(parts(SnippetsError::Full.into()), expected("snippets.full", None));
+        assert_eq!(parts(SnippetsError::Protected.into()), expected("snippets.protected", None));
+        let empty = SnippetsError::Invalid(crate::config::snippets::SnippetProblem::EmptyName);
+        assert_eq!(parts(empty.into()), expected("snippets.invalid", Some("EmptyName")));
+        assert_eq!(parts(ImportError::TooLarge.into()), expected("import.too_large", None));
+        assert_eq!(parts(ImportError::Unreadable("bad".into()).into()), expected("import.unreadable", Some("bad")));
+        assert_eq!(parts(ImportError::WrongFormat("k").into()), expected("import.wrong_format", Some("k")));
+    }
+}

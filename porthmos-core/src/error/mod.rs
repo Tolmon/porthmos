@@ -1,9 +1,10 @@
 use crate::i18n;
 use std::fmt::Display;
 
+use porthmos_error::Error;
 use porthmos_vfs::{ErrorKind, ProtocolError};
 
-use crate::Message;
+use crate::{Message, config::snippets::SnippetsError, import::ImportError, secrets::SecretError};
 
 pub fn user_message(context: impl AsRef<str>, err: &dyn Display) -> String {
     Message::with_cause(context.as_ref(), err).to_string()
@@ -36,6 +37,51 @@ pub fn connect_failure_message(error: &ProtocolError, name: &str, protocol_displ
                 Some(key) => failure_report(unable, &i18n::text(key)),
                 None => failure_report(unable, error),
             }
+        }
+    }
+}
+
+pub fn protocol_error(error: &ProtocolError) -> Error {
+    let code = match error.kind() {
+        ErrorKind::AuthRejected => return Error::new("connection.auth_failed"),
+        ErrorKind::Connect => network_failure(error).unwrap_or("connection.unable"),
+        ErrorKind::Other => network_failure(error).unwrap_or("operation.failed"),
+        ErrorKind::Auth => "connection.auth_error",
+        ErrorKind::SessionStart => "connection.session_start",
+        ErrorKind::Cancelled => "connection.cancelled",
+        ErrorKind::NotFound => "file.not_found",
+        ErrorKind::PermissionDenied => "file.permission_denied",
+        ErrorKind::Unsupported => "operation.unsupported",
+    };
+    Error::new(code).cause(error)
+}
+
+impl From<SecretError> for Error {
+    fn from(error: SecretError) -> Self {
+        match error {
+            SecretError::TimedOut => Error::new("secrets.timed_out"),
+            SecretError::Backend(message) => Error::new("secrets.backend").cause(message),
+        }
+    }
+}
+
+impl From<SnippetsError> for Error {
+    fn from(error: SnippetsError) -> Self {
+        match error {
+            SnippetsError::Invalid(problem) => Error::new("snippets.invalid").cause(format!("{problem:?}")),
+            SnippetsError::Duplicate => Error::new("snippets.duplicate"),
+            SnippetsError::Full => Error::new("snippets.full"),
+            SnippetsError::Protected => Error::new("snippets.protected"),
+        }
+    }
+}
+
+impl From<ImportError> for Error {
+    fn from(error: ImportError) -> Self {
+        match error {
+            ImportError::TooLarge => Error::new("import.too_large"),
+            ImportError::Unreadable(cause) => Error::new("import.unreadable").cause(cause),
+            ImportError::WrongFormat(key) => Error::new("import.wrong_format").cause(key),
         }
     }
 }

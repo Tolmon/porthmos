@@ -5100,6 +5100,7 @@ dependencies = [
  "porthmos-agent",
  "porthmos-audit",
  "porthmos-broker",
+ "porthmos-error",
  "porthmos-ftp",
  "porthmos-highlight",
  "porthmos-kernel",
