@@ -4,6 +4,7 @@ description = "Execution broker for Porthmos: the policy, tools and audited pipe
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 repository.workspace = true
 
 [dependencies]

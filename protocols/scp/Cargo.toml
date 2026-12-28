@@ -4,6 +4,7 @@ description = "SCP protocol support for Porthmos, for SSH servers without SFTP"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 repository.workspace = true
 
 [dependencies]

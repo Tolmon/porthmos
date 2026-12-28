@@ -4,6 +4,7 @@ description = "The tunnels feature: saved port forwards, their engine half and t
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 repository.workspace = true
 
 [dependencies]

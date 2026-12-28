@@ -72,4 +72,10 @@ Use [Conventional Commits](https://www.conventionalcommits.org/):
 
 ## License
 
-By contributing you agree that your work is released under the [MIT license](LICENSE).
+Porthmos is source-available, not open source, under the
+[PolyForm Noncommercial License 1.0.0](LICENSE).
+
+By submitting a contribution you confirm that you have the right to submit it,
+and you grant Smyrnis Giannis a perpetual, worldwide, royalty-free, irrevocable
+copyright and patent license, with the right to sublicense, to use, change,
+distribute and relicense it under any terms.
