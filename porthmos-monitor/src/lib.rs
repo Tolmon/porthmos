@@ -4,6 +4,7 @@ mod arrange;
 mod checks;
 mod command;
 mod containers;
+mod error_codes;
 mod logs;
 mod model;
 mod parse;
