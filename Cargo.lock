@@ -5173,6 +5173,8 @@ dependencies = [
  "porthmos-error",
  "porthmos-kernel",
  "porthmos-monitor",
+ "porthmos-ssh",
+ "porthmos-term",
  "porthmos-vfs",
  "tempfile",
  "tokio",

@@ -32,7 +32,8 @@ The repository is a Cargo workspace:
   re-exports it, and feature crates depend on it.
 - `porthmos-feature-terminal`, `porthmos-feature-tunnels` — the engine half of
   one feature each, plugged into the engine by `porthmos-gui`. The terminal
-  crate also holds the launcher for an external terminal window.
+  crate also holds the launcher for an external terminal window and the model
+  of the terminal drawer (tabs, pane layout, links, paste and search).
 - `porthmos-agent` — the agent loop: turns, limits and the system prompt.
 - `porthmos-provider` — the model services the agent can talk to.
 - `porthmos-broker` — the tools the agent may use, the permission modes and the
