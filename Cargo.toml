@@ -7,6 +7,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/Tolmon/porthmos-vfs"
+rust-version = "1.89"
 
 [workspace.dependencies]
 anyhow = "1.0.104"
@@ -19,4 +20,4 @@ toml = "1.1.6"
 tracing = "0.1.44"
 unicode-width = "0.2.2"
 windows-sys = "0.61"
-porthmos-vfs = { path = "porthmos-vfs" }
+porthmos-vfs = { path = "porthmos-vfs", version = "0.1" }
