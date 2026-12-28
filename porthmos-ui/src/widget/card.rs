@@ -7,10 +7,12 @@ use crate::{radius, spacing, text as scale};
 
 const OUTLINE: f32 = 1.0;
 
+/// The semibold title of a card.
 pub fn heading<'a, M: 'a>(title: String, palette: &Palette) -> Element<'a, M> {
     text(title).size(scale::BODY).font(SANS_SEMIBOLD).color(palette.fg_bright).into()
 }
 
+/// The style of a card.
 pub fn face(palette: &Palette) -> container::Style {
     container::Style {
         background: Some(Background::Color(palette.surface)),
@@ -19,6 +21,7 @@ pub fn face(palette: &Palette) -> container::Style {
     }
 }
 
+/// A full-width bordered card with a header and an optional body.
 pub fn card<'a, M: 'a>(header: Element<'a, M>, body: Option<Element<'a, M>>, palette: &Palette) -> Element<'a, M> {
     let mut content = column![header].spacing(spacing::MD);
     if let Some(body) = body {

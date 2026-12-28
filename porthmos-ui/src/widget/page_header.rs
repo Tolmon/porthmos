@@ -5,6 +5,7 @@ use crate::font::{SANS, SANS_SEMIBOLD};
 use crate::palette::Palette;
 use crate::{size, spacing, text as scale};
 
+/// The title, an optional one-line summary and the controls on the right.
 pub fn page_header<'a, M: 'a>(
     title: String, summary: Option<String>, controls: Vec<Element<'a, M>>, palette: &Palette,
 ) -> Element<'a, M> {

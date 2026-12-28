@@ -216,10 +216,10 @@ fn states<'a>(gallery: &Gallery, palette: &Palette) -> Element<'a, Message> {
     let empty = State::new(StateKind::Empty, "No tunnels yet")
         .line("A tunnel forwards a port through a connection.")
         .primary(Action::primary("New tunnel", press.clone()));
-    let no_node = State::new(StateKind::NoNode, "Apps need Porthmos Node")
-        .line("Install Node on web-1 to deploy and run apps. Terminal, files and health keep working without it.")
-        .primary(Action::primary("Install Porthmos Node", press.clone()))
-        .secondary(Action::link("See what it adds", press.clone()));
+    let warning = State::new(StateKind::Warning, "web-1 needs an update")
+        .line("This app needs version 0.5. Terminal and files keep working without it.")
+        .primary(Action::primary("Update", press.clone()))
+        .secondary(Action::link("See what changes", press.clone()));
     let error = State::new(StateKind::Error, "Couldn't read the services of web-1")
         .line("The server refused: permission denied.")
         .line("Nothing was changed. Showing no data.")
@@ -231,7 +231,7 @@ fn states<'a>(gallery: &Gallery, palette: &Palette) -> Element<'a, Message> {
             toggle: Message::ToggleDetails,
         });
     let unreachable = State::new(StateKind::Unreachable, "web-1 can't be reached")
-        .line("No answer on port 22 since 14:02 (3 attempts). Porthmos tries again every 5 s.")
+        .line("No answer on port 22 since 14:02 (3 attempts). Retrying every 5 s.")
         .primary(Action::primary("Retry now", press.clone()))
         .secondary(Action::link("Edit connection", press.clone()));
     let inline = State::new(StateKind::Error, "Couldn't read the ports")
@@ -239,19 +239,19 @@ fn states<'a>(gallery: &Gallery, palette: &Palette) -> Element<'a, Message> {
         .primary(Action::plain("Retry", press.clone()));
     let collapse =
         |label: &str| Collapse { open: gallery.banner_open, label: label.into(), press: Message::ToggleBanner };
-    let old_node = State::new(StateKind::OldNode, "web-1 runs Porthmos Node 0.3")
-        .line("This app needs 0.5 for Apps and Routes. Update Node to use them.")
-        .primary(Action::plain("Update Node", press.clone()))
+    let old = State::new(StateKind::Warning, "web-1 runs version 0.3")
+        .line("This app needs 0.5. Update the server to use every page.")
+        .primary(Action::plain("Update", press.clone()))
         .secondary(Action::link("Details", press.clone()));
     let control_plane = State::new(StateKind::Unreachable, "The control plane isn't answering")
         .line("You can still work on each server directly. Desired state is read-only until it is back.")
         .primary(Action::plain("Retry now", press.clone()));
-    let newer = State::new(StateKind::Info, "web-1 runs a newer Node than this app understands")
-        .line("Update Porthmos to use all its features.")
-        .primary(Action::plain("Update Porthmos", None).hint("No newer version of Porthmos is available."));
-    let greyed = State::new(StateKind::NoNode, "A greyed action")
+    let newer = State::new(StateKind::Info, "web-1 runs a newer version than this app understands")
+        .line("Update the app to use all its features.")
+        .primary(Action::plain("Update app", None).hint("No newer version is available."));
+    let greyed = State::new(StateKind::Empty, "A greyed action")
         .line("Hover the button to see why it is not available.")
-        .primary(Action::primary("Update Node", None).hint("Needs Porthmos Node 0.5; web-1 runs 0.3."));
+        .primary(Action::primary("Update", None).hint("Needs version 0.5; web-1 runs 0.3."));
     let label = if gallery.banner_open { "Hide" } else { "Show" };
     column![
         caption("Loading (150 ms hidden, spinner, slow note at 10 s) and the spinner with reduced motion", palette),
@@ -273,8 +273,8 @@ fn states<'a>(gallery: &Gallery, palette: &Palette) -> Element<'a, Message> {
             ),
         ]
         .spacing(spacing::MD),
-        caption("Page placement: empty, no Node, error with details, unreachable", palette),
-        row![slot(state::page(empty, palette), 260.0, palette), slot(state::page(no_node, palette), 260.0, palette)]
+        caption("Page placement: empty, warning, error with details, unreachable", palette),
+        row![slot(state::page(empty, palette), 260.0, palette), slot(state::page(warning, palette), 260.0, palette)]
             .spacing(spacing::MD),
         row![
             slot(state::page(error, palette), if gallery.details_open { 330.0 } else { 280.0 }, palette),
@@ -284,8 +284,8 @@ fn states<'a>(gallery: &Gallery, palette: &Palette) -> Element<'a, Message> {
         caption("Inline placement, and a greyed action with its reason", palette),
         row![slot(state::inline(inline, palette), 120.0, palette), slot(state::page(greyed, palette), 200.0, palette)]
             .spacing(spacing::MD),
-        caption("Banners: old Node (collapsible), control plane, newer Node", palette),
-        state::banner(old_node, Some(collapse(label)), palette),
+        caption("Banners: warning (collapsible), unreachable, notice", palette),
+        state::banner(old, Some(collapse(label)), palette),
         state::banner(control_plane, None, palette),
         state::banner(newer, None, palette),
     ]
@@ -310,16 +310,16 @@ fn templates<'a>(palette: &Palette) -> Element<'a, Message> {
     let overview = responsive(move |size| {
         let panel =
             |name: &str| (name.to_string(), cell("Content of the panel, built by the screen.", palette.fg_muted));
-        let notice = State::new(StateKind::OldNode, "web-1 runs Porthmos Node 0.3")
-            .line("This app needs 0.5 for Apps and Routes.")
-            .primary(Action::plain("Update Node", Some(Message::Pressed)));
+        let notice = State::new(StateKind::Warning, "web-1 runs version 0.3")
+            .line("This app needs 0.5.")
+            .primary(Action::plain("Update", Some(Message::Pressed)));
         template::overview(
             head("web-1", "Debian 12", &palette),
             vec![state::banner(notice, None, &palette)],
             vec![
                 ("Status".into(), cell("Connected", palette.ok)),
                 ("Address".into(), cell("203.0.113.10", palette.fg)),
-                ("Node".into(), cell("0.3 (update needed)", palette.warn)),
+                ("Version".into(), cell("0.3 (update needed)", palette.warn)),
             ],
             vec![panel("Health"), panel("Services"), panel("Containers"), panel("Recent activity"), panel("Ports")],
             template::columns_for(size.width),
@@ -455,7 +455,7 @@ fn update(gallery: &mut Gallery, message: Message) {
 fn main() -> iced::Result {
     let mut application = iced::application(Gallery::new, update, view)
         .subscription(|_| iced::window::frames().map(Message::Tick))
-        .title("Porthmos gallery")
+        .title("porthmos-ui gallery")
         .default_font(SANS);
     for font in porthmos_ui::fonts() {
         application = application.font(font);

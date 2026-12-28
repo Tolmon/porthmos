@@ -1,6 +1,6 @@
 //! The four page templates. Each takes content that is already built plus plain data, so a screen cannot
-//! draw its own header. Banners (an old Node, an unreachable server) are passed in and sit under the header.
-//! Files and Terminals are tool pages and use none of these.
+//! draw its own header. Banners (a warning, an unreachable server) are passed in and sit under the header.
+//! Tool pages that fill the whole body, such as a file browser or a terminal, use none of these.
 
 use iced::widget::{Column, Row, column, container, row, scrollable, space, text};
 use iced::{Alignment, Background, Element, Length};
@@ -19,8 +19,11 @@ const STEP_RULE: f32 = 2.0;
 
 /// The top of every page: title, a short summary and the command row.
 pub struct Head<'a, M> {
+    /// The page title.
     pub title: String,
+    /// One line beside the title.
     pub summary: Option<String>,
+    /// The command row on the right.
     pub controls: Vec<Element<'a, M>>,
 }
 
@@ -106,7 +109,9 @@ pub fn settings_form<'a, M: Clone + 'a>(
 
 /// The numbered row of a step-by-step page: the names, and the current one counted from 0.
 pub struct Steps {
+    /// The name of each step, in order.
     pub names: Vec<String>,
+    /// The index of the current step, from 0.
     pub current: usize,
 }
 

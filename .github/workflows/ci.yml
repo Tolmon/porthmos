@@ -17,6 +17,15 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: Without the bundled fonts
+        run: |
+          cargo clippy -p porthmos-ui --no-default-features --all-targets -- -D warnings
+          cargo test -p porthmos-ui --no-default-features
+      - name: Docs
+        run: cargo doc --no-deps --workspace
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo package -p porthmos-ui
       - name: Dependency boundaries
         run: |
           # the UI crate stands alone: no other porthmos crate, in any build
@@ -24,6 +33,15 @@ jobs:
             echo "porthmos-ui must not depend on other porthmos crates"
             exit 1
           fi
+
+  msrv:
+    # keep in step with rust-version in Cargo.toml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.90
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets --locked
 
   downstream:
     # Does the desktop still build with this pull request's crates in place of the tagged ones?

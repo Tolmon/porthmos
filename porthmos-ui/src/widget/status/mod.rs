@@ -4,9 +4,11 @@ use iced::{Background, Border, Color, Element, Length};
 use crate::radius;
 use crate::text::BODY_LINE;
 
+/// Side of the status mark.
 pub const MARK: f32 = 7.0;
 const OUTLINE: f32 = 1.0;
 
+/// The style of a status mark: filled, or only outlined.
 pub fn face(color: Color, filled: bool) -> container::Style {
     container::Style {
         background: filled.then_some(Background::Color(color)),
@@ -15,6 +17,7 @@ pub fn face(color: Color, filled: bool) -> container::Style {
     }
 }
 
+/// A small square in `color`. Pair it with words, so colour is not the only signal.
 pub fn status_mark<'a, M: 'a>(color: Color, filled: bool) -> Element<'a, M> {
     let mark = container(space()).width(Length::Fixed(MARK)).height(Length::Fixed(MARK));
     container(mark.style(move |_| face(color, filled))).center_y(Length::Fixed(BODY_LINE)).into()
