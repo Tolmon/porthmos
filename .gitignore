@@ -33,3 +33,4 @@ zetetic/
 .cargo/local-term.toml
 .cargo/local-access.toml
 .cargo/local-update.toml
+.cargo/local-monitor.toml

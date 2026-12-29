@@ -51,7 +51,9 @@ The repository is a Cargo workspace:
 - `porthmos-redact` — removes secrets from text and keeps secret files out. Lives in the `porthmos-common` repository, used by tag.
 - `porthmos-audit` — the hash-chained audit log. Also from `porthmos-common`; `scripts/link-common.sh` links a local checkout.
 - `porthmos-monitor` — builds the monitoring, service, port, log and Docker
-  commands and reads their output. It runs nothing itself.
+  commands and reads their output. It runs nothing itself. Lives in the
+  `porthmos-monitor` repository, used by tag; `scripts/link-monitor.sh` links a
+  local checkout.
 - `porthmos-term` — the terminal emulator behind the terminals in the window. Lives in the `porthmos-term` repository, used by tag; `scripts/link-term.sh` links a local checkout.
 - `porthmos-tunnel` — port forwarding, from `porthmos-access`.
 - `porthmos-keys` — SSH key generation, import and `authorized_keys`, from `porthmos-access`.
