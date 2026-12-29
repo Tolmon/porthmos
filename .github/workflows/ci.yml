@@ -28,6 +28,17 @@ jobs:
       - name: Dependency boundaries
         run: python3 scripts/layers.py
 
+  blueprint:
+    # The sample blueprint, twice, on a throwaway Debian container over SSH.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo run -p porthmos-harness
+
   windows:
     runs-on: windows-latest
     steps:
@@ -155,7 +166,7 @@ jobs:
   ci:
     # The one check to require. A skipped job passes; a failed or cancelled one does not.
     if: always()
-    needs: [test, windows, downstream, semver, package, msrv, macos, deny]
+    needs: [test, blueprint, windows, downstream, semver, package, msrv, macos, deny]
     runs-on: ubuntu-latest
     steps:
       # Only success or skipped pass: a job no runner picked up reports neither failure nor cancelled.

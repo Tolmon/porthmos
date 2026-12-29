@@ -2,6 +2,8 @@
 
 The access layer of [Porthmos](https://github.com/Tolmon/porthmos): SSH connections (`porthmos-ssh`), SSH keys and `authorized_keys` files (`porthmos-keys`) and port forwarding (`porthmos-tunnel`). `porthmos-ssh` and `porthmos-tunnel` depend on `porthmos-vfs`; `porthmos-keys` depends on no Porthmos crate.
 
+[`porthmos-harness`](porthmos-harness/README.md) runs a blueprint against a throwaway Debian container. Not published.
+
 Depend on it by tag:
 
 ```toml

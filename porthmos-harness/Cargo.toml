@@ -1,0 +1,22 @@
+[package]
+name = "porthmos-harness"
+description = "Runs a blueprint twice against a throwaway Debian container over SSH"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+readme = "README.md"
+
+[dependencies]
+porthmos-ssh = { path = "../porthmos-ssh" }
+porthmos-exec.workspace = true
+async-trait.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+# shortcut: blueprints are newer than the porthmos-common tag porthmos-ssh uses, so this crate holds a second copy
+# of `Exec` and converts in `Remote`; drop all three lines and `Remote` once a tag has porthmos-blueprint.
+porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-common", rev = "b4413bb" }
+blueprint-exec = { package = "porthmos-exec", git = "https://github.com/Tolmon/porthmos-common", rev = "b4413bb" }
+blueprint-error = { package = "porthmos-error", git = "https://github.com/Tolmon/porthmos-common", rev = "b4413bb" }
