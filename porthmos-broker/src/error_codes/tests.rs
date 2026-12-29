@@ -39,9 +39,9 @@ fn every_broker_error_has_its_own_code() {
 }
 
 #[test]
-fn a_denial_keeps_its_reason_as_the_cause() {
-    let reason = crate::DenyReason::CommandDenied;
-    assert_eq!(parts(BrokerError::Denied(reason)), with_cause("broker.denied", reason.as_str()));
+fn a_denial_is_named_by_its_reason() {
+    let denied = BrokerError::Denied(crate::DenyReason::CommandDenied);
+    assert_eq!(parts(denied), code_only("tool.denied.command_denied"));
 }
 
 #[test]

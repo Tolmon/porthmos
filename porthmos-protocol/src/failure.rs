@@ -1,18 +1,19 @@
-use porthmos_exec::ExecError;
+use porthmos_exec::{ExecError, ExecErrorCode};
 use porthmos_vfs::{ErrorKind, ProtocolError};
 
 /// What a failed command is told to the user as, and the kind the engine branches on.
 pub fn exec_failure(error: ExecError) -> ProtocolError {
-    let (kind, text) = match &*error.code {
-        "exec.not_run" => (ErrorKind::Other, "the server did not run the command".to_string()),
-        "exec.output_too_large" => (ErrorKind::Other, "the command printed too much output".to_string()),
-        "exec.ssh_channel_failed" | "exec.io_failed" => {
+    use ExecErrorCode::*;
+    let (kind, text) = match ExecErrorCode::of(&error) {
+        Some(NotRun) => (ErrorKind::Other, "the server did not run the command".to_string()),
+        Some(OutputTooLarge) => (ErrorKind::Other, "the command printed too much output".to_string()),
+        Some(SshChannelFailed | IoFailed) => {
             (ErrorKind::Other, error.cause.clone().unwrap_or_else(|| error.to_string()))
         }
-        "exec.stream_unsupported" => (ErrorKind::Unsupported, "this connection can't follow a command".to_string()),
-        "exec.sink_unsupported" => (ErrorKind::Unsupported, "this connection can't send data to a command".to_string()),
-        "exec.root_unsupported" => (ErrorKind::Unsupported, error.to_string()),
-        _ => (ErrorKind::Other, error.to_string()),
+        Some(StreamUnsupported) => (ErrorKind::Unsupported, "this connection can't follow a command".to_string()),
+        Some(SinkUnsupported) => (ErrorKind::Unsupported, "this connection can't send data to a command".to_string()),
+        Some(RootUnsupported) => (ErrorKind::Unsupported, error.to_string()),
+        Some(NotFound | SpawnFailed) | None => (ErrorKind::Other, error.to_string()),
     };
     ProtocolError::new(kind, text)
 }
