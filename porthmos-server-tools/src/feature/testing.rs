@@ -12,10 +12,13 @@ use porthmos_kernel::{
     Context, Envelope, Feature, Location, Message, OpenSession, Outbox, Services, Session, SessionId, Severity, Trail,
     tasks::Tasks,
 };
-use porthmos_monitor::CheckOutcome;
+use porthmos_monitor::{CheckOutcome, ContainerDetails, ContainerStat, ResourceList};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use super::{ID, Output, PortsState, Request, ServerTools, ServicesState, TaskEvent};
+use super::{
+    ContainersState, ID, LogId, LogState, MonitorState, Output, PortsState, Request, ServerTools, ServicesState,
+    TaskEvent,
+};
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -24,6 +27,15 @@ pub enum Event {
     Connectivity { outcome: CheckOutcome },
     Services { state: ServicesState },
     ServiceStatus { unit: String, text: String },
+    Monitor { state: MonitorState },
+    ProcessEnded,
+    Containers { state: ContainersState },
+    ContainerDetails { container: porthmos_monitor::ContainerRef, details: Result<Box<ContainerDetails>, Message> },
+    ContainerStats { stats: Vec<ContainerStat> },
+    ContainerFiles,
+    Docker { list: Result<Box<ResourceList>, Message> },
+    DockerDetails,
+    Log { id: LogId, state: LogState },
 }
 
 struct Live {
@@ -66,6 +78,15 @@ impl Services for World {
             Output::Connectivity { outcome, .. } => Event::Connectivity { outcome },
             Output::Services { state, .. } => Event::Services { state },
             Output::ServiceStatus { unit, text, .. } => Event::ServiceStatus { unit, text },
+            Output::Monitor { state, .. } => Event::Monitor { state },
+            Output::ProcessEnded { .. } => Event::ProcessEnded,
+            Output::Containers { state, .. } => Event::Containers { state },
+            Output::ContainerDetails { container, details, .. } => Event::ContainerDetails { container, details },
+            Output::ContainerStats { stats, .. } => Event::ContainerStats { stats },
+            Output::ContainerFilesReady { .. } | Output::ContainerFilesOpened { .. } => Event::ContainerFiles,
+            Output::Docker { list, .. } => Event::Docker { list },
+            Output::DockerDetails { .. } => Event::DockerDetails,
+            Output::Log { id, state } => Event::Log { id, state },
         });
     }
     fn outbox(&self) -> Outbox {
@@ -138,6 +159,10 @@ impl Engine {
         self.feature.shutdown(&Context::new(&self.world));
     }
 
+    pub fn lose(&mut self, session: SessionId) {
+        self.feature.session_lost(&Context::new(&self.world), session);
+    }
+
     pub fn disconnect(&mut self, session: SessionId) {
         self.world.sessions.lock().unwrap().remove(&session);
         self.feature.session_closed(&Context::new(&self.world), session);
@@ -173,6 +198,14 @@ impl TestEngine {
 
     pub fn add_exec_session(&mut self, name: &str, exec: Arc<dyn Exec>) -> SessionId {
         self.open(name, Some(exec))
+    }
+
+    pub fn notices(&mut self) -> Vec<(Severity, String)> {
+        let notice = |event| match event {
+            Event::Notice { severity, message } => Some((severity, message.to_string())),
+            _ => None,
+        };
+        self.drain().into_iter().filter_map(notice).collect()
     }
 
     pub fn drain(&mut self) -> Vec<Event> {

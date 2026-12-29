@@ -218,10 +218,6 @@ impl Engine {
             return;
         };
         self.stop_health_probe(session);
-        self.stop_monitor(session);
-        self.stop_containers(session);
-        self.forget_listed_containers(session);
-        self.lose_logs_of(session);
         self.lose_snippets_of(session);
         self.lose_tools_of(session);
         self.lose_agents_of(session);

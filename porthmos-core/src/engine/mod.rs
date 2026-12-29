@@ -75,10 +75,6 @@ pub(crate) enum Internal {
         name: String,
         attempt: u32,
     },
-    ProcessChanged {
-        session: SessionId,
-        ended: Option<u32>,
-    },
     Edit(handlers::EditEvent),
     ImportRead {
         import_id: u64,
@@ -129,58 +125,10 @@ pub(crate) enum Internal {
         card: CardId,
     },
     Desk(handlers::DeskAction),
-    Monitor {
-        session: SessionId,
-        generation: u64,
-        update: handlers::MonitorUpdate,
-    },
-    Containers {
-        session: SessionId,
-        generation: u64,
-        update: handlers::ContainersUpdate,
-    },
-    Docker {
-        session: SessionId,
-        generation: u64,
-        kind: porthmos_monitor::ResourceKind,
-        list: Result<Box<porthmos_monitor::ResourceList>, crate::Message>,
-    },
-    DockerChanged {
-        session: SessionId,
-        kind: porthmos_monitor::ResourceKind,
-    },
-    DockerDetails {
-        session: SessionId,
-        kind: porthmos_monitor::ResourceKind,
-        reference: porthmos_monitor::ResourceRef,
-        details: Result<porthmos_monitor::ResourceDetails, crate::Message>,
-    },
-    ContainersChanged {
-        session: SessionId,
-    },
-    ContainerStats {
-        session: SessionId,
-        stats: Vec<porthmos_monitor::ContainerStat>,
-    },
     ContainerFiles {
         parent: SessionId,
         name: String,
-        opened: Result<Arc<dyn FileSystem>, crate::Message>,
-    },
-    ContainerDetails {
-        session: SessionId,
-        container: porthmos_monitor::ContainerRef,
-        details: Result<Box<porthmos_monitor::ContainerDetails>, crate::Message>,
-    },
-    Log {
-        id: LogId,
-        run: u64,
-        state: LogState,
-    },
-    LogEnded {
-        id: LogId,
-        run: u64,
-        state: LogState,
+        fs: Arc<dyn FileSystem>,
     },
     SessionHealth {
         session: SessionId,
@@ -274,15 +222,8 @@ pub(crate) struct Engine {
     agent_run: handlers::AgentRun,
     agent_settings: crate::config::AgentSettings,
     provider_settings: crate::config::ProviderSettings,
-    monitor_run: handlers::MonitorRun,
-    containers_run: handlers::Fetches<porthmos_monitor::ContainersSnapshot>,
-    listed_containers: std::collections::HashSet<(SessionId, porthmos_monitor::ContainerRef)>,
-    details_waiting: std::collections::HashMap<SessionId, Option<porthmos_monitor::ContainerRef>>,
-    stats_waiting: std::collections::HashSet<SessionId>,
-    docker_run: handlers::Fetches<porthmos_monitor::ResourceList>,
-    docker_kind: std::collections::HashMap<SessionId, porthmos_monitor::ResourceKind>,
-    listed_projects: std::collections::HashSet<(SessionId, porthmos_monitor::ContainerRef)>,
-    logs_run: handlers::LogsRun,
+    /// What `porthmos-server-tools` last listed, kept to answer other features.
+    listed_containers: porthmos_server_tools::Listing,
     history: handlers::HistoryLog,
     edit: handlers::EditState,
     keyring: handlers::KeyringState,
@@ -351,7 +292,8 @@ impl Engine {
             on_conflict: parts.transfers.on_conflict,
         });
         let mut features = parts.features;
-        features.push(Box::new(ServerTools::default()));
+        let listed_containers = porthmos_server_tools::Listing::default();
+        features.push(Box::new(ServerTools::new(listed_containers.clone())));
         let shown = internal.clone();
         let files = Files::new(porthmos_files::feature::Setup {
             local_fs: host.local_fs.clone(),
@@ -392,15 +334,7 @@ impl Engine {
             agent_run,
             agent_settings: parts.agent,
             provider_settings: parts.providers,
-            monitor_run: handlers::MonitorRun::default(),
-            containers_run: handlers::Fetches::default(),
-            listed_containers: std::collections::HashSet::new(),
-            details_waiting: std::collections::HashMap::new(),
-            stats_waiting: std::collections::HashSet::new(),
-            docker_run: handlers::Fetches::default(),
-            docker_kind: std::collections::HashMap::new(),
-            listed_projects: std::collections::HashSet::new(),
-            logs_run: handlers::LogsRun::default(),
+            listed_containers,
             history: handlers::HistoryLog::new(parts.history),
             edit: handlers::EditState::new(parts.edit),
             keyring: handlers::KeyringState::default(),
@@ -437,7 +371,7 @@ impl Engine {
             Internal::KeyringDone(done) => self.finish_keyring_job(done),
             Internal::Edit(event @ handlers::EditEvent::Uploaded { .. }) => self.handle_edit_event(event),
             Internal::PersistFailed { path, message, tag } => self.persist_failed(path, message, tag),
-            // a service action that ends now is still reported
+            // a change that ends now is still reported
             Internal::Feature(envelope) if envelope.to() == porthmos_server_tools::ID => {
                 self.route_to_feature(envelope)
             }
@@ -542,9 +476,11 @@ impl Engine {
             Command::CopilotCancel => self.copilot_cancel(),
             Command::CopilotSignOut { remove_runtime } => self.copilot_sign_out(remove_runtime),
             Command::Feature(envelope) => self.route_to_feature(envelope),
-            Command::StartMonitor { session } => self.start_monitor(session),
-            Command::RefreshMonitor { session, pair } => self.refresh_monitor(session, pair),
-            Command::StopMonitor { session } => self.stop_monitor(session),
+            Command::StartMonitor { session } => self.ask_server_tools(Request::StartMonitor { session }),
+            Command::RefreshMonitor { session, pair } => {
+                self.ask_server_tools(Request::RefreshMonitor { session, pair })
+            }
+            Command::StopMonitor { session } => self.ask_server_tools(Request::StopMonitor { session }),
             Command::StartPorts { session } => self.ask_server_tools(Request::StartPorts { session }),
             Command::RefreshPorts { session } => self.ask_server_tools(Request::RefreshPorts { session }),
             Command::StopPorts { session } => self.ask_server_tools(Request::StopPorts { session }),
@@ -554,29 +490,41 @@ impl Engine {
             Command::StartServices { session } => self.ask_server_tools(Request::StartServices { session }),
             Command::RefreshServices { session } => self.ask_server_tools(Request::RefreshServices { session }),
             Command::StopServices { session } => self.ask_server_tools(Request::StopServices { session }),
-            Command::StartContainers { session } => self.start_containers(session),
-            Command::RefreshContainers { session } => self.refresh_containers(session),
-            Command::StopContainers { session } => self.stop_containers(session),
-            Command::ContainerAction { session, container, verb } => self.container_action(session, &container, verb),
-            Command::ContainerDetails { session, container } => self.container_details(session, &container),
-            Command::ContainerStats { session } => self.container_stats(session),
-            Command::OpenContainerFiles { session, container } => self.open_container_files(session, &container),
-            Command::ListDocker { session, kind } => self.list_docker(session, kind),
-            Command::DockerTask { session, task } => self.docker_task(session, task),
+            Command::StartContainers { session } => self.ask_server_tools(Request::StartContainers { session }),
+            Command::RefreshContainers { session } => self.ask_server_tools(Request::RefreshContainers { session }),
+            Command::StopContainers { session } => self.ask_server_tools(Request::StopContainers { session }),
+            Command::ContainerAction { session, container, verb } => {
+                self.ask_server_tools(Request::ContainerAction { session, container, verb })
+            }
+            Command::ContainerDetails { session, container } => {
+                self.ask_server_tools(Request::ContainerDetails { session, container })
+            }
+            Command::ContainerStats { session } => self.ask_server_tools(Request::ContainerStats { session }),
+            Command::OpenContainerFiles { session, container } => {
+                self.ask_server_tools(Request::OpenContainerFiles { session, container })
+            }
+            Command::ListDocker { session, kind } => self.ask_server_tools(Request::ListDocker { session, kind }),
+            Command::DockerTask { session, task } => self.ask_server_tools(Request::DockerTask { session, task }),
             Command::DockerAction { session, kind, reference, verb } => {
-                self.docker_action(session, kind, &reference, verb)
+                self.ask_server_tools(Request::DockerAction { session, kind, reference, verb })
             }
-            Command::DockerDetails { session, kind, reference } => self.docker_details(session, kind, &reference),
+            Command::DockerDetails { session, kind, reference } => {
+                self.ask_server_tools(Request::DockerDetails { session, kind, reference })
+            }
             Command::StartLog { id, session, source, initial_lines } => {
-                self.start_log(id, session, &source, initial_lines)
+                self.ask_server_tools(Request::StartLog { id, session, source, initial_lines })
             }
-            Command::StopLog { id } => self.stop_log(id),
+            Command::StopLog { id } => self.ask_server_tools(Request::StopLog { id }),
             Command::ServiceAction { session, unit, verb } => {
                 self.ask_server_tools(Request::ServiceAction { session, unit, verb })
             }
             Command::ServiceStatus { session, unit } => self.ask_server_tools(Request::ServiceStatus { session, unit }),
-            Command::SignalProcess { session, pid, name, signal } => self.signal_process(session, pid, &name, signal),
-            Command::ReniceProcess { session, pid, name, nice } => self.renice_process(session, pid, &name, nice),
+            Command::SignalProcess { session, pid, name, signal } => {
+                self.ask_server_tools(Request::SignalProcess { session, pid, name, signal })
+            }
+            Command::ReniceProcess { session, pid, name, nice } => {
+                self.ask_server_tools(Request::ReniceProcess { session, pid, name, nice })
+            }
             Command::RememberPanel { kind, settings } => self.remember_panel(kind, &settings),
             Command::RememberOpenGroups { groups } => self.remember_open_groups(groups),
             Command::RememberTwoPanes { shown } => self.remember_two_panes(shown),
@@ -696,12 +644,6 @@ impl Engine {
                 self.finish_connect(entry, protocol, *connected, typed)
             }
             Internal::ReconnectDue { name, attempt } => self.reconnect_due(name, attempt),
-            Internal::ProcessChanged { session, ended } => {
-                if let Some(pid) = ended {
-                    self.emit(Event::ProcessEnded { session, pid });
-                }
-                self.refresh_monitor(session, false);
-            }
             Internal::ConnectFailed { name, message, retryable } => {
                 self.book.connecting.remove(&name);
                 self.snippet_connect_failed(&name, &message);
@@ -733,21 +675,7 @@ impl Engine {
                 self.agent_asked(agent, generation, question, reply)
             }
             Internal::AgentCardExpired { agent, card } => self.agent_card_expired(agent, card),
-            Internal::Monitor { session, generation, update } => self.monitor_update(session, generation, update),
-            Internal::Containers { session, generation, update } => self.containers_update(session, generation, update),
-            Internal::ContainersChanged { session } => self.containers_changed(session),
-            Internal::Docker { session, generation, kind, list } => self.docker_listed(session, generation, kind, list),
-            Internal::DockerChanged { session, kind } => self.docker_changed(session, kind),
-            Internal::DockerDetails { session, kind, reference, details } => {
-                self.docker_details_ready(session, kind, reference, details)
-            }
-            Internal::ContainerDetails { session, container, details } => {
-                self.container_details_ready(session, container, details)
-            }
-            Internal::ContainerStats { session, stats } => self.container_stats_ready(session, stats),
-            Internal::ContainerFiles { parent, name, opened } => self.container_files_ready(parent, name, opened),
-            Internal::Log { id, run, state } => self.log_progressed(id, run, state),
-            Internal::LogEnded { id, run, state } => self.log_ended(id, run, state),
+            Internal::ContainerFiles { parent, name, fs } => self.container_files_ready(parent, name, fs),
             Internal::SessionHealth { session, healthy } => self.session_health_changed(session, healthy),
             Internal::FolderShown { location, path } => self.remember_folder(location, path),
             Internal::KeyringDone(done) => self.finish_keyring_job(done),

@@ -1,3 +1,5 @@
+use porthmos_kernel::{SessionId, Severity};
+use porthmos_monitor::{Nice, Signal as ProcessSignal, Snapshot as HealthSnapshot};
 use porthmos_protocol::testing::{Recorded, exec_error};
 use std::{
     sync::{
@@ -12,13 +14,10 @@ use porthmos_monitor::{SHELL_COMMAND, change_script};
 use porthmos_vfs::async_trait;
 use tokio::time::{Instant, timeout};
 
-use crate::{
-    HealthSnapshot, Nice, ProcessSignal, Severity,
-    engine::{
-        Command, Event, Internal, MonitorState, SessionId,
-        handlers::MonitorUpdate,
-        testing::{TestEngine, test_engine},
-    },
+use crate::feature::{
+    MonitorState, Request as Command, TaskEvent,
+    monitor::MonitorUpdate,
+    testing::{Event, TestEngine, test_engine},
 };
 
 const PROBE_TIMEOUT: Duration = porthmos_monitor::POLL_TIMEOUT;
@@ -323,7 +322,7 @@ async fn a_late_result_of_a_stopped_fetch_is_discarded() {
     t.engine.handle_command(Command::StopMonitor { session });
     start(&mut t, session);
 
-    t.engine.handle_internal(Internal::Monitor {
+    t.engine.handle_internal(TaskEvent::Monitor {
         session,
         generation: 0,
         update: MonitorUpdate::Failed("late".into()),
@@ -336,7 +335,7 @@ async fn a_late_result_of_a_stopped_fetch_is_discarded() {
 #[tokio::test(start_paused = true)]
 async fn a_session_without_a_runner_is_unavailable_and_never_fetches() {
     let mut t = test_engine();
-    let (session, _) = t.add_session("prod");
+    let session = t.add_session("prod");
 
     start(&mut t, session);
     let events = t.drain();
@@ -499,8 +498,8 @@ async fn disconnect_and_a_lost_session_stop_the_fetch() {
     next_snapshot(&mut t).await;
     next_snapshot(&mut t).await;
 
-    t.engine.handle_command(Command::Disconnect { session: one });
-    t.engine.handle_internal(Internal::SessionHealth { session: two, healthy: false });
+    t.engine.disconnect(one);
+    t.engine.lose(two);
     t.drain();
     let later = quiet(&mut t, IDLE_MINUTE).await;
 

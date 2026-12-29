@@ -1,6 +1,3 @@
-use porthmos_exec::Command;
-use porthmos_exec::ExecError;
-use porthmos_protocol::exec_failure;
 use std::{
     collections::HashMap,
     sync::{
@@ -10,42 +7,42 @@ use std::{
     time::Duration,
 };
 
-use porthmos_exec::{CommandOutput, Exec};
+use porthmos_exec::{Command, CommandOutput, Exec, ExecError};
+use porthmos_kernel::{
+    Context, Message, Outbox, SessionId, Severity,
+    tasks::{Scope, wait_unless_cancelled},
+};
 use porthmos_monitor::{
-    CommandError, POLL_TIMEOUT, PROCESS_ACTION_MAX_AGE, Parsed, SHELL_COMMAND, Sample, Token, may_signal, parse,
-    probe_command, renice_command, signal_command,
+    CommandError, Nice, POLL_TIMEOUT, PROCESS_ACTION_MAX_AGE, Parsed, SHELL_COMMAND, Sample, Signal as ProcessSignal,
+    Snapshot as HealthSnapshot, Token, may_signal, parse, probe_command, renice_command, signal_command,
 };
-use tokio::{
-    sync::mpsc::UnboundedSender,
-    time::{Instant, timeout},
-};
+use porthmos_protocol::exec_failure;
+use tokio::time::{Instant, timeout};
 
-use super::{
-    super::{Engine, Event, Internal, MonitorState, SessionId},
-    FAILURES_BEFORE_NOTICE, Fetches, first_line, run_change,
-};
+use super::{MonitorState, Output, ServerTools, TaskEvent, emit, is_open, runner, send};
 use crate::{
-    HealthSnapshot, Message, Nice, ProcessSignal, Severity, health::wait_unless_cancelled, i18n, tasks::Scope,
+    fetch::{FAILURES_BEFORE_NOTICE, Fetches, first_line, run_change},
+    i18n,
 };
 
 const PAIR_GAP: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
-pub(crate) enum MonitorUpdate {
+pub(super) enum MonitorUpdate {
     Snapshot { snapshot: Box<HealthSnapshot>, sample: Sample, at: Instant, last: bool },
     Unavailable(Message),
     Failed(String),
 }
 
-pub(crate) struct Taken {
+pub(super) struct Taken {
     snapshot: HealthSnapshot,
     sample: Sample,
     at: Instant,
 }
 
 #[derive(Default)]
-pub(crate) struct MonitorRun {
-    fetches: Fetches<Taken>,
+pub(super) struct MonitorRun {
+    pub(super) fetches: Fetches<Taken>,
     cancels: HashMap<SessionId, Arc<AtomicBool>>,
 }
 
@@ -88,8 +85,8 @@ async fn probe(runner: &Arc<dyn Exec>, previous: Option<&(Sample, Instant)>, las
 }
 
 async fn fetch(
-    runner: Arc<dyn Exec>, session: SessionId, generation: u64, internal: UnboundedSender<Internal>,
-    cancel: Arc<AtomicBool>, pair: bool, previous: Option<(Sample, Instant)>,
+    runner: Arc<dyn Exec>, session: SessionId, generation: u64, outbox: Outbox, cancel: Arc<AtomicBool>, pair: bool,
+    previous: Option<(Sample, Instant)>,
 ) {
     let mut previous = previous;
     let mut first_of_pair = pair;
@@ -102,9 +99,7 @@ async fn fetch(
             MonitorUpdate::Snapshot { sample, at, .. } if first_of_pair => Some((sample.clone(), *at)),
             _ => None,
         };
-        if internal.send(Internal::Monitor { session, generation, update }).is_err() {
-            return;
-        }
+        send(&outbox, TaskEvent::Monitor { session, generation, update });
         let Some(carried) = carried else {
             return;
         };
@@ -116,48 +111,48 @@ async fn fetch(
     }
 }
 
-impl Engine {
-    pub(crate) fn start_monitor(&mut self, session: SessionId) {
+impl ServerTools {
+    pub(super) fn start_monitor(&mut self, context: &Context<'_>, session: SessionId) {
         if self.monitor_run.fetches.has(session) {
-            self.replay_monitor_unavailable(session);
+            self.replay_monitor_unavailable(context, session);
             return;
         }
-        self.fetch_monitor(session, true);
+        self.fetch_monitor(context, session, true);
     }
 
-    pub(crate) fn refresh_monitor(&mut self, session: SessionId, pair: bool) {
+    pub(super) fn refresh_monitor(&mut self, context: &Context<'_>, session: SessionId, pair: bool) {
         if self.monitor_run.fetches.has(session) {
-            self.fetch_monitor(session, pair);
+            self.fetch_monitor(context, session, pair);
         }
     }
 
-    pub(crate) fn stop_monitor(&mut self, session: SessionId) {
+    pub(super) fn stop_monitor(&mut self, session: SessionId) {
         self.monitor_run.fetches.stop(session);
         if let Some(cancel) = self.monitor_run.cancels.remove(&session) {
             cancel.store(true, Ordering::Relaxed);
         }
     }
 
-    fn replay_monitor_unavailable(&mut self, session: SessionId) -> bool {
+    fn replay_monitor_unavailable(&mut self, context: &Context<'_>, session: SessionId) -> bool {
         let unavailable = self.monitor_run.fetches.slot(session).and_then(|slot| slot.unavailable.clone());
         let replayed = unavailable.is_some();
         if let Some(message) = unavailable {
-            self.emit(Event::Monitor { session, state: MonitorState::Unavailable(message) });
+            emit(context, Output::Monitor { session, state: MonitorState::Unavailable(message) });
         }
         replayed
     }
 
-    fn fetch_monitor(&mut self, session: SessionId, pair: bool) {
-        let Some(live) = self.book.sessions.get(&session) else {
+    fn fetch_monitor(&mut self, context: &Context<'_>, session: SessionId, pair: bool) {
+        if !is_open(context, session) {
             return;
-        };
-        let runner = live.exec.clone();
-        if self.replay_monitor_unavailable(session) {
+        }
+        let runner = runner(context, session);
+        if self.replay_monitor_unavailable(context, session) {
             return;
         }
         let Some(runner) = runner else {
             let message = Message::new(i18n::text("monitor.unavailable_no_runner"));
-            self.emit(Event::Monitor { session, state: MonitorState::Unavailable(message) });
+            emit(context, Output::Monitor { session, state: MonitorState::Unavailable(message) });
             return;
         };
         let Some(generation) = self.monitor_run.fetches.begin(session) else {
@@ -170,14 +165,16 @@ impl Engine {
             .and_then(|slot| slot.latest.as_ref())
             .filter(|_| !pair)
             .map(|taken| (taken.sample.clone(), taken.at));
-        let internal = self.internal.clone();
-        let cancel = self.tasks.spawn("monitor-fetch", Scope::Session(session), move |cancel| {
-            fetch(runner, session, generation, internal, cancel, pair, previous)
+        let outbox = context.outbox();
+        let cancel = context.tasks().spawn("monitor-fetch", Scope::Session(session), move |cancel| {
+            fetch(runner, session, generation, outbox, cancel, pair, previous)
         });
         self.monitor_run.cancels.insert(session, cancel);
     }
 
-    pub(crate) fn monitor_update(&mut self, session: SessionId, generation: u64, update: MonitorUpdate) {
+    pub(super) fn monitor_update(
+        &mut self, context: &Context<'_>, session: SessionId, generation: u64, update: MonitorUpdate,
+    ) {
         let fetches = &mut self.monitor_run.fetches;
         let slot = match &update {
             MonitorUpdate::Snapshot { last: false, .. } => fetches.current(session, generation),
@@ -208,23 +205,29 @@ impl Engine {
             }
         };
         if let Some(message) = notice {
-            self.report(Severity::Warning, message);
+            context.report(Severity::Warning, message);
         }
-        self.emit(Event::Monitor { session, state });
+        emit(context, Output::Monitor { session, state });
     }
 
-    pub(crate) fn signal_process(&mut self, session: SessionId, pid: u32, name: &str, signal: ProcessSignal) {
-        self.change_process(session, pid, name, Change::Signal(signal));
+    pub(super) fn signal_process(
+        &mut self, context: &Context<'_>, session: SessionId, pid: u32, name: &str, signal: ProcessSignal,
+    ) {
+        self.change_process(context, session, pid, name, Change::Signal(signal));
     }
 
-    pub(crate) fn renice_process(&mut self, session: SessionId, pid: u32, name: &str, nice: Nice) {
-        self.change_process(session, pid, name, Change::Priority(nice));
+    pub(super) fn renice_process(
+        &mut self, context: &Context<'_>, session: SessionId, pid: u32, name: &str, nice: Nice,
+    ) {
+        self.change_process(context, session, pid, name, Change::Priority(nice));
     }
 
-    fn change_process(&mut self, session: SessionId, pid: u32, expected_name: &str, change: Change) {
+    fn change_process(
+        &mut self, context: &Context<'_>, session: SessionId, pid: u32, expected_name: &str, change: Change,
+    ) {
         let taken = self.monitor_run.fetches.slot(session).and_then(|slot| slot.latest.as_ref());
         if taken.is_some_and(|taken| taken.at.elapsed() > PROCESS_ACTION_MAX_AGE) {
-            self.report(Severity::Warning, i18n::text("monitor.list_is_old"));
+            context.report(Severity::Warning, i18n::text("monitor.list_is_old"));
             return;
         }
         let latest = taken.map(|taken| &taken.snapshot);
@@ -235,7 +238,7 @@ impl Engine {
                 .find(|process| process.pid == pid && process.name == expected_name)
                 .map(|process| (snapshot.uid, process))
         }) else {
-            self.report(Severity::Warning, i18n::text("monitor.unknown_process"));
+            context.report(Severity::Warning, i18n::text("monitor.unknown_process"));
             return;
         };
         let (name, pid_text) = (process.name.clone(), pid.to_string());
@@ -247,12 +250,12 @@ impl Engine {
         let command = match command {
             Ok(command) if may_signal(owner, process.uid) => command,
             Ok(_) | Err(CommandError::PidNotAllowed) => {
-                self.report(Severity::Warning, i18n::text_with("monitor.not_yours", &values));
+                context.report(Severity::Warning, i18n::text_with("monitor.not_yours", &values));
                 return;
             }
         };
-        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.exec.clone()) else {
-            self.report(Severity::Warning, i18n::text("monitor.unavailable_no_runner"));
+        let Some(runner) = runner(context, session) else {
+            context.report(Severity::Warning, i18n::text("monitor.unavailable_no_runner"));
             return;
         };
         let success = match &change {
@@ -269,13 +272,12 @@ impl Engine {
             ),
         };
         let gone = i18n::text_with("monitor.already_gone", &values);
-        let reporter = self.reporter.clone();
-        let trail = self.trail_of(session);
-        let internal = self.internal.clone();
+        let trail = context.trail(session);
+        let outbox = context.outbox();
         let summary = command.clone();
-        self.tasks.spawn("monitor-change", Scope::Background, move |_| async move {
+        context.tasks().spawn("monitor-change", Scope::Background, move |_| async move {
             let ran = run_change(runner, command).await;
-            trail.command("process", &summary, &ran);
+            trail("process", matches!(&ran, Ok(output) if output.status == Some(0)), &summary);
             let signalled = matches!(change, Change::Signal(_));
             let mut ended = None;
             let (severity, text) = match ran {
@@ -297,8 +299,8 @@ impl Engine {
                     (Severity::Error, i18n::text_with("monitor.signal_failed", &values))
                 }
             };
-            reporter.report(severity, Message::new(text));
-            let _ = internal.send(Internal::ProcessChanged { session, ended });
+            let message = Message::new(text);
+            send(&outbox, TaskEvent::ProcessChanged { session, severity, message, ended });
         });
     }
 }

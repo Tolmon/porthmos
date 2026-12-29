@@ -1,3 +1,4 @@
+use porthmos_kernel::{SessionId, Severity};
 use porthmos_protocol::testing::Recorded;
 use std::{
     sync::{Arc, Mutex},
@@ -9,10 +10,10 @@ use porthmos_monitor::{ContainerRef, LogSource, Privilege, ResourceKind, Resourc
 use tokio::time::timeout;
 
 use crate::{
-    LogState, Severity,
-    engine::{
-        Command, Event, SessionId,
-        testing::{TestEngine, test_engine},
+    feature::LogState,
+    feature::{
+        Request as Command,
+        testing::{Event, TestEngine, test_engine},
     },
 };
 

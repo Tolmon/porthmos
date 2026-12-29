@@ -10,7 +10,7 @@ use porthmos_exec::Exec;
 use porthmos_files::feature::{self as files, Files};
 use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session, Trail};
 use porthmos_monitor::{Container, Privilege};
-use porthmos_server_tools::{self as server_tools, Request};
+use porthmos_server_tools::{self as server_tools, ContainerChildren, Request};
 use porthmos_transfers::feature::{self as transfers, Output, Transfers};
 use porthmos_vfs::{FileSystem, PortForwarder};
 
@@ -38,6 +38,20 @@ fn server_tools_event(output: server_tools::Output) -> Event {
         Output::Connectivity { session, check, outcome } => Event::Connectivity { session, check, outcome },
         Output::Services { session, state } => Event::Services { session, state },
         Output::ServiceStatus { session, unit, text } => Event::ServiceStatus { session, unit, text },
+        Output::Monitor { session, state } => Event::Monitor { session, state },
+        Output::ProcessEnded { session, pid } => Event::ProcessEnded { session, pid },
+        Output::Containers { session, state } => Event::Containers { session, state },
+        Output::ContainerDetails { session, container, details } => {
+            Event::ContainerDetails { session, container, details }
+        }
+        Output::ContainerStats { session, stats } => Event::ContainerStats { session, stats },
+        Output::Docker { session, kind, list } => Event::Docker { session, kind, list },
+        Output::DockerDetails { session, kind, reference, details } => {
+            Event::DockerDetails { session, kind, reference, details }
+        }
+        Output::Log { id, state } => Event::Log { id, state },
+        Output::ContainerFilesOpened { session, .. } => Event::ContainerFilesOpened { session },
+        Output::ContainerFilesReady { .. } => unreachable!("the engine takes it before"),
     }
 }
 
@@ -108,6 +122,15 @@ impl Services for Engine {
                 Err(event) => Event::Feature(event),
             },
             server_tools::ID => match event.take::<server_tools::Output>() {
+                // the session is opened by the engine itself, which only lends itself here
+                Ok(server_tools::Output::ContainerFilesReady { parent, name, files }) => {
+                    let _ = self.internal.send(Internal::ContainerFiles { parent, name, fs: files.0 });
+                    return;
+                }
+                Ok(server_tools::Output::ContainerFilesOpened { session, name }) => {
+                    Engine::emit(self, Event::Connected { session, name: name.clone(), shell_available: false });
+                    server_tools_event(server_tools::Output::ContainerFilesOpened { session, name })
+                }
                 Ok(output) => server_tools_event(output),
                 Err(event) => Event::Feature(event),
             },
@@ -157,6 +180,11 @@ impl Services for Engine {
 
     fn capability(&self, session: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {
         let live = self.book.sessions.get(&session)?;
+        if wanted == TypeId::of::<ContainerChildren>() {
+            let children = self.book.container_sessions.iter().filter(|(_, parent)| **parent == session);
+            let open = children.filter_map(|(id, _)| Some((self.book.sessions.get(id)?.name.clone(), *id)));
+            return Some(Box::new(ContainerChildren(open.collect())));
+        }
         if wanted == TypeId::of::<Arc<dyn PortForwarder>>() {
             return live.fs.forwarder().map(|forwarder| Box::new(forwarder) as Box<dyn Any + Send>);
         }
@@ -167,8 +195,8 @@ impl Services for Engine {
             return live.exec.clone().map(|exec| Box::new(exec) as Box<dyn Any + Send>);
         }
         if wanted == TypeId::of::<ListedContainers>() {
-            let snapshot = self.containers_run.slot(session)?.latest.as_ref()?;
-            return Some(Box::new((snapshot.containers.clone(), snapshot.privilege)));
+            let listed = self.listed_containers.lock().unwrap_or_else(PoisonError::into_inner);
+            return listed.get(&session).map(|listed| Box::new(listed.clone()) as Box<dyn Any + Send>);
         }
         None
     }

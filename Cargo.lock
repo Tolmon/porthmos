@@ -5462,12 +5462,14 @@ dependencies = [
 name = "porthmos-server-tools"
 version = "2026.5.0-dev.4"
 dependencies = [
+ "porthmos-error",
  "porthmos-exec",
  "porthmos-i18n",
  "porthmos-kernel",
  "porthmos-monitor",
  "porthmos-protocol",
  "porthmos-vfs",
+ "tempfile",
  "tokio",
  "tracing",
 ]

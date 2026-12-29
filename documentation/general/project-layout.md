@@ -44,8 +44,8 @@ The repository is a Cargo workspace:
   secrets. `porthmos-core` re-exports it and still reads and writes
   `connections.toml`.
 - `porthmos-server-tools` — the server tools without a UI, as a feature the
-  engine runs: listening ports, services and connectivity checks, and the
-  polling helpers the other server tools in `porthmos-core` still use.
+  engine runs: the monitor, listening ports, services, connectivity checks,
+  containers and their files, Docker resources and logs.
 - `porthmos-feature-settings`, `porthmos-feature-terminal`,
   `porthmos-feature-tunnels` — the engine half of one feature each, used by
   `porthmos-gui`, which plugs the terminal and tunnels ones into the engine.
