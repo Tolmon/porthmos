@@ -81,8 +81,9 @@ impl Feature for Counter {
         self.lifecycle.push(format!("connected {session} {connection}"));
     }
 
-    fn session_closed(&mut self, _context: &Context<'_>, session: SessionId) {
+    fn session_closed(&mut self, _context: &Context<'_>, session: SessionId) -> usize {
         self.lifecycle.push(format!("closed {session}"));
+        0
     }
 
     fn session_lost(&mut self, _context: &Context<'_>, session: SessionId) {
@@ -136,7 +137,7 @@ fn each_reaches_every_feature_for_the_session_broadcast() {
     let mut features = Features::new(vec![Box::new(Counter::default()), Box::new(Counter::default())]);
     features.each(|feature| feature.session_connected(&context, 1, "web"));
     features.each(|feature| feature.session_lost(&context, 1));
-    features.each(|feature| feature.session_closed(&context, 1));
+    features.each(|feature| assert_eq!(feature.session_closed(&context, 1), 0));
     let mut seen = Vec::new();
     features.each(|feature| seen.push(feature.summary().active));
     assert_eq!(seen, vec![0, 0]);

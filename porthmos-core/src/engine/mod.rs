@@ -754,7 +754,11 @@ impl Engine {
             Scope::Edit(edit_id) if self.edit_in_progress(edit_id) => self.fail_edit(edit_id, &failed),
             #[cfg(feature = "update")]
             _ if matches!(name, "update-check" | "update-stage") => self.update_task_panicked(),
-            _ => self.announce(Severity::Error, failed),
+            _ => {
+                if !self.task_panicked(name, scope) {
+                    self.announce(Severity::Error, failed);
+                }
+            }
         }
     }
 

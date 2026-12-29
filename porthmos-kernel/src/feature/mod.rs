@@ -5,7 +5,10 @@
 
 use std::{any::Any, collections::BTreeMap, fmt, sync::Arc};
 
-use crate::{Location, Message, SessionId, Severity, tasks::Tasks};
+use crate::{
+    Location, Message, SessionId, Severity,
+    tasks::{Scope, Tasks},
+};
 
 /// Names a feature. The id is also the namespace of its strings and its envelopes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -237,8 +240,17 @@ pub trait Feature: Send {
     /// A session is open: first connect, or the link came back.
     fn session_connected(&mut self, _context: &Context<'_>, _session: SessionId, _connection: &str) {}
 
-    /// The user closed the session.
-    fn session_closed(&mut self, _context: &Context<'_>, _session: SessionId) {}
+    /// The user closed the session. Returns how many transfers the feature cancelled because of it, which the
+    /// disconnect notice counts.
+    fn session_closed(&mut self, _context: &Context<'_>, _session: SessionId) -> usize {
+        0
+    }
+
+    /// A task panicked that the engine does not recover itself. Every feature hears of it, so match the scope (or
+    /// name) against your own tasks. Return `true` to take it over; if none does, the engine tells the user.
+    fn task_panicked(&mut self, _context: &Context<'_>, _name: &'static str, _scope: Scope) -> bool {
+        false
+    }
 
     /// The link to the server dropped.
     fn session_lost(&mut self, _context: &Context<'_>, _session: SessionId) {}

@@ -14,6 +14,8 @@ use crate::{
         testing::{TestEngine, sample_entry, test_engine},
     },
     history::{HistoryEntry, HistoryResult},
+    i18n,
+    tasks::Scope,
     transfer::Direction,
 };
 
@@ -58,6 +60,9 @@ impl Feature for Recorder {
             }
             "audit" => context.trail(1)("upload", false, "/srv/file"),
             "report" => context.report(Severity::Warning, "reported"),
+            "panic" => {
+                context.tasks().spawn("own", Scope::Test, |_| async { panic!("scripted") });
+            }
             "again" => context.send(Envelope::new(RECORDER, "second".to_string())),
             _ => {}
         }
@@ -80,8 +85,14 @@ impl Feature for Recorder {
         self.0.push(format!("connected {session} {connection}"));
     }
 
-    fn session_closed(&mut self, _context: &Context<'_>, session: u64) {
+    fn session_closed(&mut self, _context: &Context<'_>, session: u64) -> usize {
         self.0.push(format!("closed {session}"));
+        2
+    }
+
+    fn task_panicked(&mut self, _context: &Context<'_>, name: &'static str, scope: Scope) -> bool {
+        self.0.push(format!("panicked {name} {scope:?}"));
+        name == "own"
     }
 
     fn session_lost(&mut self, _context: &Context<'_>, session: u64) {
@@ -284,4 +295,36 @@ async fn dropping_the_engine_still_stores_what_a_feature_records_at_shutdown() {
     drop(t.engine);
     assert_eq!(log.lines(), vec!["shutdown"]);
     assert!(std::fs::read_to_string(file).unwrap().contains("srv"));
+}
+
+#[tokio::test]
+async fn the_disconnect_notice_counts_what_features_cancelled() {
+    let (mut t, _log) = engine_with_recorder();
+    let (session, _) = t.add_session("srv");
+    t.engine.disconnect(session);
+    let counted = i18n::plural("connection.transfers_cancelled", 2);
+    assert!(t.drain().iter().any(|event| matches!(event, Event::Notice { message, .. } if *message == counted)));
+}
+
+#[tokio::test]
+async fn a_feature_takes_over_the_panic_of_its_own_task() {
+    let (mut t, log) = engine_with_recorder();
+    t.engine.handle_command(Command::Feature(say("panic")));
+    let panicked = t.internal.recv().await.unwrap();
+    t.engine.handle_internal(panicked);
+    assert!(log.lines().contains(&"panicked own Test".to_string()));
+    assert_eq!(t.first_notice(), None);
+}
+
+#[tokio::test]
+async fn a_panic_no_feature_takes_over_is_still_announced() {
+    let (mut t, log) = engine_with_recorder();
+    t.engine.handle_internal(Internal::TaskPanicked {
+        name: "other",
+        scope: Scope::Background,
+        message: "scripted".to_string(),
+    });
+    assert!(log.lines().contains(&"panicked other Background".to_string()));
+    let failed = i18n::text_with("engine.task_failed", &[("name", "other")]);
+    assert_eq!(t.first_notice(), Some((Severity::Error, failed)));
 }
