@@ -15,7 +15,7 @@ pub mod folder_compare;
 mod handover;
 mod health;
 pub mod history;
-pub mod i18n;
+pub use porthmos_i18n as i18n;
 pub mod import;
 pub mod last_used;
 pub mod listing;

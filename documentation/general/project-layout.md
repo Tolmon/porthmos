@@ -22,18 +22,19 @@ The repository is a Cargo workspace:
   - `protocols/s3` (`porthmos-s3`) — S3-compatible object storage.
 - `porthmos-core` — the UI-free engine: connections, listings, transfers,
   sync, folder comparison, editing, search, history, profiles, bookmarks,
-  settings and import of connections from other programs, plus the
-  translation support (`i18n`, with the language files in
-  `porthmos-core/locales`). A frontend drives it by sending commands and
-  receiving events. Each protocol
-  is a cargo feature, all on by default, as is `keyring`.
+  settings and import of connections from other programs. A frontend drives
+  it by sending commands and receiving events. Each protocol is a cargo
+  feature, all on by default, as is `keyring`.
+- `porthmos-i18n` — the translations: the language files (`locales`) and the
+  lookup. Feature crates use it directly; `porthmos-core` re-exports it as
+  `porthmos_core::i18n`.
 - `porthmos-kernel` — the plumbing every feature shares: `Message`, `Severity`,
   `SessionId`, the supervised task registry (`Tasks`, `Scope`) and `Reporter`.
   It depends on no other Porthmos crate and not on `iced`; `porthmos-core`
   re-exports it, and feature crates depend on it.
 - `porthmos-transfers` — the transfer engine: copy plans, name conflicts, the
-  queue, the speed limit and the copy loop. It depends only on the kernel and
-  `porthmos-vfs` and has no translated text; `porthmos-core` re-exports it as
+  queue, the speed limit and the copy loop. It depends only on the kernel,
+  `porthmos-vfs` and `porthmos-i18n`; `porthmos-core` re-exports it as
   `porthmos_core::transfer`.
 - `porthmos-feature-settings`, `porthmos-feature-terminal`,
   `porthmos-feature-tunnels` — the engine half of one feature each, used by

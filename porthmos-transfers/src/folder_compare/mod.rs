@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use porthmos_i18n as i18n;
 use porthmos_vfs::Entry;
 
 pub const TIME_TOLERANCE_SECS: u64 = 2;
@@ -79,6 +80,19 @@ pub fn compare_folders(left: &[Entry], right: &[Entry]) -> FolderMarks {
         }
     }
     marks
+}
+
+pub trait FolderMarksText {
+    fn summary(&self) -> String;
+}
+
+impl FolderMarksText for FolderMarks {
+    fn summary(&self) -> String {
+        match self.difference_count() {
+            0 => i18n::text("folders.compare.identical"),
+            count => i18n::plural("folders.compare.differences", count),
+        }
+    }
 }
 
 #[cfg(test)]

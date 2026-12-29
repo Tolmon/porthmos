@@ -437,8 +437,8 @@ fn a_sysv_or_openrc_service_shows_its_init_script() {
 
 #[test]
 fn every_new_text_exists_in_both_languages() {
-    let english = include_str!("../../../porthmos-core/locales/en.yml");
-    let greek = include_str!("../../../porthmos-core/locales/el.yml");
+    let english = include_str!("../../../porthmos-i18n/locales/en.yml");
+    let greek = include_str!("../../../porthmos-i18n/locales/el.yml");
     for label in [
         "Services",
         "Show services",
