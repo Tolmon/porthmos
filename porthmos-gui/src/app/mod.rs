@@ -1049,7 +1049,7 @@ impl App {
     }
 
     pub fn row_height(&self) -> f32 {
-        self.gui_settings.row_density.row_height()
+        self.gui_settings.row_density.row_height(crate::geometry::ROW_HEIGHT)
     }
 
     pub fn scale_factor(&self) -> f32 {
