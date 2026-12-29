@@ -136,6 +136,8 @@ pub trait Services {
     fn usable_session_for(&self, connection: &str) -> Option<SessionId>;
     /// An open or closed session, or `None` for an id the engine never gave out.
     fn session(&self, session: SessionId) -> Option<Session>;
+    /// Gives a connection that is not open an id, so restored work can name it; [`Self::session`] knows it as closed.
+    fn reserve_session(&self, connection: &str) -> SessionId;
     /// Something a live session offers, found by its type (see [`Context::capability`]).
     fn capability(&self, session: SessionId, wanted: std::any::TypeId) -> Option<Box<dyn Any + Send>>;
 }
@@ -203,6 +205,10 @@ impl<'a> Context<'a> {
 
     pub fn session(&self, session: SessionId) -> Option<Session> {
         self.services.session(session)
+    }
+
+    pub fn reserve_session(&self, connection: &str) -> SessionId {
+        self.services.reserve_session(connection)
     }
 
     /// What the live session offers as type `T` (for example its port forwarder), or `None`.

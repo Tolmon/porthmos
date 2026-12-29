@@ -26,7 +26,7 @@ ALLOWED = {
     "porthmos-scp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-sftp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-tls": ["porthmos-protocol", "porthmos-vfs"],
-    "porthmos-transfers": ["porthmos-i18n", "porthmos-kernel", "porthmos-vfs"],
+    "porthmos-transfers": ["porthmos-i18n", "porthmos-kernel", "porthmos-lfs", "porthmos-vfs"],
     "porthmos-webdav": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
 }
 # A published library depending on a `publish = false` crate. Only what already existed; add no more.

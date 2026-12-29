@@ -4,6 +4,7 @@
 
 pub mod conflicts;
 pub mod execute;
+pub mod feature;
 pub mod folder_compare;
 pub mod history;
 pub mod job;
