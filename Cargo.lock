@@ -5171,6 +5171,7 @@ version = "2026.5.0-dev.4"
 dependencies = [
  "chrono",
  "porthmos-core",
+ "porthmos-i18n",
  "porthmos-update",
  "porthmos-vfs",
  "tempfile",

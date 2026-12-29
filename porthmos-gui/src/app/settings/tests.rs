@@ -2109,7 +2109,7 @@ mod look_and_density {
         harness.press(Message::SettingsRowDensityChosen(RowDensity::Roomy));
 
         assert!(config_text(&harness).contains("row_density = \"roomy\""));
-        assert_eq!(harness.app.row_height(), RowDensity::Roomy.row_height());
+        assert_eq!(harness.app.row_height(), RowDensity::Roomy.row_height(crate::geometry::ROW_HEIGHT));
     }
 
     #[test]
