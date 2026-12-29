@@ -3,7 +3,7 @@ use std::{ffi::OsString, path::Path};
 use porthmos_lfs::from_os_path;
 use porthmos_vfs::VfsPath;
 
-use crate::Location;
+use porthmos_kernel::Location;
 
 const PARENT: &str = "..";
 
@@ -12,7 +12,7 @@ fn home_remainder(text: &str) -> Option<&str> {
     (remainder.is_empty() || remainder.starts_with('/')).then_some(remainder)
 }
 
-pub(crate) fn needs_home(text: &str) -> bool {
+pub fn needs_home(text: &str) -> bool {
     home_remainder(text.trim()).is_some()
 }
 
@@ -35,7 +35,7 @@ fn without_dot_dot(path: &VfsPath) -> VfsPath {
     VfsPath::from_segments(path.is_absolute(), kept)
 }
 
-pub(crate) fn resolve_path_text(location: Location, text: &str, from: &VfsPath, home: &VfsPath) -> VfsPath {
+pub fn resolve_path_text(location: Location, text: &str, from: &VfsPath, home: &VfsPath) -> VfsPath {
     let text = text.trim();
     let target = match home_remainder(text) {
         Some(remainder) => home.join(VfsPath::new(remainder.trim_start_matches('/'))),

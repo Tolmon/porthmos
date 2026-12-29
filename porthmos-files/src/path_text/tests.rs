@@ -1,7 +1,7 @@
 use porthmos_vfs::VfsPath;
 
 use super::*;
-use crate::Location;
+use porthmos_kernel::Location;
 
 fn session(text: &str) -> VfsPath {
     resolve_path_text(Location::Session(1), text, &VfsPath::new("/srv/a/b"), &VfsPath::new("/home/me"))

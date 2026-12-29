@@ -1,4 +1,4 @@
-//! File browsing without the engine or a UI: what a panel lists, what a file looks like when
+//! File browsing without a UI: the engine feature that serves a panel, what a file looks like when
 //! previewed, compared or edited, and what is said before deleting or about its properties.
 
 use porthmos_i18n as i18n;
@@ -6,7 +6,10 @@ use porthmos_i18n as i18n;
 pub mod delete_prompt;
 pub mod diff;
 pub mod edit;
+pub mod feature;
 pub mod listing;
+pub mod path_completion;
+pub mod path_text;
 pub mod permission_tree;
 pub mod permissions;
 pub mod preview;

@@ -1,6 +1,6 @@
 use porthmos_vfs::Entry;
 
-use crate::Location;
+use porthmos_kernel::Location;
 
 pub const MAX_SHOWN: usize = 20;
 

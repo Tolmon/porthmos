@@ -13,11 +13,7 @@ mod session_book;
 use crate::i18n;
 use porthmos_exec::Exec;
 use porthmos_protocol::Connected;
-use std::{
-    path::PathBuf,
-    sync::{Arc, atomic::AtomicU64},
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 pub use command::{
     AgentId, CardAnswer, CardId, CardText, Command, Location, LogId, Passphrase, ProviderKey, RequestId, RunId,
@@ -29,6 +25,7 @@ pub use event::{
 };
 pub use features::ListedContainers;
 use host::Host;
+use porthmos_files::feature::Files;
 use porthmos_kernel::Feature;
 use porthmos_protocol::Protocol;
 use porthmos_server_tools::{Request, ServerTools};
@@ -48,7 +45,6 @@ use crate::{
         settings::{EditSettings, TransferSettings},
     },
     history::History,
-    preview::PreviewSlot,
     profiles::ConnectionEntry,
     secrets::Secrets,
     tasks::{Scope, Tasks},
@@ -87,17 +83,6 @@ pub(crate) enum Internal {
     ImportRead {
         import_id: u64,
         result: Result<crate::import::ImportPlan, crate::import::ImportError>,
-    },
-    Preview {
-        slot: crate::preview::PreviewSlot,
-        request_id: RequestId,
-        name: String,
-        result: Result<crate::preview::Preview, Message>,
-    },
-    PreviewRested {
-        request_id: RequestId,
-        location: Location,
-        path: VfsPath,
     },
     KeyringProbed {
         available: bool,
@@ -245,12 +230,6 @@ pub(crate) struct LiveSession {
     exec: Option<Arc<dyn Exec>>,
 }
 
-struct SearchState {
-    generation: Arc<AtomicU64>,
-    max_depth: usize,
-    max_results: usize,
-}
-
 pub(crate) struct Graces {
     pub(crate) shutdown: Duration,
     pub(crate) upload: Duration,
@@ -278,7 +257,8 @@ pub(crate) struct Engine {
     questions: PendingQuestions,
     /// The transfers feature. It is held by its type so its commands are plain calls; see `with_transfers`.
     transfer: Option<Transfers>,
-    search: SearchState,
+    /// File browsing, held by its type like `transfer`; see `with_files`.
+    files: Option<Files<Event>>,
     bookmarks: Bookmarks,
     pub(crate) snippets: crate::config::snippets::Snippets,
     secrets: Secrets,
@@ -303,8 +283,6 @@ pub(crate) struct Engine {
     docker_kind: std::collections::HashMap<SessionId, porthmos_monitor::ResourceKind>,
     listed_projects: std::collections::HashSet<(SessionId, porthmos_monitor::ContainerRef)>,
     logs_run: handlers::LogsRun,
-    previews: handlers::PreviewSlots,
-    properties: handlers::PropertiesState,
     history: handlers::HistoryLog,
     edit: handlers::EditState,
     keyring: handlers::KeyringState,
@@ -374,6 +352,16 @@ impl Engine {
         });
         let mut features = parts.features;
         features.push(Box::new(ServerTools::default()));
+        let shown = internal.clone();
+        let files = Files::new(porthmos_files::feature::Setup {
+            local_fs: host.local_fs.clone(),
+            events: events.clone(),
+            folder_shown: Arc::new(move |location, path| {
+                let _ = shown.send(Internal::FolderShown { location, path });
+            }),
+            search_max_depth: parts.search.max_depth,
+            search_max_results: parts.search.max_results,
+        });
         Self {
             host,
             events,
@@ -388,11 +376,7 @@ impl Engine {
             book: SessionBook::default(),
             questions: PendingQuestions::default(),
             transfer: Some(transfer),
-            search: SearchState {
-                generation: Arc::new(AtomicU64::new(0)),
-                max_depth: parts.search.max_depth,
-                max_results: parts.search.max_results,
-            },
+            files: Some(files),
             bookmarks: parts.bookmarks,
             snippets: parts.snippets,
             secrets: parts.secrets,
@@ -417,8 +401,6 @@ impl Engine {
             docker_kind: std::collections::HashMap::new(),
             listed_projects: std::collections::HashSet::new(),
             logs_run: handlers::LogsRun::default(),
-            previews: handlers::PreviewSlots::default(),
-            properties: handlers::PropertiesState::default(),
             history: handlers::HistoryLog::new(parts.history),
             edit: handlers::EditState::new(parts.edit),
             keyring: handlers::KeyringState::default(),
@@ -598,24 +580,32 @@ impl Engine {
             Command::RememberPanel { kind, settings } => self.remember_panel(kind, &settings),
             Command::RememberOpenGroups { groups } => self.remember_open_groups(groups),
             Command::RememberTwoPanes { shown } => self.remember_two_panes(shown),
-            Command::List { location, path } => self.list(location, path),
-            Command::Reveal { location, path } => self.reveal(location, path),
-            Command::Navigate { location, from, to } => self.navigate(location, &from, to),
-            Command::GoToPath { location, from, text } => self.go_to_path(location, from, text),
-            Command::CompletePath { location, from, text } => self.complete_path(location, from, text),
-            Command::CreateDir { location, path } => self.create_dir(location, path),
-            Command::Rename { location, from, to } => self.rename(location, from, to),
-            Command::Delete { location, paths } => self.delete(location, paths),
+            Command::List { location, path } => self.with_files(|f, cx| f.list(cx, location, path)),
+            Command::Reveal { location, path } => self.with_files(|f, cx| f.reveal(cx, location, path)),
+            Command::Navigate { location, from, to } => self.with_files(|f, cx| f.navigate(cx, location, &from, to)),
+            Command::GoToPath { location, from, text } => {
+                self.with_files(|f, cx| f.go_to_path(cx, location, from, text))
+            }
+            Command::CompletePath { location, from, text } => {
+                self.with_files(|f, cx| f.complete_path(cx, location, from, text))
+            }
+            Command::CreateDir { location, path } => self.with_files(|f, cx| f.create_dir(cx, location, path)),
+            Command::Rename { location, from, to } => self.with_files(|f, cx| f.rename(cx, location, from, to)),
+            Command::Delete { location, paths } => self.with_files(|f, cx| f.delete(cx, location, paths)),
             Command::SetPermissions { location, paths, mode, recursive } => {
-                self.set_permissions(location, paths, mode, recursive)
+                self.with_files(|f, cx| f.set_permissions(cx, location, paths, mode, recursive))
             }
             Command::CountContents { request_id, location, folders } => {
-                self.count_contents(request_id, location, folders);
+                self.with_files(|f, cx| f.count_contents(cx, request_id, location, folders))
             }
-            Command::CancelCount => self.cancel_count(),
-            Command::Measure { request_id, location, paths } => self.measure(request_id, location, paths),
-            Command::Checksum { request_id, location, paths } => self.checksum(request_id, location, paths),
-            Command::CancelProperties { request_id } => self.cancel_properties(request_id),
+            Command::CancelCount => self.with_files(|f, cx| f.cancel_count(cx)),
+            Command::Measure { request_id, location, paths } => {
+                self.with_files(|f, cx| f.measure(cx, request_id, location, paths))
+            }
+            Command::Checksum { request_id, location, paths } => {
+                self.with_files(|f, cx| f.checksum(cx, request_id, location, paths))
+            }
+            Command::CancelProperties { request_id } => self.with_files(|f, cx| f.cancel_properties(cx, request_id)),
             Command::Copy { from, entries, to, dest_dir } => {
                 self.with_transfers(|t, cx| t.copy(cx, from, entries, to, dest_dir))
             }
@@ -623,9 +613,13 @@ impl Engine {
                 self.with_transfers(|t, cx| t.move_entries(cx, from, entries, to, dest_dir))
             }
             Command::SetSpeedLimit { bytes_per_second } => self.set_speed_limit(bytes_per_second),
-            Command::Preview { request_id, location, path } => self.preview_now(request_id, location, path),
-            Command::PreviewHint { request_id, location, path } => self.hint_preview(request_id, location, path),
-            Command::CancelPreview { slot } => self.cancel_preview(slot),
+            Command::Preview { request_id, location, path } => {
+                self.with_files(|f, cx| f.preview_now(cx, request_id, location, path))
+            }
+            Command::PreviewHint { request_id, location, path } => {
+                self.with_files(|f, cx| f.hint_preview(cx, request_id, location, path))
+            }
+            Command::CancelPreview { slot } => self.with_files(|f, cx| f.cancel_preview(cx, slot)),
             Command::ResolveConflicts { batch_id, answers } => {
                 self.with_transfers(|t, cx| t.resolve_conflicts(cx, batch_id, answers))
             }
@@ -640,8 +634,10 @@ impl Engine {
             Command::RetryRow { kind } => self.with_transfers(|t, cx| t.retry_row(cx, kind)),
             Command::ClearFinished => self.with_transfers(|t, cx| t.clear_finished_rows(cx)),
             Command::CheckForUpdate { manual } => self.check_for_update(manual),
-            Command::Search { request_id, location, root, pattern } => self.search(request_id, location, root, pattern),
-            Command::CancelSearch => self.cancel_search(),
+            Command::Search { request_id, location, root, pattern } => {
+                self.with_files(|f, cx| f.search(cx, request_id, location, root, pattern))
+            }
+            Command::CancelSearch => self.with_files(|f, cx| f.cancel_search(cx)),
             Command::ListProfiles => self.list_profiles(),
             Command::VerifyAudit => self.verify_audit(),
             Command::ReadAudit => self.read_audit(),
@@ -715,12 +711,6 @@ impl Engine {
             }
             Internal::Edit(event) => self.handle_edit_event(event),
             Internal::ImportRead { import_id, result } => self.import_read_finished(import_id, result),
-            Internal::Preview { slot, request_id, name, result } => self.finish_preview(slot, request_id, name, result),
-            Internal::PreviewRested { request_id, location, path } => {
-                if self.previews.pane.hint.take() == Some(request_id) {
-                    self.start_preview(PreviewSlot::Pane, request_id, location, path);
-                }
-            }
             Internal::KeyringProbed { available } => self.emit(Event::KeyringStatus { available }),
             Internal::AuditVerified(status) => self.emit(Event::AuditVerified(status)),
             Internal::AuditRead { records, status } => self.emit(Event::AuditRead { records, status }),

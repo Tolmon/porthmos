@@ -1,18 +1,19 @@
 use std::time::Duration;
 
+use porthmos_kernel::Location;
 use porthmos_lfs::from_os_path;
 use porthmos_vfs::VfsPath;
 
 use crate::{
     delete_prompt::count::{COUNT_LIMIT, ContentCount, Contents},
-    engine::{Command, Event, Location, testing::test_engine},
+    feature::testing::{Command, Event, TestEngine, test_engine},
 };
 
 fn counted(files: u64, folders: u64) -> Contents {
     Contents::Counted(ContentCount { files, folders, unreadable: 0, capped: false })
 }
 
-async fn next_count(t: &mut crate::engine::testing::TestEngine) -> (u64, Contents) {
+async fn next_count(t: &mut TestEngine) -> (u64, Contents) {
     loop {
         if let Event::ContentsCounted { request_id, contents } = t.next_event().await {
             return (request_id, contents);

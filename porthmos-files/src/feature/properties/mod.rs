@@ -1,18 +1,15 @@
-use crate::i18n;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 
+use porthmos_i18n as i18n;
+use porthmos_kernel::{Context, Location, Message, SessionId, tasks::Scope};
 use porthmos_vfs::{FileSystem, VfsPath};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::super::{Engine, Event, Location, RequestId, SessionId};
-use crate::{
-    Message, failure_report,
-    properties::{Digest, digest::sha256, measure::measure},
-    tasks::Scope,
-};
+use super::{Files, FilesEvents, Output, RequestId, failure_report};
+use crate::properties::{Digest, digest::sha256, measure::measure};
 
 #[derive(Default)]
 pub(crate) struct PropertiesState {
@@ -43,8 +40,8 @@ fn session_gone() -> String {
     i18n::text("common.session_disconnected")
 }
 
-async fn checksum_one(
-    fs: &dyn FileSystem, request_id: RequestId, path: &VfsPath, events: &UnboundedSender<Event>, cancel: &AtomicBool,
+async fn checksum_one<E: From<Output> + Send>(
+    fs: &dyn FileSystem, request_id: RequestId, path: &VfsPath, events: &UnboundedSender<E>, cancel: &AtomicBool,
 ) -> Option<Result<Digest, Message>> {
     let metadata = match fs.stat(path).await {
         Ok(metadata) => metadata,
@@ -56,7 +53,12 @@ async fn checksum_one(
     let bytes_total = metadata.size;
     let mut progress = |bytes_done: u64| {
         if !cancel.load(Ordering::Relaxed) {
-            let _ = events.send(Event::ChecksumProgress { request_id, path: path.clone(), bytes_done, bytes_total });
+            let _ = events.send(E::from(Output::ChecksumProgress {
+                request_id,
+                path: path.clone(),
+                bytes_done,
+                bytes_total,
+            }));
         }
     };
     match sha256(fs, path, cancel, &mut progress).await {
@@ -66,43 +68,43 @@ async fn checksum_one(
     }
 }
 
-impl Engine {
-    fn claim_properties(&mut self, request_id: RequestId, location: Location) {
+impl<E: FilesEvents> Files<E> {
+    fn claim_properties(&mut self, cx: &Context<'_>, request_id: RequestId, location: Location) {
         if self.properties.request != Some(request_id) {
-            self.stop_properties();
+            self.stop_properties(cx);
             self.properties.request = Some(request_id);
         }
         self.properties.location = Some(location);
     }
 
-    pub(crate) fn stop_properties_of(&mut self, session: SessionId) {
+    pub(crate) fn stop_properties_of(&mut self, cx: &Context<'_>, session: SessionId) {
         if self.properties.location == Some(Location::Session(session)) {
-            self.stop_properties();
+            self.stop_properties(cx);
             self.properties.clear();
         }
     }
 
-    fn stop_properties(&mut self) {
+    fn stop_properties(&mut self, cx: &Context<'_>) {
         for scope in [Scope::Measure, Scope::Checksum] {
-            self.tasks.cancel(scope);
-            self.tasks.forget(scope);
+            cx.tasks().cancel(scope);
+            cx.tasks().forget(scope);
         }
     }
 
-    pub(crate) fn measure(&mut self, request_id: RequestId, location: Location, paths: Vec<VfsPath>) {
-        self.claim_properties(request_id, location);
-        self.tasks.cancel(Scope::Measure);
-        self.tasks.forget(Scope::Measure);
-        let Some(fs) = self.fs_for(location) else {
+    pub fn measure(&mut self, cx: &Context<'_>, request_id: RequestId, location: Location, paths: Vec<VfsPath>) {
+        self.claim_properties(cx, request_id, location);
+        cx.tasks().cancel(Scope::Measure);
+        cx.tasks().forget(Scope::Measure);
+        let Some(fs) = self.fs_for(cx, location) else {
             let result = Err(failure_report(measure_failed(), &session_gone()));
-            self.emit(Event::Measured { request_id, result });
+            self.emit(Output::Measured { request_id, result });
             return;
         };
         let events = self.events.clone();
-        self.tasks.spawn("measure", Scope::Measure, move |cancel| async move {
+        cx.tasks().spawn("measure", Scope::Measure, move |cancel| async move {
             let mut progress = |measured: &_| {
                 if !cancel.load(Ordering::Relaxed) {
-                    let _ = events.send(Event::MeasureProgress { request_id, measured: *measured });
+                    let _ = events.send(E::from(Output::MeasureProgress { request_id, measured: *measured }));
                 }
             };
             let result = match measure(fs.as_ref(), &paths, &cancel, &mut progress).await {
@@ -111,24 +113,24 @@ impl Engine {
                 Err(err) => Err(failure_report(measure_failed(), &err)),
             };
             if !cancel.load(Ordering::Relaxed) {
-                let _ = events.send(Event::Measured { request_id, result });
+                let _ = events.send(E::from(Output::Measured { request_id, result }));
             }
         });
     }
 
-    pub(crate) fn checksum(&mut self, request_id: RequestId, location: Location, paths: Vec<VfsPath>) {
-        self.claim_properties(request_id, location);
-        self.tasks.cancel(Scope::Checksum);
-        self.tasks.forget(Scope::Checksum);
-        let Some(fs) = self.fs_for(location) else {
+    pub fn checksum(&mut self, cx: &Context<'_>, request_id: RequestId, location: Location, paths: Vec<VfsPath>) {
+        self.claim_properties(cx, request_id, location);
+        cx.tasks().cancel(Scope::Checksum);
+        cx.tasks().forget(Scope::Checksum);
+        let Some(fs) = self.fs_for(cx, location) else {
             for path in paths {
                 let result = Err(failure_report(checksum_failed(), &session_gone()));
-                self.emit(Event::Checksummed { request_id, path, result });
+                self.emit(Output::Checksummed { request_id, path, result });
             }
             return;
         };
         let events = self.events.clone();
-        self.tasks.spawn("checksum", Scope::Checksum, move |cancel| async move {
+        cx.tasks().spawn("checksum", Scope::Checksum, move |cancel| async move {
             let fs: Arc<dyn FileSystem> = fs;
             for path in paths {
                 let Some(result) = checksum_one(fs.as_ref(), request_id, &path, &events, &cancel).await else {
@@ -137,14 +139,14 @@ impl Engine {
                 if cancel.load(Ordering::Relaxed) {
                     return;
                 }
-                let _ = events.send(Event::Checksummed { request_id, path, result });
+                let _ = events.send(E::from(Output::Checksummed { request_id, path, result }));
             }
         });
     }
 
-    pub(crate) fn cancel_properties(&mut self, request_id: RequestId) {
+    pub fn cancel_properties(&mut self, cx: &Context<'_>, request_id: RequestId) {
         if self.properties.request == Some(request_id) {
-            self.stop_properties();
+            self.stop_properties(cx);
             self.properties.clear();
         }
     }
