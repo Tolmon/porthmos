@@ -16,6 +16,7 @@ use porthmos_exec::Exec;
 use porthmos_exec::FakeExec;
 use porthmos_ops::Subject;
 use porthmos_redact::PathRules;
+#[cfg(unix)]
 use porthmos_vfs::async_trait;
 use serde_json::Value;
 use tokio::sync::oneshot;
