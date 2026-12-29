@@ -16,16 +16,16 @@ async fn exec(server: &SshServer) -> SshExec {
 #[test]
 fn arguments_are_quoted_one_by_one_and_a_shell_line_is_left_alone() {
     let program = Command::new("echo").arg("a b").arg("it's").arg("$HOME");
-    assert_eq!(command_line(&program).unwrap(), r"'echo' 'a b' 'it'\''s' '$HOME'");
-    assert_eq!(command_line(&Command::shell("ls | wc -l")).unwrap(), "ls | wc -l");
+    assert_eq!(command_line(&program), r"'echo' 'a b' 'it'\''s' '$HOME'");
+    assert_eq!(command_line(&Command::shell("ls | wc -l")), "ls | wc -l");
 }
 
 #[test]
-fn root_is_refused_without_naming_the_arguments() {
-    let error = command_line(&Command::new("systemctl").arg("secret").privilege(Privilege::Root)).unwrap_err();
-    assert_eq!(error.code, "exec.root_unsupported");
-    assert_eq!(error.affects, "systemctl");
-    assert_eq!(error.fix.as_deref(), Some("exec.run_as_root_yourself"));
+fn a_root_command_is_handed_whole_to_sh_behind_sudo() {
+    let line = command_line(&Command::new("echo").arg("it's; rm -rf /").privilege(Privilege::Root));
+    let (wrapper, command) = line.rsplit_once(" sh ").expect("the wrapper and the command");
+    assert!(wrapper.starts_with("sh -c ") && wrapper.contains("sudo -n -- sh -c"), "{wrapper}");
+    assert_eq!(command, porthmos_vfs::shell_quote(r"'echo' 'it'\''s; rm -rf /'"));
 }
 
 #[tokio::test]
@@ -58,17 +58,6 @@ async fn a_missing_program_is_a_status_not_an_error() {
     let output = exec.run(&Command::new("porthmos-no-such-program")).await.unwrap();
 
     assert_eq!(output.status, Some(127));
-}
-
-#[tokio::test]
-async fn root_is_refused_before_a_channel_is_opened() {
-    let server = SshServer::start(Default::default()).await;
-    let exec = exec(&server).await;
-
-    let error = exec.run(&Command::new("true").privilege(Privilege::Root)).await.unwrap_err();
-
-    assert_eq!(error.code, "exec.root_unsupported");
-    assert_eq!(server.started_commands(), 0);
 }
 
 #[tokio::test]

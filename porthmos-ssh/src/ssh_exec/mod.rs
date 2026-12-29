@@ -14,7 +14,7 @@ use crate::{
 const MAX_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Runs commands on the other end of an SSH connection, one exec channel per command.
-// shortcut: Root is refused, not wrapped in sudo; the decision page does not say how remote elevation works.
+/// [`Privilege::Root`] runs through `sudo -n` unless the login is root already; sudo never asks for a password.
 pub struct SshExec {
     session: Arc<Session>,
 }
@@ -25,8 +25,7 @@ impl SshExec {
     }
 
     async fn open(&self, command: &Command) -> Result<ExecChannel, ExecError> {
-        let line = command_line(command)?;
-        open_exec(&self.session, &line).await.map_err(|error| {
+        open_exec(&self.session, &command_line(command)).await.map_err(|error| {
             Error::new("exec.ssh_channel_failed").cause(error).affects(describe(command)).fix("exec.check_connection")
         })
     }
@@ -40,17 +39,21 @@ impl SshExec {
     }
 }
 
+/// Runs `$1` as root. A script of its own, because the server's login shell may not be `sh`.
+const AS_ROOT: &str = r#"if [ "$(id -u)" -eq 0 ]; then exec sh -c "$1"; else exec sudo -n -- sh -c "$1"; fi"#;
+
 /// The single line the server's shell runs: a program and its arguments are quoted one by one.
-fn command_line(command: &Command) -> Result<String, ExecError> {
-    if command.privilege == Privilege::Root {
-        return Err(Error::new("exec.root_unsupported").affects(describe(command)).fix("exec.run_as_root_yourself"));
-    }
-    Ok(match &command.invocation {
+fn command_line(command: &Command) -> String {
+    let line = match &command.invocation {
         Invocation::Program { program, args } => {
             std::iter::once(program).chain(args).map(|word| shell_quote(word)).collect::<Vec<_>>().join(" ")
         }
         Invocation::Shell(line) => line.clone(),
-    })
+    };
+    match command.privilege {
+        Privilege::Normal => line,
+        Privilege::Root => format!("sh -c {} sh {}", shell_quote(AS_ROOT), shell_quote(&line)),
+    }
 }
 
 /// Names the command in `affects`: the program, never its arguments (they may hold secrets).
