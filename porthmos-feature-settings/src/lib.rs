@@ -1,6 +1,12 @@
-//! The settings feature, engine half: the saved `[gui]` values, colour schemes and `theme.toml`, and what a
-//! frontend does with updates. The desktop half lives in `porthmos-gui`.
+//! The settings feature without a UI toolkit: the saved `[gui]` values, colour schemes and `theme.toml`, the state
+//! of the settings screen and the command palette, and what a frontend does with updates. The widgets live in
+//! `porthmos-gui`.
 
+pub mod palette;
+pub mod platform;
 pub mod preferences;
+pub mod refresh;
 pub mod theme;
+pub mod typed;
 pub mod update;
+pub mod view_state;

@@ -1,24 +1,15 @@
 use std::time::Duration;
 
 use porthmos_core::{RefreshSetting, RefreshSettings, RefreshTab};
+pub use porthmos_feature_settings::refresh::{ALL, setting};
 
 const FAILING_FLOOR: Duration = Duration::from_secs(30);
-
-pub const ALL: [RefreshTab; 3] = [RefreshTab::Health, RefreshTab::Services, RefreshTab::Ports];
 
 pub fn index(tab: RefreshTab) -> usize {
     match tab {
         RefreshTab::Health => 0,
         RefreshTab::Services => 1,
         RefreshTab::Ports => 2,
-    }
-}
-
-pub fn setting(settings: &RefreshSettings, tab: RefreshTab) -> &RefreshSetting {
-    match tab {
-        RefreshTab::Health => &settings.health,
-        RefreshTab::Services => &settings.services,
-        RefreshTab::Ports => &settings.ports,
     }
 }
 
