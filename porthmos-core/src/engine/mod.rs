@@ -76,10 +76,6 @@ pub(crate) enum Internal {
         attempt: u32,
     },
     Edit(handlers::EditEvent),
-    ImportRead {
-        import_id: u64,
-        result: Result<crate::import::ImportPlan, crate::import::ImportError>,
-    },
     KeyringProbed {
         available: bool,
     },
@@ -226,7 +222,7 @@ pub(crate) struct Engine {
     history: handlers::HistoryLog,
     edit: handlers::EditState,
     keyring: handlers::KeyringState,
-    import: handlers::ImportState,
+    import: porthmos_connections::import::feature::Import,
     #[cfg_attr(not(feature = "update"), allow(dead_code))]
     update: handlers::UpdateEngine,
 }
@@ -338,7 +334,7 @@ impl Engine {
             history: handlers::HistoryLog::new(parts.history),
             edit: handlers::EditState::new(parts.edit),
             keyring: handlers::KeyringState::default(),
-            import: handlers::ImportState::default(),
+            import: Default::default(),
             update: handlers::UpdateEngine::new(
                 parts.update,
                 parts.update_record,
@@ -654,7 +650,6 @@ impl Engine {
                 self.reopen_progressed(&name);
             }
             Internal::Edit(event) => self.handle_edit_event(event),
-            Internal::ImportRead { import_id, result } => self.import_read_finished(import_id, result),
             Internal::KeyringProbed { available } => self.emit(Event::KeyringStatus { available }),
             Internal::AuditVerified(status) => self.emit(Event::AuditVerified(status)),
             Internal::AuditRead { records, status } => self.emit(Event::AuditRead { records, status }),

@@ -1,4 +1,5 @@
-//! Connections without a UI: saved profiles and their labels, the file they are kept in, when each was last used, the connections tree, and the secrets that go with them; and what
+//! Connections without a UI: saved profiles and their labels, the file they are kept in, when each was last used, the connections tree, the secrets that go with them, and importing
+//! connections from other programs; and what
 //! connecting, testing, watching and retrying a connection need that does not involve the engine.
 //!
 //! `porthmos-core` re-exports all of this.
@@ -8,6 +9,7 @@ use porthmos_storage::{paths::Paths, persist};
 
 pub mod connections_tree;
 pub mod health;
+pub mod import;
 pub mod last_used;
 pub mod policy_name;
 pub mod profiles;

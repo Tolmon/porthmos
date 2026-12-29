@@ -1,13 +1,14 @@
 pub(crate) mod clean;
 pub(crate) mod escape;
+pub mod feature;
 pub(crate) mod filezilla;
 mod finish;
 mod location;
 pub(crate) mod proxy;
 pub(crate) mod putty;
 mod read;
-#[cfg(test)]
-pub(crate) mod testing;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub(crate) mod winscp;
 
 pub use location::{default_location, default_location_here, path_from_text};
@@ -156,6 +157,17 @@ impl fmt::Display for ImportError {
 }
 
 impl std::error::Error for ImportError {}
+
+impl From<ImportError> for porthmos_error::Error {
+    fn from(error: ImportError) -> Self {
+        use porthmos_error::Error;
+        match error {
+            ImportError::TooLarge => Error::new("import.too_large"),
+            ImportError::Unreadable(cause) => Error::new("import.unreadable").cause(cause),
+            ImportError::WrongFormat(key) => Error::new("import.wrong_format").cause(key),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests;
