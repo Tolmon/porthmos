@@ -3,10 +3,8 @@ use crate::VfsPath;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
-use crate::{
-    Answer, ErrorKind, FileKind, FileSystem, Prompter, Protocol, ProtocolError, Question, SearchEvent, SearchQuery,
-    ShellSize, Target, walk_search,
-};
+
+use crate::{ErrorKind, FileKind, FileSystem, ProtocolError, SearchEvent, SearchQuery, ShellSize, walk_search};
 
 #[tokio::test]
 async fn stat_follows_symlinks_and_read_dir_does_not() {
@@ -128,63 +126,12 @@ async fn a_search_result_carries_the_modified_time_of_the_listing() {
     assert_eq!(entry.modified, Some(1_700_000_000));
 }
 
-struct Scripted(Option<Answer>);
-
-#[async_trait::async_trait]
-impl Prompter for Scripted {
-    async fn ask(&mut self, _question: Question) -> Option<Answer> {
-        self.0.take()
-    }
-}
-
-fn target(password: Option<&str>) -> Target {
-    Target {
-        name: "srv".into(),
-        host: "h".into(),
-        port: 2222,
-        username: "u".into(),
-        password: password.map(str::to_string),
-        options: Default::default(),
-    }
-}
-
-#[tokio::test]
-async fn fake_protocol_asks_for_a_missing_password_and_reports_cancel() {
-    let protocol = FakeProtocol::new(FakeFs::new()).requiring_password("s3cret");
-    let error = protocol.connect(&target(None), &mut Scripted(None)).await.err().unwrap();
-    assert_eq!(error.kind(), ErrorKind::Cancelled);
-}
-
-#[tokio::test]
-async fn fake_protocol_rejects_a_wrong_password() {
-    let protocol = FakeProtocol::new(FakeFs::new()).requiring_password("s3cret");
-    let answer = Some(Answer::Password("nope".into()));
-    let error = protocol.connect(&target(None), &mut Scripted(answer)).await.err().unwrap();
-    assert_eq!(error.kind(), ErrorKind::AuthRejected);
-}
-
-#[tokio::test]
-async fn fake_protocol_accepts_a_saved_password_without_asking() {
-    let protocol = FakeProtocol::new(FakeFs::new()).requiring_password("s3cret");
-    assert!(protocol.connect(&target(Some("s3cret")), &mut Scripted(None)).await.is_ok());
-}
-
 #[tokio::test]
 async fn a_failing_home_reports_permission_denied() {
     let fs = FakeFs::new();
     fs.fail_home();
     let error = fs.home().await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
-}
-
-#[test]
-fn a_fake_protocol_can_take_another_id_and_form() {
-    let mut form = crate::ConnectionForm::standard(21);
-    form.host.label = "Server";
-    let protocol = FakeProtocol::new(FakeFs::new()).with_id("ftp").with_form(form.clone());
-
-    assert_eq!(protocol.id(), "ftp");
-    assert_eq!(protocol.connection_form(), form);
 }
 
 #[tokio::test]
@@ -271,26 +218,6 @@ async fn by_default_a_sized_write_is_a_plain_write() {
 #[test]
 fn by_default_a_file_system_has_no_transfer_limit() {
     assert_eq!(OnlyWrites(FakeFs::new()).transfer_limit(), None);
-}
-
-#[tokio::test]
-async fn the_fake_protocol_remembers_the_target_it_was_given() {
-    let protocol = FakeProtocol::new(FakeFs::new());
-    assert!(protocol.seen_target().is_none());
-
-    protocol.connect(&target(Some("pw")), &mut Scripted(None)).await.unwrap();
-
-    assert_eq!(protocol.seen_target().and_then(|seen| seen.password).as_deref(), Some("pw"));
-}
-
-#[test]
-fn with_discovered_targets_are_returned_by_discover() {
-    let protocol = FakeProtocol::new(FakeFs::new()).with_discovered(vec![target(None)]);
-
-    let names: Vec<String> =
-        protocol.discover(&crate::Environment::default()).unwrap().into_iter().map(|found| found.name).collect();
-
-    assert_eq!(names, vec![target(None).name]);
 }
 
 #[tokio::test]
@@ -421,57 +348,6 @@ fn handles_count_the_live_clones_of_the_filesystem() {
     assert_eq!(fs.handles(), before + 1);
     drop(clone);
     assert_eq!(fs.handles(), before);
-}
-
-#[tokio::test]
-async fn a_declined_trust_question_cancels_the_fake_connect() {
-    struct Declining(Vec<Question>);
-    #[async_trait::async_trait]
-    impl Prompter for Declining {
-        async fn ask(&mut self, question: Question) -> Option<Answer> {
-            self.0.push(question);
-            None
-        }
-    }
-    let target = Target {
-        name: "t".into(),
-        host: "h".into(),
-        port: 22,
-        username: "u".into(),
-        password: None,
-        options: Default::default(),
-    };
-    let mut prompter = Declining(Vec::new());
-
-    let host_key = FakeProtocol::new(FakeFs::new()).asking_to_trust_host_key("ssh-ed25519", "SHA256:abc");
-    assert_eq!(host_key.connect(&target, &mut prompter).await.err().unwrap().kind(), ErrorKind::Cancelled);
-    let certificate = FakeProtocol::new(FakeFs::new()).asking_to_trust_certificate("AA:BB", "CN=x");
-    assert_eq!(certificate.connect(&target, &mut prompter).await.err().unwrap().kind(), ErrorKind::Cancelled);
-
-    assert!(matches!(prompter.0[0], Question::TrustHostKey { .. }));
-    assert!(matches!(prompter.0[1], Question::TrustCertificate { .. }));
-}
-
-#[tokio::test]
-async fn failing_with_uses_the_given_kind() {
-    let protocol = FakeProtocol::new(FakeFs::new()).failing_with(ErrorKind::AuthRejected, "no");
-    let target = Target {
-        name: "t".into(),
-        host: "h".into(),
-        port: 22,
-        username: "u".into(),
-        password: None,
-        options: Default::default(),
-    };
-    struct Never;
-    #[async_trait::async_trait]
-    impl Prompter for Never {
-        async fn ask(&mut self, _: Question) -> Option<Answer> {
-            None
-        }
-    }
-
-    assert_eq!(protocol.connect(&target, &mut Never).await.err().unwrap().kind(), ErrorKind::AuthRejected);
 }
 
 #[tokio::test]
@@ -919,242 +795,4 @@ async fn ending_the_incoming_side_closes_the_receiver_without_marking_the_listen
 
     assert!(listener.incoming.recv().await.is_none());
     assert!(!remote.closed());
-}
-
-fn output(text: &str) -> crate::CommandOutput {
-    crate::CommandOutput { stdout: text.as_bytes().to_vec(), stderr: Vec::new(), status: Some(0) }
-}
-
-#[tokio::test]
-async fn the_default_file_system_has_no_runner() {
-    assert!(FakeFs::new().runner().is_none());
-}
-
-#[tokio::test]
-async fn a_fake_with_a_runner_hands_it_out() {
-    let runner = crate::testing::FakeRunner::new();
-    runner.push(Ok(output("hello")));
-    let fs = FakeFs::new().with_runner(runner.clone());
-
-    let answered = fs.runner().expect("a runner").run("echo hello").await.unwrap();
-
-    assert_eq!(answered.stdout, b"hello");
-}
-
-#[tokio::test]
-async fn the_fake_runner_answers_in_order_then_repeats_the_last() {
-    use crate::CommandRunner;
-    let runner = crate::testing::FakeRunner::new();
-    runner.push(Ok(output("one")));
-    runner.push(Ok(output("two")));
-
-    let mut seen = Vec::new();
-    for _ in 0..4 {
-        seen.push(String::from_utf8(runner.run("x").await.unwrap().stdout).unwrap());
-    }
-
-    assert_eq!(seen, ["one", "two", "two", "two"]);
-}
-
-#[tokio::test]
-async fn the_fake_runner_records_every_command() {
-    use crate::CommandRunner;
-    let runner = crate::testing::FakeRunner::new();
-    runner.push(Ok(output("")));
-
-    runner.run("first").await.unwrap();
-    runner.run("second").await.unwrap();
-
-    assert_eq!(runner.commands(), ["first", "second"]);
-    assert_eq!(runner.calls(), 2);
-}
-
-#[tokio::test]
-async fn a_hanging_fake_runner_never_answers() {
-    use crate::CommandRunner;
-    let runner = crate::testing::FakeRunner::new();
-    runner.push(Ok(output("late")));
-    runner.hang();
-
-    let waited = tokio::time::timeout(std::time::Duration::from_millis(100), runner.run("slow")).await;
-
-    assert!(waited.is_err());
-    assert_eq!(runner.run("again").await.unwrap().stdout, b"late");
-}
-
-#[tokio::test]
-async fn an_error_answer_is_returned_as_an_error_and_repeats() {
-    use crate::CommandRunner;
-    let runner = crate::testing::FakeRunner::new();
-    runner.push(Err(ProtocolError::new(ErrorKind::Connect, "channel refused")));
-
-    for _ in 0..2 {
-        let error = runner.run("x").await.expect_err("an error");
-        assert_eq!(error.kind(), ErrorKind::Connect);
-        assert!(error.to_string().contains("channel refused"), "{error}");
-    }
-}
-
-#[tokio::test]
-async fn a_runner_with_nothing_queued_answers_with_an_empty_success() {
-    use crate::CommandRunner;
-    let runner = crate::testing::FakeRunner::new();
-
-    let answered = runner.run("x").await.unwrap();
-
-    assert_eq!(answered, crate::CommandOutput::default());
-}
-
-#[tokio::test]
-async fn a_responder_answers_from_the_command_text_and_beats_the_queue() {
-    use crate::CommandRunner;
-    let runner = crate::testing::FakeRunner::new();
-    runner.push(Ok(output("queued")));
-    runner.respond_with(|command| Ok(output(&command.to_uppercase())));
-
-    let answered = runner.run("abc").await.unwrap();
-
-    assert_eq!(answered.stdout, b"ABC");
-    assert_eq!(runner.commands(), ["abc"]);
-}
-
-#[tokio::test]
-async fn input_sent_to_a_command_is_what_the_responder_and_the_record_see() {
-    use crate::CommandRunner;
-    let runner = crate::testing::FakeRunner::new();
-    runner.respond_with(|text| Ok(output(&text.to_uppercase())));
-
-    let answered = runner.run_with_input("sh -s", b"echo hi\n").await.unwrap();
-
-    assert_eq!(answered.stdout, b"ECHO HI\n");
-    assert_eq!(runner.commands(), ["echo hi\n"]);
-    assert_eq!(runner.shells(), ["sh -s"]);
-}
-
-#[tokio::test]
-async fn a_plain_run_has_no_input_and_is_recorded_as_its_own_shell() {
-    use crate::CommandRunner;
-    let runner = crate::testing::FakeRunner::new();
-
-    runner.run("uptime").await.unwrap();
-
-    assert_eq!(runner.commands(), ["uptime"]);
-    assert_eq!(runner.shells(), ["uptime"]);
-}
-
-#[tokio::test]
-async fn a_scripted_stream_yields_its_chunks_then_eof_and_resolves_ended() {
-    use crate::testing::ScriptedStream;
-    use crate::{CommandRunner, StreamEnd};
-    let runner = crate::testing::FakeRunner::new();
-    let end = StreamEnd { status: Some(3), stderr: b"boom".to_vec() };
-    runner.push_stream(ScriptedStream {
-        chunks: vec![b"one\n".to_vec(), b"two\n".to_vec()],
-        delay: None,
-        end: end.clone(),
-    });
-
-    let stream = runner.open_stream("sh -s", b"script").await.unwrap();
-    let mut output = stream.output;
-    let mut text = Vec::new();
-    output.read_to_end(&mut text).await.unwrap();
-
-    assert_eq!(text, b"one\ntwo\n");
-    assert_eq!(stream.ended.await.unwrap(), end);
-    assert_eq!(runner.shells(), ["sh -s"]);
-    assert_eq!(runner.commands(), ["script"]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_scripted_stream_waits_between_chunks() {
-    use crate::testing::ScriptedStream;
-    use crate::{CommandRunner, StreamEnd};
-    let runner = crate::testing::FakeRunner::new();
-    runner.push_stream(ScriptedStream {
-        chunks: vec![b"a".to_vec(), b"b".to_vec()],
-        delay: Some(std::time::Duration::from_secs(60)),
-        end: StreamEnd::default(),
-    });
-
-    let mut stream = runner.open_stream("x", &[]).await.unwrap();
-    let mut first = [0u8; 1];
-    stream.output.read_exact(&mut first).await.unwrap();
-
-    assert_eq!(&first, b"a");
-    let started = tokio::time::Instant::now();
-    let early = tokio::time::timeout(std::time::Duration::from_secs(59), stream.output.read_exact(&mut first)).await;
-    assert!(early.is_err());
-    stream.output.read_exact(&mut first).await.unwrap();
-    assert_eq!(&first, b"b");
-    assert!(started.elapsed() >= std::time::Duration::from_secs(60));
-}
-
-#[tokio::test]
-async fn dropping_a_scripted_stream_sets_the_closed_flag() {
-    use crate::testing::ScriptedStream;
-    use crate::{CommandRunner, StreamEnd};
-    let runner = crate::testing::FakeRunner::new();
-    let first = runner.push_stream(ScriptedStream {
-        chunks: vec![b"a".to_vec()],
-        delay: Some(std::time::Duration::from_secs(60)),
-        end: StreamEnd::default(),
-    });
-    let second = runner.push_stream(ScriptedStream {
-        chunks: vec![b"b".to_vec()],
-        delay: Some(std::time::Duration::from_secs(60)),
-        end: StreamEnd::default(),
-    });
-
-    let stream = runner.open_stream("x", &[]).await.unwrap();
-    let kept = runner.open_stream("x", &[]).await.unwrap();
-    assert!(!first.load(std::sync::atomic::Ordering::SeqCst));
-    drop(stream);
-
-    assert!(first.load(std::sync::atomic::Ordering::SeqCst));
-    assert!(!second.load(std::sync::atomic::Ordering::SeqCst));
-    drop(kept);
-    assert!(second.load(std::sync::atomic::Ordering::SeqCst));
-}
-
-#[tokio::test]
-async fn open_stream_records_the_command_or_its_input_like_run_with_input() {
-    use crate::CommandRunner;
-    let runner = crate::testing::FakeRunner::new();
-
-    drop(runner.open_stream("uptime", &[]).await.unwrap());
-    drop(runner.open_stream("sh -s", b"script").await.unwrap());
-
-    assert_eq!(runner.commands(), ["uptime", "script"]);
-    assert_eq!(runner.shells(), ["uptime", "sh -s"]);
-}
-
-#[tokio::test]
-async fn a_scripted_open_failure_is_returned_once_in_order() {
-    use crate::{CommandRunner, ErrorKind, ProtocolError, testing::ScriptedStream};
-    let runner = crate::testing::FakeRunner::new();
-    runner.push_stream_failure(ProtocolError::new(ErrorKind::Unsupported, "no exec"));
-    runner.push_stream(ScriptedStream { chunks: Vec::new(), delay: None, end: crate::StreamEnd::default() });
-
-    let refused = runner.open_stream("sh -s", b"script").await.err().unwrap();
-    assert_eq!(refused.kind(), ErrorKind::Unsupported);
-    assert!(refused.to_string().contains("no exec"), "{refused}");
-    assert!(runner.open_stream("sh -s", b"script").await.is_ok());
-    assert_eq!(runner.calls(), 2);
-}
-
-#[tokio::test]
-async fn the_default_open_stream_is_unsupported() {
-    use crate::{CommandOutput, CommandRunner};
-    struct Plain;
-    #[crate::async_trait]
-    impl CommandRunner for Plain {
-        async fn run_with_input(&self, _: &str, _: &[u8]) -> Result<CommandOutput, ProtocolError> {
-            Ok(CommandOutput::default())
-        }
-    }
-
-    let error = Plain.open_stream("x", &[]).await.err().unwrap();
-
-    assert_eq!(error.kind(), ErrorKind::Unsupported);
-    assert_eq!(error.to_string(), "this connection can't follow a command");
 }

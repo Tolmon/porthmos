@@ -10,8 +10,8 @@ use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use crate::{
-    CommandRunner, DirItem, Entry, ErrorKind, FileKind, FileSystem, Metadata, NameRules, PortForwarder, ProtocolError,
-    Reader, ShellSize, ShellStream, VfsPath, Writer,
+    DirItem, Entry, ErrorKind, FileKind, FileSystem, Metadata, NameRules, PortForwarder, ProtocolError, Reader,
+    ShellSize, ShellStream, VfsPath, Writer,
 };
 
 #[derive(Debug, Clone)]
@@ -109,7 +109,6 @@ pub struct FakeFs {
     shell_sizes: Option<Arc<Mutex<Vec<ShellSize>>>>,
     shell_commands: Arc<Mutex<Vec<String>>>,
     forwarder: Option<Arc<dyn PortForwarder>>,
-    runner: Option<Arc<dyn CommandRunner>>,
 }
 
 impl Default for FakeFs {
@@ -133,7 +132,6 @@ impl FakeFs {
             shell_sizes: None,
             shell_commands: Arc::default(),
             forwarder: None,
-            runner: None,
         };
         fs.dir("/home/user");
         fs
@@ -146,11 +144,6 @@ impl FakeFs {
 
     pub fn with_forwarder(mut self, forwarder: Arc<dyn PortForwarder>) -> Self {
         self.forwarder = Some(forwarder);
-        self
-    }
-
-    pub fn with_runner(mut self, runner: Arc<dyn CommandRunner>) -> Self {
-        self.runner = Some(runner);
         self
     }
 
@@ -420,10 +413,6 @@ impl FileSystem for FakeFs {
 
     fn forwarder(&self) -> Option<Arc<dyn PortForwarder>> {
         self.forwarder.clone()
-    }
-
-    fn runner(&self) -> Option<Arc<dyn CommandRunner>> {
-        self.runner.clone()
     }
 
     fn can_open_shell(&self) -> bool {
