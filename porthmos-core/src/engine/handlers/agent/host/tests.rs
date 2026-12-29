@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::Recorded;
 use std::{sync::Arc, time::Duration};
 
 use porthmos_agent::CancelHandle;
@@ -6,7 +7,7 @@ use porthmos_broker::{
     ArgumentError, Consent, ConsentAnswer, ConsentRequest, DenyReason, Policy, Registry, Risk, Tool, ToolContext,
     ToolError, ToolOutput,
 };
-use porthmos_vfs::{CommandOutput, testing::FakeRunner};
+use porthmos_exec::{CommandOutput, FakeExec};
 use serde_json::{Value, json};
 
 use super::*;
@@ -59,16 +60,16 @@ fn broker(registry: Registry, sink: Arc<RecordingSink>) -> Arc<Broker> {
     Arc::new(Broker::new(registry, Policy::default(), sink, Arc::new(NeverConsent), Duration::from_secs(1)))
 }
 
-fn reading_runner() -> Arc<FakeRunner> {
-    let runner = FakeRunner::new();
-    runner.respond_with(|command| {
+fn reading_runner() -> Arc<FakeExec> {
+    let runner = FakeExec::new();
+    runner.respond_to_text(|command| {
         let stdout = if command.starts_with("p=") { format!("{FILE_PATH}\n") } else { "notes\n".to_string() };
         Ok(CommandOutput { stdout: stdout.into_bytes(), stderr: Vec::new(), status: Some(0) })
     });
     runner
 }
 
-fn host(broker: Arc<Broker>, tier: Option<Tier>, runner: Arc<FakeRunner>) -> CoreToolHost {
+fn host(broker: Arc<Broker>, tier: Option<Tier>, runner: Arc<FakeExec>) -> CoreToolHost {
     let rules = PathRules::default();
     CoreToolHost::new(broker, "box".to_string(), tier, Mode::Auto, runner, rules, Arc::new(NeverConsent))
 }
@@ -174,7 +175,7 @@ async fn cancelling_the_token_cancels_the_broker_call() {
 
     let call = host.call("read_file", json!({"path": FILE_PATH}), token);
     let cancel = async {
-        while runner.calls() == 0 {
+        while runner.calls().is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         handle.cancel();

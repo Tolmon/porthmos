@@ -1,4 +1,5 @@
-use porthmos_vfs::{Answer, ErrorKind, Prompter, ProtocolError, Question};
+use porthmos_protocol::{Answer, Prompter, Question};
+use porthmos_vfs::{ErrorKind, ProtocolError};
 
 use crate::{KnownCertificates, TrustProblem};
 

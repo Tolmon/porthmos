@@ -1,7 +1,9 @@
 use crate::i18n;
+use porthmos_protocol::Connected;
 use std::sync::Arc;
 
-use porthmos_vfs::{ErrorKind, FileSystem, OptionKind, Protocol, ShellInvocation, Target, VfsPath};
+use porthmos_protocol::{OptionKind, Protocol, Target};
+use porthmos_vfs::{ErrorKind, ShellInvocation, VfsPath};
 
 use super::{
     super::{
@@ -69,7 +71,7 @@ impl Engine {
             return;
         };
         let (preserves_times, embedded_shell) = (live.fs.can_set_modified(), live.fs.can_open_shell());
-        let can_exec = live.fs.runner().is_some();
+        let can_exec = live.exec.is_some();
         self.emit(Event::SessionCapabilities { session, preserves_times, embedded_shell, can_exec });
     }
 
@@ -131,7 +133,12 @@ impl Engine {
         self.tasks.spawn("connect", Scope::Background, move |_| async move {
             let target = secured_target(&entry, &secret_keys, &secrets).await;
             let done = match protocol.connect(&target, &mut prompter).await {
-                Ok(fs) => Internal::Connected { entry, protocol, fs, typed: prompter.typed.take() },
+                Ok(connected) => Internal::Connected {
+                    entry,
+                    protocol,
+                    connected: Box::new(connected),
+                    typed: prompter.typed.take(),
+                },
                 Err(err) => {
                     tracing::debug!("{err:?}");
                     tracing::warn!("connecting to {}: {err}", entry.name);
@@ -146,7 +153,7 @@ impl Engine {
     }
 
     pub(crate) fn finish_connect(
-        &mut self, entry: ConnectionEntry, protocol: Arc<dyn Protocol>, fs: Arc<dyn FileSystem>,
+        &mut self, entry: ConnectionEntry, protocol: Arc<dyn Protocol>, connected: Connected,
         typed: Option<TypedPassword>,
     ) {
         self.book.connecting.remove(&entry.name);
@@ -156,7 +163,10 @@ impl Engine {
         }
         let session = self.book.allocate_id();
         let name = entry.name.clone();
-        self.book.sessions.insert(session, LiveSession { name: name.clone(), entry, protocol, fs });
+        self.book.sessions.insert(
+            session,
+            LiveSession { name: name.clone(), entry, protocol, fs: connected.fs, exec: connected.exec },
+        );
         let shell_available = self.shell_target(session).is_some_and(|target| {
             self.book.sessions[&session].protocol.shell_command(&target, &self.host.env).is_some()
         });

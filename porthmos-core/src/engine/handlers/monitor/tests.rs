@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::{Recorded, exec_error};
 use std::{
     sync::{
         Arc,
@@ -6,11 +7,9 @@ use std::{
     time::Duration,
 };
 
+use porthmos_exec::{CommandOutput, Exec, FakeExec};
 use porthmos_monitor::{SHELL_COMMAND, change_script};
-use porthmos_vfs::{
-    CommandOutput, CommandRunner, ErrorKind, ProtocolError, async_trait,
-    testing::{FakeFs, FakeRunner},
-};
+use porthmos_vfs::async_trait;
 use tokio::time::{Instant, timeout};
 
 use crate::{
@@ -55,7 +54,7 @@ fn linux_output(command: &str, uid: u32, call: usize) -> String {
     )
 }
 
-fn success(text: String) -> Result<CommandOutput, ProtocolError> {
+fn success(text: String) -> Result<CommandOutput, porthmos_exec::ExecError> {
     Ok(CommandOutput { stdout: text.into_bytes(), stderr: Vec::new(), status: Some(0) })
 }
 
@@ -64,15 +63,17 @@ fn is_probe(command: &str) -> bool {
 }
 
 struct Server {
-    runner: Arc<FakeRunner>,
+    runner: Arc<FakeExec>,
     probes: Arc<AtomicUsize>,
 }
 
-fn server(uid: u32, other: impl Fn(&str) -> Result<CommandOutput, ProtocolError> + Send + Sync + 'static) -> Server {
-    let runner = FakeRunner::new();
+fn server(
+    uid: u32, other: impl Fn(&str) -> Result<CommandOutput, porthmos_exec::ExecError> + Send + Sync + 'static,
+) -> Server {
+    let runner = FakeExec::new();
     let probes = Arc::new(AtomicUsize::new(0));
     let counter = probes.clone();
-    runner.respond_with(move |command| {
+    runner.respond_to_text(move |command| {
         if is_probe(command) {
             success(linux_output(command, uid, counter.fetch_add(1, Ordering::SeqCst) + 1))
         } else {
@@ -86,8 +87,8 @@ fn plain(uid: u32) -> Server {
     server(uid, |_| success(String::new()))
 }
 
-fn connect(t: &mut TestEngine, runner: Arc<dyn porthmos_vfs::CommandRunner>) -> SessionId {
-    t.add_session_with("prod", Arc::new(FakeFs::new().with_runner(runner)))
+fn connect(t: &mut TestEngine, runner: Arc<dyn porthmos_exec::Exec>) -> SessionId {
+    t.add_exec_session("prod", runner)
 }
 
 async fn next_state(t: &mut TestEngine) -> MonitorState {
@@ -147,7 +148,7 @@ fn start(t: &mut TestEngine, session: SessionId) {
     t.engine.handle_command(Command::StartMonitor { session });
 }
 
-fn commands_not_probes(runner: &FakeRunner) -> Vec<String> {
+fn commands_not_probes(runner: &FakeExec) -> Vec<String> {
     runner.commands().into_iter().filter(|command| !is_probe(command)).collect()
 }
 
@@ -350,10 +351,10 @@ async fn a_session_without_a_runner_is_unavailable_and_never_fetches() {
 #[tokio::test(start_paused = true)]
 async fn a_non_linux_server_is_unavailable_and_is_not_fetched_again() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
-    runner.respond_with(move |command| {
+    runner.respond_to_text(move |command| {
         counter.fetch_add(1, Ordering::SeqCst);
         let t = token_of(command);
         success(format!("@@{t}:os\nDarwin\n@@{t}:end\n"))
@@ -376,17 +377,13 @@ async fn a_non_linux_server_is_unavailable_and_is_not_fetched_again() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
-fn flaky(failing: impl Fn(usize) -> bool + Send + Sync + 'static) -> (Arc<FakeRunner>, Arc<AtomicUsize>) {
-    let runner = FakeRunner::new();
+fn flaky(failing: impl Fn(usize) -> bool + Send + Sync + 'static) -> (Arc<FakeExec>, Arc<AtomicUsize>) {
+    let runner = FakeExec::new();
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
-    runner.respond_with(move |command| {
+    runner.respond_to_text(move |command| {
         let call = counter.fetch_add(1, Ordering::SeqCst) + 1;
-        if failing(call) {
-            Err(ProtocolError::new(ErrorKind::Connect, "channel refused"))
-        } else {
-            success(linux_output(command, 1000, call))
-        }
+        if failing(call) { Err(exec_error("channel refused")) } else { success(linux_output(command, 1000, call)) }
     });
     (runner, calls)
 }
@@ -466,8 +463,10 @@ async fn a_success_resets_the_failure_count() {
 struct Stalled(AtomicUsize);
 
 #[async_trait]
-impl CommandRunner for Stalled {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Stalled {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         std::future::pending().await
     }
@@ -494,7 +493,7 @@ async fn disconnect_and_a_lost_session_stop_the_fetch() {
     let first = plain(1000);
     let one = connect(&mut t, first.runner.clone());
     let second = plain(1000);
-    let two = t.add_session_with("other", Arc::new(FakeFs::new().with_runner(second.runner.clone())));
+    let two = t.add_exec_session("other", second.runner.clone());
     start(&mut t, one);
     start(&mut t, two);
     next_snapshot(&mut t).await;
@@ -530,7 +529,7 @@ async fn restart_after_stop_fetches_again_with_a_fresh_sample() {
 }
 
 async fn with_snapshot(
-    uid: u32, other: impl Fn(&str) -> Result<CommandOutput, ProtocolError> + Send + Sync + 'static,
+    uid: u32, other: impl Fn(&str) -> Result<CommandOutput, porthmos_exec::ExecError> + Send + Sync + 'static,
 ) -> (TestEngine, Server, SessionId) {
     let mut t = test_engine();
     let fake = server(uid, other);
@@ -651,7 +650,9 @@ async fn a_signal_without_a_started_monitor_is_refused() {
     assert!(fake.runner.commands().is_empty());
 }
 
-fn failure(status: u32, stderr: &str) -> impl Fn(&str) -> Result<CommandOutput, ProtocolError> + Send + Sync + 'static {
+fn failure(
+    status: u32, stderr: &str,
+) -> impl Fn(&str) -> Result<CommandOutput, porthmos_exec::ExecError> + Send + Sync + 'static {
     let stderr = stderr.to_string();
     move |_| Ok(CommandOutput { stdout: Vec::new(), stderr: stderr.clone().into_bytes(), status: Some(status) })
 }
@@ -713,8 +714,10 @@ struct Slow {
 }
 
 #[async_trait]
-impl CommandRunner for Slow {
-    async fn run_with_input(&self, _shell: &str, input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Slow {
+    async fn run_with_input(
+        &self, _shell: &porthmos_exec::Command, input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.most.fetch_max(now, Ordering::SeqCst);
         self.starts.lock().unwrap().push(Instant::now());

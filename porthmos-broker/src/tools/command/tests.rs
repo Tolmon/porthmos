@@ -1,4 +1,5 @@
 use porthmos_ops::{Mode, OWNER_ROLE, Subject};
+use porthmos_protocol::testing::Recorded;
 use serde_json::json;
 
 use super::*;
@@ -104,7 +105,7 @@ async fn unknown_and_hostile_arguments_are_rejected_without_echoing_values() {
         let error = format!("{:?} {}", RunCommand.preview(&arguments), RunCommand.preview(&arguments).unwrap_err());
         assert!(!error.contains(&secret) && !error.contains("xxxx"), "{error:.80}");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]

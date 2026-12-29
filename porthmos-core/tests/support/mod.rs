@@ -1,7 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
 use porthmos_core::{Command, Core, CoreHandle, Event, Paths};
-use porthmos_vfs::testing::{FakeFs, FakeProtocol};
+use porthmos_protocol::testing::FakeProtocol;
+use porthmos_vfs::testing::FakeFs;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 pub struct Harness {

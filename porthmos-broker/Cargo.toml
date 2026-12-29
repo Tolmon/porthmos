@@ -8,6 +8,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+porthmos-exec.workspace = true
 similar.workspace = true
 porthmos-vfs.workspace = true
 porthmos-audit.workspace = true
@@ -20,6 +21,7 @@ async-trait.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+porthmos-protocol = { workspace = true, features = ["testing"] }
 chrono.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

@@ -66,8 +66,8 @@ fn common_network_failures_are_said_in_plain_words() {
 async fn every_protocol_says_a_closed_port_in_plain_words() {
     struct Silent;
     #[porthmos_vfs::async_trait]
-    impl porthmos_vfs::Prompter for Silent {
-        async fn ask(&mut self, _: porthmos_vfs::Question) -> Option<porthmos_vfs::Answer> {
+    impl porthmos_protocol::Prompter for Silent {
+        async fn ask(&mut self, _: porthmos_protocol::Question) -> Option<porthmos_protocol::Answer> {
             None
         }
     }
@@ -76,7 +76,7 @@ async fn every_protocol_says_a_closed_port_in_plain_words() {
     let paths = crate::paths::Paths::in_dir(folder.path());
     let mut raw = Vec::new();
     for protocol in crate::builtin_protocols(&paths) {
-        let target = porthmos_vfs::Target {
+        let target = porthmos_protocol::Target {
             name: "web".to_string(),
             host: "127.0.0.1".to_string(),
             port,

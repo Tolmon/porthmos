@@ -8,12 +8,14 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+porthmos-exec.workspace = true
+porthmos-protocol = { workspace = true, features = ["ssh"] }
 porthmos-ssh.workspace = true
-porthmos-exec-runner.workspace = true
 porthmos-vfs.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+porthmos-protocol = { workspace = true, features = ["ssh", "testing"] }
 porthmos-vfs = { workspace = true, features = ["testing"] }
 porthmos-lfs.workspace = true
 porthmos-ssh = { workspace = true, features = ["testing"] }

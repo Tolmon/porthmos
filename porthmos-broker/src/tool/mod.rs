@@ -1,8 +1,8 @@
 use std::fmt;
 
 use async_trait::async_trait;
+use porthmos_exec::Exec;
 use porthmos_redact::PathRules;
-use porthmos_vfs::CommandRunner;
 use serde_json::Value;
 
 use crate::arguments::{ArgumentError, Arguments};
@@ -11,7 +11,7 @@ use porthmos_ops::Risk;
 use porthmos_ops::{Caution, caution, elevates};
 
 pub struct ToolContext<'a> {
-    pub runner: &'a dyn CommandRunner,
+    pub runner: &'a dyn Exec,
     pub rules: &'a PathRules,
     pub desk: Option<&'a dyn Desk>,
 }

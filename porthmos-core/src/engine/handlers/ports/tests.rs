@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::{Recorded, exec_error};
 use std::{
     sync::{
         Arc,
@@ -6,11 +7,9 @@ use std::{
     time::Duration,
 };
 
+use porthmos_exec::{CommandOutput, Exec, FakeExec};
 use porthmos_monitor::POLL_TIMEOUT;
-use porthmos_vfs::{
-    CommandOutput, CommandRunner, ErrorKind, ProtocolError, async_trait,
-    testing::{FakeFs, FakeRunner},
-};
+use porthmos_vfs::async_trait;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::{
@@ -34,25 +33,25 @@ fn linux_output(input: &str) -> String {
     format!("@@{t}:os\nLinux\n@@{t}:uid\n1000\n@@{t}:end\n")
 }
 
-fn success(text: String) -> Result<CommandOutput, ProtocolError> {
+fn success(text: String) -> Result<CommandOutput, porthmos_exec::ExecError> {
     Ok(CommandOutput { stdout: text.into_bytes(), stderr: Vec::new(), status: Some(0) })
 }
 
-fn refused() -> Result<CommandOutput, ProtocolError> {
-    Err(ProtocolError::new(ErrorKind::Connect, "channel refused"))
+fn refused() -> Result<CommandOutput, porthmos_exec::ExecError> {
+    Err(exec_error("channel refused"))
 }
 
 fn counting(
-    answer: impl Fn(&str, usize) -> Result<CommandOutput, ProtocolError> + Send + Sync + 'static,
-) -> (Arc<FakeRunner>, Arc<AtomicUsize>) {
-    let runner = FakeRunner::new();
+    answer: impl Fn(&str, usize) -> Result<CommandOutput, porthmos_exec::ExecError> + Send + Sync + 'static,
+) -> (Arc<FakeExec>, Arc<AtomicUsize>) {
+    let runner = FakeExec::new();
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = calls.clone();
-    runner.respond_with(move |input| answer(input, counter.fetch_add(1, Ordering::SeqCst) + 1));
+    runner.respond_to_text(move |input| answer(input, counter.fetch_add(1, Ordering::SeqCst) + 1));
     (runner, calls)
 }
 
-fn healthy() -> (Arc<FakeRunner>, Arc<AtomicUsize>) {
+fn healthy() -> (Arc<FakeExec>, Arc<AtomicUsize>) {
     counting(|input, _| success(linux_output(input)))
 }
 
@@ -62,8 +61,10 @@ struct Slow {
 }
 
 #[async_trait]
-impl CommandRunner for Slow {
-    async fn run_with_input(&self, _command: &str, input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Slow {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         sleep(self.delay).await;
         success(linux_output(&String::from_utf8_lossy(input)))
@@ -73,15 +74,17 @@ impl CommandRunner for Slow {
 struct Stalled(AtomicUsize);
 
 #[async_trait]
-impl CommandRunner for Stalled {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Stalled {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         std::future::pending().await
     }
 }
 
-fn connect(t: &mut TestEngine, runner: Arc<dyn CommandRunner>) -> SessionId {
-    t.add_session_with("prod", Arc::new(FakeFs::new().with_runner(runner)))
+fn connect(t: &mut TestEngine, runner: Arc<dyn Exec>) -> SessionId {
+    t.add_exec_session("prod", runner)
 }
 
 fn start(t: &mut TestEngine, session: SessionId) {
@@ -190,7 +193,7 @@ async fn a_second_start_while_started_does_not_fetch_again_but_replays_unavailab
         let t = token_of(input);
         success(format!("@@{t}:os\nDarwin\n@@{t}:end\n"))
     });
-    let other = t.add_session_with("mac", Arc::new(FakeFs::new().with_runner(darwin)));
+    let other = t.add_exec_session("mac", darwin);
     start(&mut t, other);
     next_state(&mut t).await;
     start(&mut t, other);
@@ -304,7 +307,7 @@ async fn stop_and_disconnect_discard_a_late_result() {
     let slow = Arc::new(Slow { calls: AtomicUsize::new(0), delay: Duration::from_secs(5) });
     let other_slow = Arc::new(Slow { calls: AtomicUsize::new(0), delay: Duration::from_secs(5) });
     let one = connect(&mut t, slow.clone());
-    let two = t.add_session_with("other", Arc::new(FakeFs::new().with_runner(other_slow.clone())));
+    let two = t.add_exec_session("other", other_slow.clone());
     start(&mut t, one);
     start(&mut t, two);
     let stale = Internal::Ports { session: one, generation: 0, update: PortsUpdate::Failed("late".into()) };

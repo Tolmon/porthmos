@@ -12,6 +12,8 @@ mod session_book;
 mod transfer_work;
 
 use crate::i18n;
+use porthmos_exec::Exec;
+use porthmos_protocol::Connected;
 use std::{
     path::PathBuf,
     sync::{Arc, atomic::AtomicU64},
@@ -28,7 +30,8 @@ pub use event::{
 };
 pub use features::ListedContainers;
 use host::Host;
-use porthmos_vfs::{Environment, FileSystem, Protocol, VfsPath};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::{Environment, FileSystem, VfsPath};
 use prompter::PendingQuestions;
 pub(crate) type Reporter = porthmos_kernel::Reporter<Event>;
 use session_book::SessionBook;
@@ -84,7 +87,7 @@ pub(crate) enum Internal {
     Connected {
         entry: ConnectionEntry,
         protocol: Arc<dyn Protocol>,
-        fs: Arc<dyn FileSystem>,
+        connected: Box<Connected>,
         typed: Option<prompter::TypedPassword>,
     },
     ConnectFailed {
@@ -298,6 +301,7 @@ pub(crate) struct LiveSession {
     entry: ConnectionEntry,
     protocol: Arc<dyn Protocol>,
     fs: Arc<dyn FileSystem>,
+    exec: Option<Arc<dyn Exec>>,
 }
 
 struct SearchState {
@@ -749,7 +753,9 @@ impl Engine {
 
     pub(crate) fn handle_internal(&mut self, done: Internal) {
         match done {
-            Internal::Connected { entry, protocol, fs, typed } => self.finish_connect(entry, protocol, fs, typed),
+            Internal::Connected { entry, protocol, connected, typed } => {
+                self.finish_connect(entry, protocol, *connected, typed)
+            }
             Internal::ReconnectDue { name, attempt } => self.reconnect_due(name, attempt),
             Internal::ProcessChanged { session, ended } => {
                 if let Some(pid) = ended {

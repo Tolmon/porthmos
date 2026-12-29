@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::{Recorded, exec_error};
 use std::{
     sync::{
         Arc,
@@ -7,10 +8,9 @@ use std::{
 };
 
 use porthmos_audit::{Verdict, verify};
-use porthmos_vfs::{
-    CommandOutput, CommandRunner, ErrorKind, ProtocolError, async_trait,
-    testing::{FakeFs, FakeProtocol, FakeRunner},
-};
+use porthmos_exec::{CommandOutput, Exec, FakeExec};
+use porthmos_protocol::testing::FakeProtocol;
+use porthmos_vfs::{ErrorKind, async_trait, testing::FakeFs};
 use tokio::{
     sync::Semaphore,
     time::{Instant, timeout},
@@ -39,21 +39,23 @@ fn snip(name: &str, command: &str) -> Snippet {
     Snippet { name: name.to_string(), command: command.to_string(), ..Snippet::default() }
 }
 
-fn ok(stdout: &str) -> Result<CommandOutput, ProtocolError> {
+fn ok(stdout: &str) -> Result<CommandOutput, porthmos_exec::ExecError> {
     Ok(CommandOutput { stdout: stdout.as_bytes().to_vec(), stderr: Vec::new(), status: Some(0) })
 }
 
-fn answering(text: &'static str) -> Arc<FakeRunner> {
-    let runner = FakeRunner::new();
-    runner.respond_with(move |_| ok(text));
+fn answering(text: &'static str) -> Arc<FakeExec> {
+    let runner = FakeExec::new();
+    runner.respond_to_text(move |_| ok(text));
     runner
 }
 
 struct Stalled;
 
 #[async_trait]
-impl CommandRunner for Stalled {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Stalled {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         std::future::pending().await
     }
 }
@@ -73,8 +75,10 @@ impl Gate {
 struct Parked(Arc<Gate>);
 
 #[async_trait]
-impl CommandRunner for Parked {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Parked {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         let now = self.0.running.fetch_add(1, Ordering::SeqCst) + 1;
         self.0.peak.fetch_max(now, Ordering::SeqCst);
         self.0.release.acquire().await.unwrap().forget();
@@ -83,8 +87,8 @@ impl CommandRunner for Parked {
     }
 }
 
-fn session(t: &mut TestEngine, name: &str, runner: Arc<dyn CommandRunner>) -> SessionId {
-    t.add_session_with(name, Arc::new(FakeFs::new().with_runner(runner)))
+fn session(t: &mut TestEngine, name: &str, runner: Arc<dyn Exec>) -> SessionId {
+    t.add_exec_session(name, runner)
 }
 
 fn seen(events: &[Event]) -> Vec<Seen> {
@@ -169,8 +173,8 @@ fn connectable(rows: &[(&str, &str)], protocols: Vec<FakeProtocol>) -> TestEngin
     t
 }
 
-fn sftp(runner: Arc<dyn CommandRunner>) -> FakeProtocol {
-    FakeProtocol::new(FakeFs::new().with_runner(runner)).with_id("sftp")
+fn sftp(runner: Arc<dyn Exec>) -> FakeProtocol {
+    FakeProtocol::new(FakeFs::new()).with_exec(runner).with_id("sftp")
 }
 
 fn sessions_named(t: &TestEngine, name: &str) -> usize {
@@ -273,11 +277,11 @@ async fn delete_removes_and_publishes() {
 #[tokio::test]
 async fn run_sends_exactly_the_resolved_command_to_each_runner_and_returns_each_result() {
     let mut t = test_engine();
-    let (one, two) = (FakeRunner::new(), FakeRunner::new());
-    one.respond_with(|_| {
+    let (one, two) = (FakeExec::new(), FakeExec::new());
+    one.respond_to_text(|_| {
         Ok(CommandOutput { stdout: b"one out".to_vec(), stderr: b"one err".to_vec(), status: Some(3) })
     });
-    two.respond_with(|_| ok("two out"));
+    two.respond_to_text(|_| ok("two out"));
     session(&mut t, "one", one.clone());
     session(&mut t, "two", two.clone());
 
@@ -309,9 +313,9 @@ async fn each_target_reports_started_before_it_finishes() {
 #[tokio::test]
 async fn output_over_the_cap_is_cut_on_a_character_boundary_and_counts_what_is_hidden() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     let big = "é".repeat(150 * 1024);
-    runner.respond_with(move |_| ok(&big));
+    runner.respond_to_text(move |_| ok(&big));
     session(&mut t, "one", runner);
 
     run(&mut t, 1, "x", &["one"]);
@@ -327,8 +331,8 @@ async fn output_over_the_cap_is_cut_on_a_character_boundary_and_counts_what_is_h
 #[tokio::test]
 async fn invalid_utf8_is_replaced_and_not_fatal() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.respond_with(|_| {
+    let runner = FakeExec::new();
+    runner.respond_to_text(|_| {
         Ok(CommandOutput { stdout: vec![b'a', 0xff, 0xfe, b'b'], stderr: Vec::new(), status: Some(0) })
     });
     session(&mut t, "one", runner);
@@ -342,8 +346,8 @@ async fn invalid_utf8_is_replaced_and_not_fatal() {
 #[tokio::test]
 async fn control_and_hidden_characters_are_stripped_but_lines_and_tabs_stay() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.respond_with(|_| ok("a\u{1b}[31mb\r\nc\td\u{202e}e\u{0}f"));
+    let runner = FakeExec::new();
+    runner.respond_to_text(|_| ok("a\u{1b}[31mb\r\nc\td\u{202e}e\u{0}f"));
     session(&mut t, "one", runner);
 
     run(&mut t, 1, "x", &["one"]);
@@ -370,8 +374,8 @@ async fn a_target_times_out_on_its_own_and_the_others_finish_at_once() {
 #[tokio::test]
 async fn a_failing_target_does_not_hide_the_others() {
     let mut t = test_engine();
-    let broken = FakeRunner::new();
-    broken.respond_with(|_| Err(ProtocolError::new(ErrorKind::Connect, "channel refused")));
+    let broken = FakeExec::new();
+    broken.respond_to_text(|_| Err(exec_error("channel refused")));
     session(&mut t, "broken", broken);
     session(&mut t, "fine", answering("fine out"));
 
@@ -406,7 +410,7 @@ async fn duplicate_names_in_one_request_run_once() {
     let events = pump(&mut t, |events| finals(events) == 1).await;
     let rest = quiet(&mut t, Duration::from_millis(50)).await;
 
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
     assert_eq!(finals(&events) + finals(&rest), 1);
 }
 
@@ -429,7 +433,7 @@ async fn two_sessions_of_one_connection_use_the_newest_once() {
     run(&mut t, 1, "x", &["one"]);
     let events = seen(&pump(&mut t, |events| finals(events) == 1).await);
 
-    assert_eq!((old.calls(), new.calls()), (0, 1));
+    assert_eq!((old.calls().len(), new.calls().len()), (0, 1));
     assert_eq!(finished(&events, "one").stdout, "new");
 }
 
@@ -580,7 +584,7 @@ async fn a_command_starts_as_soon_as_its_own_connection_is_up() {
 async fn a_failed_connect_reports_its_reason_and_the_next_target_still_runs() {
     let runner = answering("fine");
     let failing = FakeProtocol::new(FakeFs::new()).with_id("sftp").failing_connect("no route to host");
-    let working = FakeProtocol::new(FakeFs::new().with_runner(runner.clone())).with_id("scp");
+    let working = FakeProtocol::new(FakeFs::new()).with_exec(runner.clone()).with_id("scp");
     let mut t = connectable(&[("down", "sftp"), ("up", "scp")], vec![failing, working]);
 
     run(&mut t, 1, "x", &["down", "up"]);
@@ -591,7 +595,7 @@ async fn a_failed_connect_reports_its_reason_and_the_next_target_still_runs() {
         other => panic!("{other:?}"),
     }
     assert!(matches!(for_connection(&events, "up").last(), Some(SnippetOutcome::Finished(_))));
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[tokio::test]
@@ -619,7 +623,7 @@ async fn cancelling_a_run_drops_targets_still_waiting_to_connect() {
     assert_eq!(for_connection(&cancelled, "a").last(), Some(&SnippetOutcome::Cancelled));
     assert_eq!(for_connection(&cancelled, "b").last(), Some(&SnippetOutcome::Cancelled));
     assert_eq!(started(&later), 0);
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
     assert_eq!(sessions_named(&t, "b"), 0);
 }
 
@@ -635,7 +639,7 @@ async fn a_target_being_connected_elsewhere_is_waited_for_and_not_connected_twic
 
     assert!(matches!(for_connection(&events, "a").last(), Some(SnippetOutcome::Finished(_))));
     assert_eq!(sessions_named(&t, "a"), 1);
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
@@ -700,8 +704,8 @@ async fn a_name_that_is_not_saved_is_a_connect_failure() {
 async fn snippet_run_goes_through_the_broker_not_the_runner_directly() {
     let mut t = test_engine();
     t.engine.open_audit();
-    let runner = FakeRunner::new();
-    runner.respond_with(|_| ok("out"));
+    let runner = FakeExec::new();
+    runner.respond_to_text(|_| ok("out"));
     session(&mut t, "one", runner.clone());
 
     run(&mut t, 1, "echo 'a b' ; true", &["one"]);

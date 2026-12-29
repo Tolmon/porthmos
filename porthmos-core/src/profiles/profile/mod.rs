@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use porthmos_vfs::Target;
+use porthmos_protocol::Target;
 use serde::{Deserialize, Serialize};
 
 use super::{

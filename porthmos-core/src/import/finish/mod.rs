@@ -1,7 +1,7 @@
 use crate::i18n;
 use std::{collections::HashSet, sync::Arc};
 
-use porthmos_vfs::{OptionKind, Protocol};
+use porthmos_protocol::{OptionKind, Protocol};
 
 use super::{Candidate, ImportRow, Verdict};
 

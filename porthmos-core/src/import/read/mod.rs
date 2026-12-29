@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
 };
 
-use porthmos_vfs::Protocol;
+use porthmos_protocol::Protocol;
 
 use super::{
     ImportError, ImportPlan, ImportRow, ImportSource, MAX_INPUT_BYTES, Verdict, clean, escape, filezilla,

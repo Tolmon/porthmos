@@ -1,6 +1,6 @@
 use std::{collections::HashSet, fs, path::Path, sync::Arc};
 
-use porthmos_vfs::Protocol;
+use porthmos_protocol::Protocol;
 
 use super::*;
 use crate::import::{

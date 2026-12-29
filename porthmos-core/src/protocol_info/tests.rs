@@ -1,4 +1,5 @@
-use porthmos_vfs::testing::{FakeFs, FakeProtocol};
+use porthmos_protocol::testing::FakeProtocol;
+use porthmos_vfs::testing::FakeFs;
 
 use super::*;
 
@@ -32,7 +33,13 @@ fn the_defaults_are_an_empty_description_and_no_limits_note() {
 }
 
 fn info(id: &'static str, description: &'static str, limits_note: Option<&'static str>) -> ProtocolInfo {
-    ProtocolInfo { id, display_name: "Name", description, limits_note, form: porthmos_vfs::ConnectionForm::standard(1) }
+    ProtocolInfo {
+        id,
+        display_name: "Name",
+        description,
+        limits_note,
+        form: porthmos_protocol::ConnectionForm::standard(1),
+    }
 }
 
 #[test]

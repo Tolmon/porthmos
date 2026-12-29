@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use porthmos_vfs::{Choice, OptionKind, Protocol};
+use porthmos_protocol::{Choice, OptionKind, Protocol};
 
 use super::*;
 

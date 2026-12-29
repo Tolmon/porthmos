@@ -2,7 +2,8 @@ mod support;
 
 use std::sync::Arc;
 
-use porthmos_vfs::{FileSystem, Protocol, VfsPath};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::{FileSystem, VfsPath};
 use porthmos_webdav::WebDav;
 use support::{Auth, Options, Quirk, Server, USER};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -15,7 +16,7 @@ async fn open(options: Options) -> (Server, Arc<dyn FileSystem>, tempfile::TempD
         Auth::Basic(password) | Auth::BasicForWrites(password) | Auth::Digest(password) => (USER, Some(password)),
     };
     let target = support::target(server.port, username, password);
-    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap();
+    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap().fs;
     (server, fs, dir)
 }
 
@@ -148,7 +149,8 @@ async fn an_upload_slower_than_the_timeout_completes() {
         .with_timeout(std::time::Duration::from_millis(300))
         .connect(&support::target(server.port, "", None), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     let mut writer = fs.open_write(&VfsPath::new("/slow"), 0).await.unwrap();
     for _ in 0..4 {

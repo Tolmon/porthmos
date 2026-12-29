@@ -1,4 +1,4 @@
-use porthmos_vfs::CommandOutput;
+use porthmos_exec::CommandOutput;
 
 use super::{failed, plain_text, run};
 use crate::quote::shell_quote;

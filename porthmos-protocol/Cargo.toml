@@ -1,0 +1,23 @@
+[package]
+name = "porthmos-protocol"
+description = "The connection model: a protocol, the fields it asks for, its prompts and what connecting gives"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[features]
+ssh = ["dep:porthmos-ssh"]
+testing = ["porthmos-vfs/testing", "dep:porthmos-error"]
+
+[dependencies]
+porthmos-error = { workspace = true, optional = true }
+porthmos-exec.workspace = true
+porthmos-ssh = { workspace = true, optional = true }
+porthmos-vfs.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+porthmos-error.workspace = true
+porthmos-vfs = { workspace = true, features = ["testing"] }

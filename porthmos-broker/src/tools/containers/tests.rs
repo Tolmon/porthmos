@@ -1,4 +1,5 @@
 use porthmos_ops::{OWNER_ROLE, Subject};
+use porthmos_protocol::testing::Recorded;
 use serde_json::json;
 
 use super::*;
@@ -88,7 +89,7 @@ async fn a_bad_container_name_or_line_count_runs_nothing() {
         assert_eq!(failure(run(&ReadContainerLogs, &runner, refused).await), "the arguments are not valid");
     }
     assert_eq!(failure(run(&ListContainers, &runner, json!({"status": "up"})).await), "the arguments are not valid");
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -102,7 +103,7 @@ async fn no_access_says_docker_needs_sudo() {
 
     let runner = answering_bytes(Some(1), denied.as_bytes(), b"");
     assert_eq!(failure(run(&ReadContainerLogs, &runner, json!({"container": "web"})).await), NEEDS_SUDO);
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[tokio::test]

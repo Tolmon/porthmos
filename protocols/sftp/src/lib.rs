@@ -5,22 +5,22 @@ mod subsystem;
 
 use std::sync::Arc;
 
-use porthmos_ssh::{ConnectOptions, DEFAULT_PORT, Session};
-use porthmos_vfs::{
-    ConnectionForm, Environment, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
-    ShellInvocation, Target, async_trait,
-};
+use porthmos_protocol::{Connected, ConnectionForm, OptionField, OptionKind, Prompter, Protocol, Target};
+use porthmos_ssh::{ConnectOptions, DEFAULT_PORT, Session, SshExec};
+use porthmos_vfs::{Environment, ErrorKind, ProtocolError, ShellInvocation, async_trait};
 
 use crate::fs::SftpFs;
 
 pub struct Sftp;
 
-async fn start_sftp(session: Session) -> Result<Arc<dyn FileSystem>, ProtocolError> {
+async fn start_sftp(session: Session) -> Result<Connected, ProtocolError> {
     let sftp = subsystem::open_sftp(&session).await.map_err(|err| {
         // A plain `.into()` hides the root error from `downcast_ref` on the `source()` chain.
         ProtocolError::new(ErrorKind::SessionStart, err.reallocate_into_boxed_dyn_error_without_backtrace())
     })?;
-    Ok(Arc::new(SftpFs::new(Arc::new(session), Arc::new(sftp))))
+    let session = Arc::new(session);
+    let exec = Arc::new(SshExec::new(session.clone()));
+    Ok(Connected { fs: Arc::new(SftpFs::new(session, Arc::new(sftp))), exec: Some(exec) })
 }
 
 #[async_trait]
@@ -49,27 +49,25 @@ impl Protocol for Sftp {
             required: false,
             kind: OptionKind::Text { default: "" },
         });
-        form.options.push(porthmos_ssh::PROXY_JUMP_FIELD);
-        form.options.push(porthmos_ssh::PROXY_FIELD);
-        form.options.push(porthmos_ssh::PROXY_USER_FIELD);
-        form.options.push(porthmos_ssh::PROXY_PASSWORD_FIELD);
-        form.options.push(porthmos_ssh::PROXY_COMMAND_FIELD);
+        form.options.push(porthmos_protocol::ssh::PROXY_JUMP_FIELD);
+        form.options.push(porthmos_protocol::ssh::PROXY_FIELD);
+        form.options.push(porthmos_protocol::ssh::PROXY_USER_FIELD);
+        form.options.push(porthmos_protocol::ssh::PROXY_PASSWORD_FIELD);
+        form.options.push(porthmos_protocol::ssh::PROXY_COMMAND_FIELD);
         form
     }
 
     fn discover(&self, env: &Environment) -> Result<Vec<Target>, ProtocolError> {
-        porthmos_ssh::discover(env)
+        porthmos_protocol::ssh::discover(env)
     }
 
-    async fn connect(
-        &self, target: &Target, prompter: &mut dyn Prompter,
-    ) -> Result<Arc<dyn FileSystem>, ProtocolError> {
-        let session = porthmos_ssh::connect(target, prompter, &ConnectOptions::default()).await?;
+    async fn connect(&self, target: &Target, prompter: &mut dyn Prompter) -> Result<Connected, ProtocolError> {
+        let session = porthmos_protocol::ssh::connect(target, prompter, &ConnectOptions::default()).await?;
         start_sftp(session).await
     }
 
     fn shell_command(&self, target: &Target, env: &Environment) -> Option<ShellInvocation> {
-        Some(porthmos_ssh::shell_command(target, env))
+        Some(porthmos_protocol::ssh::shell_command(target, env))
     }
 }
 

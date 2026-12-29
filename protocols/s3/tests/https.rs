@@ -1,7 +1,8 @@
 mod support;
 
+use porthmos_protocol::{Answer, Protocol, Question, Target};
 use porthmos_s3::S3;
-use porthmos_vfs::{Answer, ErrorKind, Protocol, Question, Target, VfsPath};
+use porthmos_vfs::{ErrorKind, VfsPath};
 use support::{BUCKET, Options, SECRET};
 
 fn https_target(port: u16) -> Target {
@@ -21,7 +22,7 @@ async fn a_self_signed_certificate_is_asked_once_then_trusted_silently() {
 
     assert!(matches!(first.asked.as_slice(), [Question::TrustCertificate { port, .. }] if *port == server.port));
     let mut second = support::answers(vec![]);
-    let fs = S3::new(store).connect(&https_target(server.port), &mut second).await.unwrap();
+    let fs = S3::new(store).connect(&https_target(server.port), &mut second).await.unwrap().fs;
     assert!(second.asked.is_empty());
     assert_eq!(fs.read_dir(&VfsPath::new("/")).await.unwrap()[0].name, "secret.txt");
 }

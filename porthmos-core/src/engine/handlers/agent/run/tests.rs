@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::Recorded;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -6,13 +7,11 @@ use std::{
 
 use porthmos_agent::{FailureKind, ToolOutcome};
 use porthmos_audit::{Outcome, Record};
+use porthmos_exec::{CommandOutput, FakeExec};
 use porthmos_provider::{
     Block, Endpoint, ModelInfo, Provider, Script, ScriptedProvider, Secret, StopReason, TurnEvent,
 };
-use porthmos_vfs::{
-    CommandOutput,
-    testing::{FakeFs, FakeRunner},
-};
+use porthmos_vfs::testing::FakeFs;
 use serde_json::json;
 
 use super::*;
@@ -60,9 +59,9 @@ fn reads_the_file() -> Script {
     ])
 }
 
-fn answering_reads() -> Arc<FakeRunner> {
-    let runner = FakeRunner::new();
-    runner.respond_with(|command| {
+fn answering_reads() -> Arc<FakeExec> {
+    let runner = FakeExec::new();
+    runner.respond_to_text(|command| {
         let stdout = if command.starts_with("p=") { format!("{FILE_PATH}\n") } else { FILE_TEXT.to_string() };
         Ok(CommandOutput { stdout: stdout.into_bytes(), stderr: Vec::new(), status: Some(0) })
     });
@@ -94,7 +93,7 @@ fn seed(t: &TestEngine, name: &str, environment: Option<&str>, local_model_only:
 struct Rig {
     t: TestEngine,
     provider: ScriptedProvider,
-    runner: Arc<FakeRunner>,
+    runner: Arc<FakeExec>,
     session: SessionId,
     keys: Arc<Mutex<Vec<String>>>,
     kinds: Arc<Mutex<Vec<ProviderKind>>>,
@@ -104,7 +103,7 @@ fn rig_on(mut t: TestEngine, scripts: Vec<Script>, environment: Option<&str>, lo
     t.engine.open_audit();
     seed(&t, "box", environment, false);
     let runner = answering_reads();
-    let session = t.add_session_with("box", Arc::new(FakeFs::new().with_runner(runner.clone())));
+    let session = t.add_exec_session("box", runner.clone());
     let provider = ScriptedProvider::new(ProviderKind::Anthropic, locality, scripts);
     let keys = Arc::new(Mutex::new(Vec::new()));
     let kinds = Arc::new(Mutex::new(Vec::new()));
@@ -234,7 +233,7 @@ async fn a_full_run_calls_a_tool_through_the_real_broker_and_answers() {
         ] if name == "read_file" && text == "the disk is fine"),
         "{seen:?}"
     );
-    assert_eq!(rig.runner.calls(), 2);
+    assert_eq!(rig.runner.calls().len(), 2);
     assert_eq!(
         trail(&rig.t),
         [
@@ -286,7 +285,7 @@ async fn a_send_from_another_session_is_refused() {
     send(&mut rig.t, rig.session, "first");
     until_done(&mut rig.t).await;
     seed(&rig.t, "other", None, false);
-    let other = rig.t.add_session_with("other", Arc::new(FakeFs::new().with_runner(answering_reads())));
+    let other = rig.t.add_exec_session("other", answering_reads());
 
     assert_refused_before_anything(&mut rig, other, refusal("agent.session_mismatch")).await;
 }
@@ -399,7 +398,7 @@ async fn an_unreadable_profile_store_asks_like_production() {
     let (card, ..) = next_card(&mut rig.t, None).await;
 
     assert!(matches!(card.ask, ApprovalAsk::Run { .. }), "{card:?}");
-    assert_eq!(rig.runner.calls(), 0);
+    assert_eq!(rig.runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -481,7 +480,7 @@ async fn a_reused_agent_id_after_disconnect_ignores_the_old_runs_late_events() {
         Internal::AgentEvent { agent: AGENT, event: AgentEvent::Finished(FinishReason::Cancelled), .. }
     ));
     rig.t.drain();
-    let session = rig.t.add_session_with("box", Arc::new(FakeFs::new().with_runner(answering_reads())));
+    let session = rig.t.add_exec_session("box", answering_reads());
     send(&mut rig.t, session, "second");
     rig.t.engine.handle_internal(late);
 
@@ -830,7 +829,7 @@ async fn on_a_dev_host_the_gate_releases_the_result_without_a_review_record() {
             if !text.as_str().is_empty()),
         "{events:?}"
     );
-    assert_eq!(rig.runner.calls(), 2);
+    assert_eq!(rig.runner.calls().len(), 2);
     assert!(later_requests_hold_the_file_text(&rig.provider));
     assert!(reviews(&rig.t).is_empty());
 }
@@ -901,7 +900,7 @@ async fn a_refused_first_send_does_not_bind_the_agent_to_its_session() {
     let session = rig.session;
     assert_refused_before_anything(&mut rig, session, no_key.clone()).await;
     seed(&rig.t, "other", None, false);
-    let other = rig.t.add_session_with("other", Arc::new(FakeFs::new().with_runner(answering_reads())));
+    let other = rig.t.add_exec_session("other", answering_reads());
 
     assert_refused_before_anything(&mut rig, other, no_key).await;
 }
@@ -1506,7 +1505,7 @@ async fn nothing_runs_on_prod_until_the_command_is_approved() {
 
     assert_eq!((card.connection.as_str(), card.tool.as_str()), ("box", "read_file"));
     assert!(command_of(&card).contains(FILE_PATH), "{}", command_of(&card));
-    assert_eq!(rig.runner.calls(), 0);
+    assert_eq!(rig.runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -1520,7 +1519,7 @@ async fn nothing_reaches_the_provider_until_the_result_is_approved() {
     assert!(
         matches!(&card.ask, ApprovalAsk::Send { provider, truncated: false, .. } if provider.kind() == ProviderKind::Anthropic)
     );
-    assert_eq!(rig.runner.calls(), 2);
+    assert_eq!(rig.runner.calls().len(), 2);
     assert_eq!(rig.provider.turn_count(), 1);
 }
 
@@ -1557,7 +1556,7 @@ async fn declining_the_command_runs_nothing_and_the_run_continues() {
     let events = until_done(&mut rig.t).await;
 
     assert_eq!(tool_outcomes(&events), [ToolOutcome::Failed(FailureKind::Declined)]);
-    assert_eq!(rig.runner.calls(), 0);
+    assert_eq!(rig.runner.calls().len(), 0);
     assert_eq!(rig.provider.turn_count(), 2);
     assert!(trail(&rig.t).contains(&step("read_file", Outcome::Declined)));
 }
@@ -1590,7 +1589,7 @@ async fn an_unanswered_card_is_refused_after_20_minutes_and_the_run_goes_on() {
     assert!(events.iter().any(|event| matches!(event, Event::AgentApprovalExpired { agent: AGENT })), "{events:?}");
     assert!(cleared(&events));
     assert_eq!(tool_outcomes(&events), [ToolOutcome::Failed(FailureKind::Declined)]);
-    assert_eq!(rig.runner.calls(), 0);
+    assert_eq!(rig.runner.calls().len(), 0);
     assert_eq!(rig.provider.turn_count(), 2);
 }
 
@@ -1618,7 +1617,7 @@ async fn stop_and_disconnect_discard_the_cards_and_run_and_send_nothing() {
         for at_send in [false, true] {
             let mut rig = one_read();
             let card = if at_send { send_card(&mut rig).await } else { run_card(&mut rig).await };
-            let ran = rig.runner.calls();
+            let ran = rig.runner.calls().len();
 
             if disconnect {
                 rig.t.engine.handle_command(Command::Disconnect { session: rig.session });
@@ -1634,7 +1633,7 @@ async fn stop_and_disconnect_discard_the_cards_and_run_and_send_nothing() {
             pump(&mut rig.t);
 
             assert!(cleared(&events), "{disconnect} {at_send} {events:?}");
-            assert_eq!(rig.runner.calls(), ran, "{disconnect} {at_send}");
+            assert_eq!(rig.runner.calls().len(), ran, "{disconnect} {at_send}");
             assert_eq!(rig.provider.turn_count(), 1, "{disconnect} {at_send}");
             if at_send {
                 let outcomes: Vec<Outcome> = reviews(&rig.t).iter().map(|record| record.outcome).collect();
@@ -1667,7 +1666,7 @@ async fn a_stale_or_repeated_answer_approves_nothing() {
     });
     tokio::time::sleep(Duration::from_millis(50)).await;
     pump(&mut rig.t);
-    assert_eq!(rig.runner.calls(), 0);
+    assert_eq!(rig.runner.calls().len(), 0);
 
     decide(&mut rig.t, &card, true);
     decide(&mut rig.t, &card, true);
@@ -1720,7 +1719,7 @@ async fn an_answer_for_one_connection_never_answers_another() {
     let mut rig = prod_rig(vec![reads_the_file(), reads_the_file(), answer("done"), answer("done")]);
     seed(&rig.t, "other", Some("prod"), false);
     let other_runner = answering_reads();
-    let second = rig.t.add_session_with("other", Arc::new(FakeFs::new().with_runner(other_runner.clone())));
+    let second = rig.t.add_exec_session("other", other_runner.clone());
     let first_card = run_card(&mut rig).await;
     rig.t.engine.handle_command(Command::AgentSend {
         agent: AGENT + 1,
@@ -1743,7 +1742,7 @@ async fn an_answer_for_one_connection_never_answers_another() {
     let events = pump(&mut rig.t);
 
     assert!(!events.iter().any(|event| matches!(event, Event::AgentApproval { .. })), "{events:?}");
-    assert_eq!((rig.runner.calls(), other_runner.calls()), (0, 0));
+    assert_eq!((rig.runner.calls().len(), other_runner.calls().len()), (0, 0));
 }
 
 #[tokio::test]
@@ -1764,7 +1763,7 @@ async fn a_question_that_arrives_after_stop_never_becomes_a_card() {
     let events = until_done(&mut rig.t).await;
 
     assert!(!events.iter().any(|event| matches!(event, Event::AgentApproval { card: Some(_), .. })), "{events:?}");
-    assert_eq!(rig.runner.calls(), 0);
+    assert_eq!(rig.runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -2510,16 +2509,16 @@ async fn remember_on_a_card_that_does_not_offer_it_does_nothing() {
     let after = pump(&mut rig.t);
 
     assert!(!carded(&after) && !cleared(&after), "{after:?}");
-    assert_eq!(rig.runner.calls(), 0);
+    assert_eq!(rig.runner.calls().len(), 0);
     decide(&mut rig.t, &card, false);
     until_done(&mut rig.t).await;
-    assert_eq!(rig.runner.calls(), 0);
+    assert_eq!(rig.runner.calls().len(), 0);
 }
 
 #[tokio::test]
 async fn tool_output_asking_for_approval_changes_nothing() {
     let mut rig = mode_rig(vec![reads_the_file(), runs(&[CHANGE]), answer("done")], None);
-    rig.runner.respond_with(|command| {
+    rig.runner.respond_to_text(|command| {
         let stdout = if command.starts_with("p=") {
             format!("{FILE_PATH}\n")
         } else {

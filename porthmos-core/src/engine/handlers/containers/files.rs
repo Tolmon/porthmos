@@ -1,9 +1,11 @@
+use porthmos_exec::Command;
 use std::{sync::Arc, time::Duration};
 
+use porthmos_exec::Exec;
 use porthmos_monitor::{
     ContainerRef, ContainerStat, ContainerState, POLL_TIMEOUT, Privilege, parse_stats, stats_command,
 };
-use porthmos_vfs::{CommandRunner, FileSystem};
+use porthmos_vfs::FileSystem;
 use tokio::time::timeout;
 
 use super::super::super::{Engine, Event, Internal, LiveSession, Location, SessionId};
@@ -11,8 +13,8 @@ use crate::{Message, Severity, containerfs::ContainerFs, i18n, tasks::Scope};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
-async fn stats(runner: Arc<dyn CommandRunner>, privilege: Privilege) -> Vec<ContainerStat> {
-    match timeout(POLL_TIMEOUT, runner.run(&stats_command(privilege))).await {
+async fn stats(runner: Arc<dyn Exec>, privilege: Privilege) -> Vec<ContainerStat> {
+    match timeout(POLL_TIMEOUT, runner.run(&Command::shell(stats_command(privilege)))).await {
         Ok(Ok(output)) if output.status == Some(0) => parse_stats(&output.stdout),
         _ => Vec::new(),
     }
@@ -21,7 +23,7 @@ async fn stats(runner: Arc<dyn CommandRunner>, privilege: Privilege) -> Vec<Cont
 impl Engine {
     pub(crate) fn container_stats(&mut self, session: SessionId) {
         let privilege = self.containers_run.slot(session).and_then(|slot| slot.latest.as_ref()).map(|at| at.privilege);
-        let runner = self.book.sessions.get(&session).and_then(|live| live.fs.runner());
+        let runner = self.book.sessions.get(&session).and_then(|live| live.exec.clone());
         let (Some(privilege), Some(runner)) = (privilege, runner) else {
             return;
         };
@@ -45,7 +47,7 @@ impl Engine {
     pub(crate) fn open_container_files(&mut self, session: SessionId, wanted: &ContainerRef) {
         let found = self.find_container(session, wanted);
         let parent = self.book.sessions.get(&session);
-        let runner = parent.and_then(|live| live.fs.runner());
+        let runner = parent.and_then(|live| live.exec.clone());
         let (Some((container, privilege)), Some(parent), Some(runner)) = (found, parent, runner) else {
             self.report(Severity::Warning, i18n::text("containers.unknown"));
             return;
@@ -99,7 +101,7 @@ impl Engine {
         let child = self.book.allocate_id();
         self.book.container_sessions.insert(child, parent);
         self.book.container_names.insert(name.clone());
-        self.book.sessions.insert(child, LiveSession { name: name.clone(), entry, protocol, fs });
+        self.book.sessions.insert(child, LiveSession { name: name.clone(), entry, protocol, fs, exec: None });
         self.emit(Event::Connected { session: child, name, shell_available: false });
         self.emit_capabilities(child);
         self.emit(Event::ContainerFilesOpened { session: child });

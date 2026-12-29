@@ -6,7 +6,8 @@ use std::{
 };
 
 use porthmos_ftp::Ftp;
-use porthmos_vfs::{Answer, ErrorKind, FileKind, FileSystem, Protocol, VfsPath};
+use porthmos_protocol::{Answer, Protocol};
+use porthmos_vfs::{ErrorKind, FileKind, FileSystem, VfsPath};
 use support::scripted::{self, Node, Script};
 use tokio::io::AsyncWriteExt;
 
@@ -19,6 +20,7 @@ async fn connect(port: u16) -> Arc<dyn FileSystem> {
         .connect(&support::target(port, support::USER, Some("pw"), "plain"), &mut support::answers(vec![]))
         .await
         .unwrap()
+        .fs
 }
 
 fn is_file(node: Option<Node>) -> bool {

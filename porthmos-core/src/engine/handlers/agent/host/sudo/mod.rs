@@ -4,9 +4,11 @@
 //! top of that script feeds it to `sudo -S`, so it is in no argument list. It is used once and is taken out of
 //! anything the command prints.
 
+use porthmos_exec::{Command, ExecError};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use porthmos_vfs::{CommandOutput, CommandRunner, ProtocolError, async_trait};
+use porthmos_exec::{CommandOutput, Exec};
+use porthmos_vfs::async_trait;
 
 use crate::Passphrase;
 
@@ -16,12 +18,12 @@ const HIDDEN: &str = "[REDACTED]";
 pub(crate) type Password = Arc<Mutex<Option<Passphrase>>>;
 
 pub(crate) struct SudoRunner {
-    inner: Arc<dyn CommandRunner>,
+    inner: Arc<dyn Exec>,
     password: Password,
 }
 
 impl SudoRunner {
-    pub(crate) fn new(inner: Arc<dyn CommandRunner>, password: Password) -> Self {
+    pub(crate) fn new(inner: Arc<dyn Exec>, password: Password) -> Self {
         Self { inner, password }
     }
 }
@@ -45,9 +47,9 @@ fn hide(bytes: Vec<u8>, password: &str) -> Vec<u8> {
 }
 
 #[async_trait]
-impl CommandRunner for SudoRunner {
-    async fn run_with_input(&self, command: &str, input: &[u8]) -> Result<CommandOutput, ProtocolError> {
-        let uses_sudo = command == SHELL && String::from_utf8_lossy(input).contains("sudo");
+impl Exec for SudoRunner {
+    async fn run_with_input(&self, command: &Command, input: &[u8]) -> Result<CommandOutput, ExecError> {
+        let uses_sudo = *command == Command::shell(SHELL) && String::from_utf8_lossy(input).contains("sudo");
         let given = uses_sudo.then(|| self.password.lock().unwrap_or_else(PoisonError::into_inner).take()).flatten();
         let Some(given) = given else {
             return self.inner.run_with_input(command, input).await;

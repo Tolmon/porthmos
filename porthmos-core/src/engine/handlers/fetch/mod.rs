@@ -1,7 +1,9 @@
+use porthmos_exec::Command;
+use porthmos_protocol::exec_failure;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
+use porthmos_exec::{CommandOutput, Exec};
 use porthmos_monitor::{POLL_TIMEOUT, SHELL_COMMAND, change_script, hides_or_reorders_text};
-use porthmos_vfs::{CommandOutput, CommandRunner};
 use tokio::time::timeout;
 
 use super::super::SessionId;
@@ -102,16 +104,18 @@ pub(crate) fn first_line(bytes: &[u8]) -> Option<String> {
         .find(|line| !line.is_empty())
 }
 
-pub(crate) async fn run_change(runner: Arc<dyn CommandRunner>, command: String) -> Result<CommandOutput, String> {
+pub(crate) async fn run_change(runner: Arc<dyn Exec>, command: String) -> Result<CommandOutput, String> {
     run_change_within(runner, command, POLL_TIMEOUT).await
 }
 
 pub(crate) async fn run_change_within(
-    runner: Arc<dyn CommandRunner>, command: String, limit: Duration,
+    runner: Arc<dyn Exec>, command: String, limit: Duration,
 ) -> Result<CommandOutput, String> {
-    match timeout(limit, runner.run_with_input(SHELL_COMMAND, change_script(&command).as_bytes())).await {
+    match timeout(limit, runner.run_with_input(&Command::shell(SHELL_COMMAND), change_script(&command).as_bytes()))
+        .await
+    {
         Err(_) => Err(i18n::text("monitor.reason_timeout")),
-        Ok(Err(error)) => Err(error.to_string()),
+        Ok(Err(error)) => Err(exec_failure(error).to_string()),
         Ok(Ok(output)) => Ok(output),
     }
 }

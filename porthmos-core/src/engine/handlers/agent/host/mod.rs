@@ -7,9 +7,10 @@ use porthmos_agent::{Approval, CancelToken, FailureKind, ToolFailure, ToolHost, 
 use porthmos_broker::{
     ApprovedBy, Broker, BrokerError, Call, Consent, ConsentAnswer, ConsentRequest, Desk, Mode, Tier,
 };
+use porthmos_exec::Exec;
 use porthmos_provider::ToolDef;
 use porthmos_redact::PathRules;
-use porthmos_vfs::{CommandRunner, async_trait};
+use porthmos_vfs::async_trait;
 use tokio::sync::oneshot;
 
 use super::record::agent_subject;
@@ -21,7 +22,7 @@ pub(crate) struct CoreToolHost {
     connection: String,
     tier: Option<Tier>,
     mode: Mode,
-    runner: Arc<dyn CommandRunner>,
+    runner: Arc<dyn Exec>,
     rules: PathRules,
     consent: Arc<dyn Consent>,
     desk: Option<Arc<dyn Desk>>,
@@ -30,7 +31,7 @@ pub(crate) struct CoreToolHost {
 
 impl CoreToolHost {
     pub(crate) fn new(
-        broker: Arc<Broker>, connection: String, tier: Option<Tier>, mode: Mode, runner: Arc<dyn CommandRunner>,
+        broker: Arc<Broker>, connection: String, tier: Option<Tier>, mode: Mode, runner: Arc<dyn Exec>,
         rules: PathRules, consent: Arc<dyn Consent>,
     ) -> Self {
         Self { broker, connection, tier, mode, runner, rules, consent, desk: None, decline_note: Arc::default() }

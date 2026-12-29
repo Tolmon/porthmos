@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use porthmos_vfs::{Environment, Protocol, testing::FakeFs};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::{Environment, testing::FakeFs};
 
 use super::*;
 
@@ -20,11 +21,11 @@ impl Protocol for Discovering {
         22
     }
 
-    fn discover(&self, _env: &Environment) -> Result<Vec<porthmos_vfs::Target>, porthmos_vfs::ProtocolError> {
+    fn discover(&self, _env: &Environment) -> Result<Vec<porthmos_protocol::Target>, porthmos_vfs::ProtocolError> {
         Ok(self
             .0
             .iter()
-            .map(|name| porthmos_vfs::Target {
+            .map(|name| porthmos_protocol::Target {
                 name: name.to_string(),
                 host: format!("{name}.example"),
                 port: 22,
@@ -36,9 +37,9 @@ impl Protocol for Discovering {
     }
 
     async fn connect(
-        &self, _target: &porthmos_vfs::Target, _prompter: &mut dyn porthmos_vfs::Prompter,
-    ) -> Result<Arc<dyn porthmos_vfs::FileSystem>, porthmos_vfs::ProtocolError> {
-        Ok(Arc::new(FakeFs::new()))
+        &self, _target: &porthmos_protocol::Target, _prompter: &mut dyn porthmos_protocol::Prompter,
+    ) -> Result<porthmos_protocol::Connected, porthmos_vfs::ProtocolError> {
+        Ok((Arc::new(FakeFs::new()) as Arc<dyn porthmos_vfs::FileSystem>).into())
     }
 }
 

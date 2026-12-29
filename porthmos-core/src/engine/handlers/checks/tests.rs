@@ -1,10 +1,9 @@
+use porthmos_protocol::testing::Recorded;
 use std::{sync::Arc, time::Duration};
 
+use porthmos_exec::{CommandOutput, Exec, FakeExec};
 use porthmos_monitor::{Check, CheckKind, CheckOutcome};
-use porthmos_vfs::{
-    CommandOutput, CommandRunner, ProtocolError, async_trait,
-    testing::{FakeFs, FakeRunner},
-};
+use porthmos_vfs::{async_trait, testing::FakeFs};
 use tokio::time::timeout;
 
 use crate::engine::{
@@ -15,8 +14,10 @@ use crate::engine::{
 struct Stalled;
 
 #[async_trait]
-impl CommandRunner for Stalled {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Stalled {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         std::future::pending().await
     }
 }
@@ -25,8 +26,8 @@ fn check() -> Check {
     Check::new(CheckKind::Port, "db", "5432").unwrap()
 }
 
-fn connect(t: &mut TestEngine, runner: Arc<dyn CommandRunner>) -> SessionId {
-    t.add_session_with("prod", Arc::new(FakeFs::new().with_runner(runner)))
+fn connect(t: &mut TestEngine, runner: Arc<dyn Exec>) -> SessionId {
+    t.add_exec_session("prod", runner)
 }
 
 fn start(t: &mut TestEngine, session: SessionId) {
@@ -48,8 +49,8 @@ async fn outcome(t: &mut TestEngine) -> CheckOutcome {
 #[tokio::test(start_paused = true)]
 async fn a_check_runs_on_the_server_and_reports_back() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.respond_with(|input| {
+    let runner = FakeExec::new();
+    runner.respond_to_text(|input| {
         assert!(input.contains("'db' 5432"), "{input}");
         Ok(CommandOutput { stdout: b"\n@porthmos bash 124 1 2\n".to_vec(), stderr: Vec::new(), status: Some(0) })
     });

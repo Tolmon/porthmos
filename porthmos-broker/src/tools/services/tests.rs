@@ -1,5 +1,6 @@
 use porthmos_monitor::status_command;
 use porthmos_ops::{OWNER_ROLE, Subject};
+use porthmos_protocol::testing::Recorded;
 use serde_json::json;
 
 use super::*;
@@ -65,7 +66,7 @@ async fn list_services_rejects_bad_filter_and_status_without_running_anything() 
         assert!(ListServices.preview(&refused).is_err(), "{refused}");
         assert_eq!(failure(run(&ListServices, &runner, refused).await), "the arguments are not valid");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -124,7 +125,7 @@ async fn get_service_status_rejects_a_unit_that_is_not_a_service_name() {
     for unit in ["$(id).service", "a`id`.service", "a\nb.service", "--now.service", "a/b.service", ""] {
         assert!(GetServiceStatus.preview(&json!({"unit": unit})).is_err(), "{unit:?}");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[test]

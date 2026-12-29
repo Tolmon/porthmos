@@ -1,14 +1,13 @@
+use porthmos_protocol::testing::Recorded;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
+use porthmos_exec::{CommandOutput, Exec, FakeExec};
 use porthmos_keys::{KeyKind, generate};
-use porthmos_vfs::{
-    CommandOutput, CommandRunner, ProtocolError, async_trait,
-    testing::{FakeFs, FakeRunner},
-};
+use porthmos_vfs::{async_trait, testing::FakeFs};
 use tokio::time::timeout;
 
 use super::{READ_COMMAND, write_command};
@@ -28,11 +27,11 @@ struct Remote {
     fail_writes: Mutex<bool>,
 }
 
-fn out(stdout: &str) -> Result<CommandOutput, ProtocolError> {
+fn out(stdout: &str) -> Result<CommandOutput, porthmos_exec::ExecError> {
     Ok(CommandOutput { stdout: stdout.as_bytes().to_vec(), stderr: Vec::new(), status: Some(0) })
 }
 
-fn failing(stderr: &str) -> Result<CommandOutput, ProtocolError> {
+fn failing(stderr: &str) -> Result<CommandOutput, porthmos_exec::ExecError> {
     Ok(CommandOutput { stdout: Vec::new(), stderr: stderr.as_bytes().to_vec(), status: Some(1) })
 }
 
@@ -41,11 +40,11 @@ fn decoded(command: &str) -> String {
     String::from_utf8(BASE64_STANDARD.decode(encoded).unwrap()).unwrap()
 }
 
-fn remote(initial: Option<&str>) -> (Arc<Remote>, Arc<FakeRunner>) {
+fn remote(initial: Option<&str>) -> (Arc<Remote>, Arc<FakeExec>) {
     let state = Arc::new(Remote { file: Mutex::new(initial.map(str::to_string)), ..Remote::default() });
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     let seen = state.clone();
-    runner.respond_with(move |command| {
+    runner.respond_to_text(move |command| {
         if command == READ_COMMAND {
             *seen.reads.lock().unwrap() += 1;
             return out(seen.file.lock().unwrap().as_deref().unwrap_or(""));
@@ -63,8 +62,8 @@ fn remote(initial: Option<&str>) -> (Arc<Remote>, Arc<FakeRunner>) {
     (state, runner)
 }
 
-fn connected(t: &mut TestEngine, name: &str, runner: Arc<dyn CommandRunner>) {
-    t.add_session_with(name, Arc::new(FakeFs::new().with_runner(runner)));
+fn connected(t: &mut TestEngine, name: &str, runner: Arc<dyn Exec>) {
+    t.add_exec_session(name, runner);
 }
 
 fn with_home(t: &mut TestEngine) -> std::path::PathBuf {
@@ -370,8 +369,8 @@ async fn a_server_that_fails_or_sends_binary_or_too_much_gives_a_readable_error(
         (CommandOutput { stdout: vec![b'a'; 70_000], stderr: vec![], status: Some(0) }, "too large"),
     ] {
         let mut t = test_engine();
-        let runner = FakeRunner::new();
-        runner.respond_with(move |_| Ok(answer.clone()));
+        let runner = FakeExec::new();
+        runner.respond_to_text(move |_| Ok(answer.clone()));
         connected(&mut t, "alpha", runner);
 
         t.engine.handle_command(Command::ListAuthorizedKeys { connection: "alpha".into() });
@@ -387,8 +386,10 @@ async fn a_server_that_fails_or_sends_binary_or_too_much_gives_a_readable_error(
 struct Stalled;
 
 #[async_trait]
-impl CommandRunner for Stalled {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Stalled {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         std::future::pending().await
     }
 }
@@ -605,9 +606,10 @@ async fn the_import_command_never_shows_its_passphrase_in_debug_output() {
     assert!(!format!("{command:?}").contains("hunter2"));
 }
 
-fn key_file_protocols() -> Vec<Arc<dyn porthmos_vfs::Protocol>> {
-    use porthmos_vfs::testing::{FakeFs, FakeProtocol};
-    use porthmos_vfs::{ConnectionForm, OptionField, OptionKind};
+fn key_file_protocols() -> Vec<Arc<dyn porthmos_protocol::Protocol>> {
+    use porthmos_protocol::testing::FakeProtocol;
+    use porthmos_protocol::{ConnectionForm, OptionField, OptionKind};
+    use porthmos_vfs::testing::FakeFs;
     let mut ssh_form = ConnectionForm::standard(22);
     ssh_form.options.push(OptionField {
         key: "identity_file",

@@ -3,7 +3,8 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use porthmos_ftp::Ftp;
-use porthmos_vfs::{ErrorKind, FileKind, FileSystem, Protocol, VfsPath};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::{ErrorKind, FileKind, FileSystem, VfsPath};
 #[cfg(unix)]
 use tokio::io::AsyncWriteExt;
 
@@ -13,6 +14,7 @@ async fn connect_to(server: &support::Server) -> Arc<dyn FileSystem> {
         .connect(&support::target(server.port, support::USER, Some("pw"), "plain"), &mut support::answers(vec![]))
         .await
         .unwrap()
+        .fs
 }
 
 async fn names(fs: &Arc<dyn FileSystem>, dir: &str) -> Vec<String> {

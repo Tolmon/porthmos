@@ -10,7 +10,8 @@ use anyhow::Result;
 pub use draft::{DraftProblem, ProfileDraft, SecretEdit};
 pub use environment::{EnvironmentTier, ServerColor};
 pub use labels::Labels;
-use porthmos_vfs::{Environment, Protocol};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::Environment;
 pub use profile::{ConnectionEntry, ConnectionProfile, ConnectionSource, DEFAULT_PROTOCOL};
 
 use crate::Paths;

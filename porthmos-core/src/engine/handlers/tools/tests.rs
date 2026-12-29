@@ -1,10 +1,9 @@
+use porthmos_protocol::testing::Recorded;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use porthmos_audit::{Actor, Outcome, Record, Verdict, verify};
-use porthmos_vfs::{
-    CommandOutput, CommandRunner, ProtocolError, async_trait,
-    testing::{FakeFs, FakeRunner},
-};
+use porthmos_exec::{CommandOutput, Exec, FakeExec};
+use porthmos_vfs::{async_trait, testing::FakeFs};
 
 use super::*;
 use crate::{
@@ -32,9 +31,9 @@ fn reading(path: &str) -> String {
     format!(r#"{{"path":"{path}"}}"#)
 }
 
-fn answering_reads(content: String) -> Arc<FakeRunner> {
-    let runner = FakeRunner::new();
-    runner.respond_with(move |command| {
+fn answering_reads(content: String) -> Arc<FakeExec> {
+    let runner = FakeExec::new();
+    runner.respond_to_text(move |command| {
         let stdout = if command.starts_with("p=") { format!("{FILE_PATH}\n") } else { content.clone() };
         Ok(CommandOutput { stdout: stdout.into_bytes(), stderr: Vec::new(), status: Some(0) })
     });
@@ -44,18 +43,20 @@ fn answering_reads(content: String) -> Arc<FakeRunner> {
 struct Forbidden;
 
 #[async_trait]
-impl CommandRunner for Forbidden {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Forbidden {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         panic!("the runner must not be called");
     }
 }
 
-fn connect_labelled(t: &mut TestEngine, name: &str, environment: Option<&str>, runner: Arc<dyn CommandRunner>) -> u64 {
+fn connect_labelled(t: &mut TestEngine, name: &str, environment: Option<&str>, runner: Arc<dyn Exec>) -> u64 {
     seed(t, name, environment);
-    t.add_session_with(name, Arc::new(FakeFs::new().with_runner(runner)))
+    t.add_exec_session(name, runner)
 }
 
-fn connect(t: &mut TestEngine, name: &str, runner: Arc<dyn CommandRunner>) -> u64 {
+fn connect(t: &mut TestEngine, name: &str, runner: Arc<dyn Exec>) -> u64 {
     connect_labelled(t, name, None, runner)
 }
 
@@ -202,7 +203,7 @@ async fn run_tool_when_the_audit_log_could_not_be_opened_fails_closed_with_audit
     let outcome = finished(&mut t, 3).await;
 
     assert_eq!(outcome, Err(denial("audit.unavailable")));
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -224,8 +225,8 @@ async fn agent_with_run_command_is_denied() {
 async fn user_with_run_command_runs_and_is_audited_as_the_user() {
     let mut t = test_engine();
     t.engine.open_audit();
-    let runner = FakeRunner::new();
-    runner.respond_with(|_| Ok(CommandOutput { stdout: b"hello\n".to_vec(), stderr: Vec::new(), status: Some(0) }));
+    let runner = FakeExec::new();
+    runner.respond_to_text(|_| Ok(CommandOutput { stdout: b"hello\n".to_vec(), stderr: Vec::new(), status: Some(0) }));
     connect(&mut t, "box", runner.clone());
 
     run(&mut t, 5, ToolActor::User, "box", "run_command", r#"{"command":"echo hello"}"#);
@@ -248,12 +249,12 @@ async fn cancel_tool_ends_a_running_call_as_cancelled() {
 
     run(&mut t, 6, agent(), "box", "read_file", &reading(FILE_PATH));
     for _ in 0..200 {
-        if runner.calls() == 1 {
+        if runner.calls().len() == 1 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
     t.engine.handle_command(Command::CancelTool { call: 6 });
     let outcome = finished(&mut t, 6).await;
 
@@ -272,7 +273,7 @@ async fn disconnecting_while_a_call_runs_ends_it_once_and_audits_it_as_cancelled
 
     run(&mut t, 8, agent(), "box", "read_file", &reading(FILE_PATH));
     for _ in 0..200 {
-        if runner.calls() == 1 {
+        if runner.calls().len() == 1 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -331,7 +332,7 @@ async fn path_rules_for_includes_host_rules_in_the_broker_call() {
     let outcome = finished(&mut t, 9).await;
 
     assert_eq!(outcome, Err(denial("tool.withheld")));
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -346,7 +347,7 @@ async fn arguments_that_are_not_json_answer_bad_arguments_without_echoing_them()
 
     let expected = Message::new(i18n::text_with("tool.bad_arguments", &[("field", "arguments")]));
     assert_eq!(outcome, Err(expected));
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
     assert_eq!(outcomes(&t), [Outcome::Denied]);
     let bytes = std::fs::read_to_string(t.engine.host.paths.audit_file()).unwrap();
     assert!(!bytes.contains("SECRETVALUE"));
@@ -538,14 +539,14 @@ async fn a_second_call_with_a_live_id_is_refused_with_an_error_and_the_first_kee
     assert_eq!(finished(&mut t, 40).await, Err(denial("tool.cancelled")));
 }
 
-async fn wait_for_calls(runner: &FakeRunner, calls: usize) {
+async fn wait_for_calls(runner: &FakeExec, calls: usize) {
     for _ in 0..200 {
-        if runner.calls() == calls {
+        if runner.calls().len() == calls {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(runner.calls(), calls);
+    assert_eq!(runner.calls().len(), calls);
 }
 
 #[test]
@@ -613,7 +614,7 @@ async fn a_late_result_from_a_disconnected_call_never_answers_a_new_call_with_th
         .expect("the internal channel is open");
     assert!(matches!(late, Internal::ToolFinished { call: 60, .. }));
     t.drain();
-    t.add_session_with("box", Arc::new(FakeFs::new().with_runner(answering_reads(FILE_TEXT.to_string()))));
+    t.add_exec_session("box", answering_reads(FILE_TEXT.to_string()));
     run(&mut t, 60, agent(), "box", "read_file", &reading(FILE_PATH));
     t.engine.handle_internal(late);
 
@@ -719,8 +720,8 @@ fn local_model_only_is_true_when_set_on_a_profile() {
 #[test]
 fn local_model_only_is_true_when_set_on_labels_of_an_ssh_host() {
     let mut t = test_engine();
-    let protocol = porthmos_vfs::testing::FakeProtocol::new(FakeFs::new()).with_id("sftp").with_discovered(vec![
-        porthmos_vfs::Target {
+    let protocol = porthmos_protocol::testing::FakeProtocol::new(FakeFs::new()).with_id("sftp").with_discovered(vec![
+        porthmos_protocol::Target {
             name: "web1".into(),
             host: "h".into(),
             port: 22,

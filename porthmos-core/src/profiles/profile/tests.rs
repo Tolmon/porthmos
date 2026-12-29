@@ -401,7 +401,7 @@ fn an_entry_reads_its_tier_after_trimming_and_folding_case() {
 
 #[test]
 fn a_discovered_host_has_no_environment_of_its_own() {
-    let target = porthmos_vfs::Target {
+    let target = porthmos_protocol::Target {
         name: "web".into(),
         host: "h".into(),
         port: 22,
@@ -469,7 +469,7 @@ fn an_entry_carries_the_flag_of_its_profile() {
 
 #[test]
 fn a_discovered_host_is_not_local_model_only_by_itself() {
-    let target = porthmos_vfs::Target {
+    let target = porthmos_protocol::Target {
         name: "web".into(),
         host: "h".into(),
         port: 22,

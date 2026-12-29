@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use porthmos_vfs::{OptionKind, Protocol, Target};
+use porthmos_protocol::{OptionKind, Protocol, Target};
 use prompter::{Shared, TestPrompter};
 use tokio::time::Instant;
 
@@ -115,7 +115,7 @@ async fn run(attempt: Attempt, mut prompter: TestPrompter, cancel: Arc<AtomicBoo
                 },
             };
         }
-        Ok(Ok(filesystem)) => filesystem,
+        Ok(Ok(connected)) => connected.fs,
     };
 
     let checked = bounded(

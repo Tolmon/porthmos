@@ -10,7 +10,8 @@ use porthmos_broker::{
     ArgumentError, AuditSink, Broker, BrokerError, Call, Consent, ConsentAnswer, ConsentRequest, DenyReason, Mode,
     OWNER_ROLE, Policy, Registry, SinkError, Subject, Tier,
 };
-use porthmos_vfs::{CommandRunner, async_trait};
+use porthmos_exec::Exec;
+use porthmos_vfs::async_trait;
 use serde_json::Value;
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
@@ -167,7 +168,7 @@ struct Work {
     tier: Option<Tier>,
     tool: String,
     arguments: String,
-    runner: Option<Arc<dyn CommandRunner>>,
+    runner: Option<Arc<dyn Exec>>,
     rules: porthmos_redact::PathRules,
     owner: bool,
     cancel: oneshot::Receiver<()>,
@@ -260,7 +261,7 @@ impl Engine {
             subject: subject_of(actor),
             tier: self.tool_tier(&connection),
             rules: self.path_rules_for(&connection),
-            runner: self.book.sessions.get(&session).and_then(|live| live.fs.runner()),
+            runner: self.book.sessions.get(&session).and_then(|live| live.exec.clone()),
             connection,
             tool,
             arguments: arguments.as_str().to_string(),

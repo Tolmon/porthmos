@@ -1,6 +1,8 @@
+use porthmos_vfs::FileSystem;
 use std::{sync::Arc, time::Duration};
 
-use porthmos_vfs::testing::{FakeFs, FakeProtocol};
+use porthmos_protocol::testing::FakeProtocol;
+use porthmos_vfs::testing::FakeFs;
 
 use crate::{
     ConnectionState, Severity,
@@ -155,7 +157,12 @@ async fn connecting_starts_the_probe_for_a_connection_based_protocol() {
     let mut t = test_engine();
     let fs = FakeFs::new().holding_connection();
 
-    t.engine.finish_connect(sample_entry("srv"), Arc::new(FakeProtocol::new(FakeFs::new())), Arc::new(fs), None);
+    t.engine.finish_connect(
+        sample_entry("srv"),
+        Arc::new(FakeProtocol::new(FakeFs::new())),
+        (Arc::new(fs) as Arc<dyn FileSystem>).into(),
+        None,
+    );
 
     assert!(t.engine.tasks.live_names().contains(&"health-probe"));
 }

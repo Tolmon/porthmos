@@ -7,12 +7,12 @@ use std::{
 
 use porthmos_agent::{Agent, AgentConfig, AgentEvent, FinishReason, RunHandle};
 use porthmos_broker::{ConsentAnswer, Desk, Mode, Tier};
+use porthmos_exec::Exec;
 use porthmos_provider::{
     ChatGptAccount, ChatGptEndpoints, Endpoint, ErrorKind, Locality, ProviderError, ProviderId, ProviderKind,
     Registration, RegistrationStore, SignInError,
 };
 use porthmos_redact::{PathRules, redact_prose, redact_text};
-use porthmos_vfs::CommandRunner;
 use tokio::sync::{
     mpsc::{self, UnboundedSender},
     oneshot,
@@ -173,7 +173,7 @@ struct Plan {
     connection: String,
     tier: Option<Tier>,
     mode: Mode,
-    runner: Arc<dyn CommandRunner>,
+    runner: Arc<dyn Exec>,
     rules: PathRules,
     config: AgentConfig,
     local_only: bool,
@@ -340,7 +340,7 @@ impl Engine {
             }
         }
         let live = self.book.sessions.get(&session).ok_or_else(|| refused("agent.not_connected"))?;
-        let runner = live.fs.runner().ok_or_else(|| refused("agent.no_runner"))?;
+        let runner = live.exec.clone().ok_or_else(|| refused("agent.no_runner"))?;
         let connection = live.name.clone();
         let local_only = self.local_model_only(&connection);
         let (provider, chosen_model) = match model {

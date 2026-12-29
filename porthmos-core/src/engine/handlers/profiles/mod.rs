@@ -3,7 +3,7 @@ mod keyring;
 use crate::i18n;
 use keyring::SecretChanges;
 pub(crate) use keyring::{KeyringDone, KeyringState, SecretOwner, profile_account, ssh_account};
-use porthmos_vfs::{ConnectionForm, OptionKind};
+use porthmos_protocol::{ConnectionForm, OptionKind};
 
 use super::super::{Engine, Event};
 use crate::{

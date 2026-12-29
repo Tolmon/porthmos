@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::{Recorded, exec_error};
 use std::{
     pin::Pin,
     sync::{
@@ -8,11 +9,9 @@ use std::{
     time::Duration,
 };
 
+use porthmos_exec::{CommandOutput, CommandStream, Exec, FakeExec, ScriptedStream, StreamEnd};
 use porthmos_monitor::{LogLevel, LogLine, LogSource, SHELL_COMMAND, UnitName, log_script};
-use porthmos_vfs::{
-    CommandOutput, CommandRunner, CommandStream, ErrorKind, ProtocolError, StreamEnd, async_trait,
-    testing::{FakeFs, FakeRunner, ScriptedStream},
-};
+use porthmos_vfs::async_trait;
 use tokio::{
     io::{AsyncRead, ReadBuf},
     time::{Instant, sleep, timeout},
@@ -48,8 +47,8 @@ fn ending(parts: &[&str], status: Option<u32>, stderr: &str) -> ScriptedStream {
     ScriptedStream { chunks: chunks(parts), delay: None, end: StreamEnd { status, stderr: stderr.as_bytes().to_vec() } }
 }
 
-fn connect(t: &mut TestEngine, runner: Arc<dyn CommandRunner>) -> SessionId {
-    t.add_session_with("prod", Arc::new(FakeFs::new().with_runner(runner)))
+fn connect(t: &mut TestEngine, runner: Arc<dyn Exec>) -> SessionId {
+    t.add_exec_session("prod", runner)
 }
 
 fn start(t: &mut TestEngine, id: LogId, session: SessionId, source: LogSource) {
@@ -174,8 +173,8 @@ fn the_caps_are_pinned() {
 #[tokio::test(start_paused = true)]
 async fn start_emits_started_then_the_lines_in_order_with_levels_then_the_end() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream(ending(&["<3>disk ERROR full\nINFO ready\n", "plain tail"], Some(0), ""));
+    let runner = FakeExec::new();
+    runner.push_scripted_stream(ending(&["<3>disk ERROR full\nINFO ready\n", "plain tail"], Some(0), ""));
     let session = connect(&mut t, runner.clone());
 
     start(&mut t, 4, session, file("/var/log/syslog"));
@@ -198,8 +197,8 @@ async fn start_emits_started_then_the_lines_in_order_with_levels_then_the_end() 
 #[tokio::test(start_paused = true)]
 async fn the_journal_of_one_unit_is_followed_through_its_script() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream(ending(&["one\n"], Some(0), ""));
+    let runner = FakeExec::new();
+    runner.push_scripted_stream(ending(&["one\n"], Some(0), ""));
     let session = connect(&mut t, runner.clone());
     let source = LogSource::Journal(Some(UnitName::new("nginx.service").unwrap()));
 
@@ -212,8 +211,8 @@ async fn the_journal_of_one_unit_is_followed_through_its_script() {
 #[tokio::test(start_paused = true)]
 async fn an_instant_flood_keeps_only_the_newest_pending_lines_and_counts_the_rest() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream(ScriptedStream {
+    let runner = FakeExec::new();
+    runner.push_scripted_stream(ScriptedStream {
         chunks: numbered(100_000, 100_000),
         delay: None,
         end: StreamEnd { status: Some(0), stderr: Vec::new() },
@@ -235,8 +234,8 @@ async fn an_instant_flood_keeps_only_the_newest_pending_lines_and_counts_the_res
 #[tokio::test(start_paused = true)]
 async fn a_steady_flood_never_sends_more_than_ten_batches_a_second() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream(ScriptedStream {
+    let runner = FakeExec::new();
+    runner.push_scripted_stream(ScriptedStream {
         chunks: numbered(100_000, 1000),
         delay: Some(Duration::from_millis(10)),
         end: StreamEnd { status: Some(0), stderr: Vec::new() },
@@ -258,8 +257,8 @@ async fn a_steady_flood_never_sends_more_than_ten_batches_a_second() {
 #[tokio::test(start_paused = true)]
 async fn stop_closes_the_channel_and_sends_nothing_more() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    let closed = runner.push_stream(held(&["one\n"]));
+    let runner = FakeExec::new();
+    let closed = runner.push_scripted_stream(held(&["one\n"]));
     let session = connect(&mut t, runner);
     start(&mut t, 1, session, file("/var/log/syslog"));
     until(&mut t, 1, |state| matches!(state, LogState::Lines { .. })).await;
@@ -276,8 +275,8 @@ async fn stop_closes_the_channel_and_sends_nothing_more() {
 #[tokio::test(start_paused = true)]
 async fn stop_while_the_channel_is_opening_closes_nothing_and_leaves_nothing_running() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    let closed = runner.push_stream(held(&["one\n"]));
+    let runner = FakeExec::new();
+    let closed = runner.push_scripted_stream(held(&["one\n"]));
     let session = connect(&mut t, runner.clone());
     start(&mut t, 1, session, file("/var/log/syslog"));
 
@@ -285,15 +284,15 @@ async fn stop_while_the_channel_is_opening_closes_nothing_and_leaves_nothing_run
     let seen = quiet(&mut t, FLUSH_INTERVAL * 3).await;
 
     assert_eq!(seen, []);
-    assert!(runner.calls() == 0 || closed.load(Ordering::SeqCst));
+    assert!(runner.calls().is_empty() || closed.load(Ordering::SeqCst));
     assert!(nothing_follows(&t));
 }
 
 #[tokio::test(start_paused = true)]
 async fn disconnect_closes_the_channel_and_reports_the_lost_connection() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    let closed = runner.push_stream(held(&["one\n"]));
+    let runner = FakeExec::new();
+    let closed = runner.push_scripted_stream(held(&["one\n"]));
     let session = connect(&mut t, runner);
     start(&mut t, 1, session, file("/var/log/syslog"));
     until(&mut t, 1, |state| matches!(state, LogState::Lines { .. })).await;
@@ -309,12 +308,12 @@ async fn disconnect_closes_the_channel_and_reports_the_lost_connection() {
 #[tokio::test(start_paused = true)]
 async fn losing_the_session_closes_only_its_logs_and_reports_the_lost_connection() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    let lost = runner.push_stream(held(&["one\n"]));
+    let runner = FakeExec::new();
+    let lost = runner.push_scripted_stream(held(&["one\n"]));
     let session = connect(&mut t, runner);
-    let other_runner = FakeRunner::new();
-    let kept = other_runner.push_stream(held(&["two\n"]));
-    let other = t.add_session_with("other", Arc::new(FakeFs::new().with_runner(other_runner)));
+    let other_runner = FakeExec::new();
+    let kept = other_runner.push_scripted_stream(held(&["two\n"]));
+    let other = t.add_exec_session("other", other_runner);
     start(&mut t, 1, session, file("/var/log/syslog"));
     start(&mut t, 2, other, file("/var/log/syslog"));
     until(&mut t, 1, |state| matches!(state, LogState::Lines { .. })).await;
@@ -332,8 +331,8 @@ async fn losing_the_session_closes_only_its_logs_and_reports_the_lost_connection
 #[tokio::test(start_paused = true)]
 async fn losing_the_session_then_disconnecting_reports_the_end_once() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream(held(&["one\n"]));
+    let runner = FakeExec::new();
+    runner.push_scripted_stream(held(&["one\n"]));
     let session = connect(&mut t, runner);
     start(&mut t, 1, session, file("/var/log/syslog"));
     until(&mut t, 1, |state| matches!(state, LogState::Lines { .. })).await;
@@ -350,9 +349,9 @@ async fn losing_the_session_then_disconnecting_reports_the_end_once() {
 #[tokio::test(start_paused = true)]
 async fn a_second_start_with_the_same_id_closes_the_first_channel() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    let first = runner.push_stream(held(&["one\n"]));
-    let second = runner.push_stream(held(&["two\n"]));
+    let runner = FakeExec::new();
+    let first = runner.push_scripted_stream(held(&["one\n"]));
+    let second = runner.push_scripted_stream(held(&["two\n"]));
     let session = connect(&mut t, runner);
     start(&mut t, 1, session, file("/var/log/syslog"));
     until(&mut t, 1, |state| matches!(state, LogState::Lines { .. })).await;
@@ -372,8 +371,8 @@ async fn a_second_start_with_the_same_id_closes_the_first_channel() {
 #[tokio::test(start_paused = true)]
 async fn engine_shutdown_closes_the_channel() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    let closed = runner.push_stream(held(&["one\n"]));
+    let runner = FakeExec::new();
+    let closed = runner.push_scripted_stream(held(&["one\n"]));
     let session = connect(&mut t, runner);
     start(&mut t, 1, session, file("/var/log/syslog"));
     until(&mut t, 1, |state| matches!(state, LogState::Lines { .. })).await;
@@ -415,8 +414,8 @@ async fn an_unknown_session_is_unavailable() {
 #[tokio::test(start_paused = true)]
 async fn a_runner_that_cannot_follow_is_unavailable_once() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream_failure(ProtocolError::new(ErrorKind::Unsupported, "no streams"));
+    let runner = FakeExec::new();
+    runner.push_stream_failure(porthmos_error::Error::new("exec.stream_unsupported"));
     let session = connect(&mut t, runner);
 
     start(&mut t, 1, session, file("/var/log/syslog"));
@@ -429,8 +428,8 @@ async fn a_runner_that_cannot_follow_is_unavailable_once() {
 #[tokio::test(start_paused = true)]
 async fn a_refused_channel_ends_the_log_with_the_reason() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream_failure(ProtocolError::new(ErrorKind::Connect, "channel refused"));
+    let runner = FakeExec::new();
+    runner.push_stream_failure(exec_error("channel refused"));
     let session = connect(&mut t, runner);
 
     start(&mut t, 1, session, file("/var/log/syslog"));
@@ -444,9 +443,9 @@ async fn a_refused_channel_ends_the_log_with_the_reason() {
 #[tokio::test(start_paused = true)]
 async fn a_missing_tail_or_journalctl_is_unavailable() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream(ending(&[], Some(127), "sh: 1: exec: tail: not found\n"));
-    runner.push_stream(ending(&[], Some(127), "sh: 1: exec: journalctl: not found\n"));
+    let runner = FakeExec::new();
+    runner.push_scripted_stream(ending(&[], Some(127), "sh: 1: exec: tail: not found\n"));
+    runner.push_scripted_stream(ending(&[], Some(127), "sh: 1: exec: journalctl: not found\n"));
     let session = connect(&mut t, runner);
 
     start(&mut t, 1, session, file("/var/log/syslog"));
@@ -464,9 +463,9 @@ async fn a_missing_tail_or_journalctl_is_unavailable() {
 #[tokio::test(start_paused = true)]
 async fn a_failed_tail_flushes_its_lines_then_ends_with_the_cleaned_first_stderr_line() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     let stderr = "\n  tail: cannot open '/var/log/\u{202E}gol.x' for reading: Permission denied\nmore\n";
-    runner.push_stream(ending(&["kept\n"], Some(1), stderr));
+    runner.push_scripted_stream(ending(&["kept\n"], Some(1), stderr));
     let session = connect(&mut t, runner);
 
     start(&mut t, 1, session, file("/var/log/x"));
@@ -484,8 +483,8 @@ async fn a_failed_tail_flushes_its_lines_then_ends_with_the_cleaned_first_stderr
 #[tokio::test(start_paused = true)]
 async fn a_killed_tail_without_stderr_ends_with_a_plain_reason() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream(ending(&[], None, ""));
+    let runner = FakeExec::new();
+    runner.push_scripted_stream(ending(&[], None, ""));
     let session = connect(&mut t, runner);
 
     start(&mut t, 1, session, file("/var/log/x"));
@@ -505,12 +504,16 @@ impl AsyncRead for Broken {
 struct BrokenRunner(Arc<AtomicBool>);
 
 #[async_trait]
-impl CommandRunner for BrokenRunner {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for BrokenRunner {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         Ok(CommandOutput::default())
     }
 
-    async fn open_stream(&self, _command: &str, _input: &[u8]) -> Result<CommandStream, ProtocolError> {
+    async fn open_stream(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandStream, porthmos_exec::ExecError> {
         self.0.store(true, Ordering::SeqCst);
         let (_, ended) = tokio::sync::oneshot::channel();
         Ok(CommandStream { output: Box::new(Broken), ended })
@@ -534,9 +537,9 @@ async fn a_read_error_ends_the_log_with_the_error() {
 #[tokio::test(start_paused = true)]
 async fn the_seventh_open_log_is_refused_until_one_stops() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     for _ in 0..=MAX_OPEN_LOGS {
-        runner.push_stream(held(&["x\n"]));
+        runner.push_scripted_stream(held(&["x\n"]));
     }
     let session = connect(&mut t, runner.clone());
     for id in 1..=MAX_OPEN_LOGS as LogId {
@@ -549,18 +552,18 @@ async fn the_seventh_open_log_is_refused_until_one_stops() {
     let refused = crate::Message::new(i18n::text_with("logs.too_many", &[("count", &count)]));
     assert_eq!(logs_in(t.drain()), [(7, LogState::Unavailable(refused))]);
     quiet(&mut t, Duration::from_secs(1)).await;
-    assert_eq!(runner.calls(), MAX_OPEN_LOGS);
+    assert_eq!(runner.calls().len(), MAX_OPEN_LOGS);
 
     t.engine.handle_command(Command::StopLog { id: 1 });
     start(&mut t, 7, session, file("/var/log/syslog"));
     until(&mut t, 7, |state| matches!(state, LogState::Lines { .. })).await;
-    assert_eq!(runner.calls(), MAX_OPEN_LOGS + 1);
+    assert_eq!(runner.calls().len(), MAX_OPEN_LOGS + 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn an_invalid_source_is_unavailable_and_runs_nothing() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     let session = connect(&mut t, runner.clone());
 
     start(&mut t, 1, session, file(""));
@@ -576,15 +579,15 @@ async fn an_invalid_source_is_unavailable_and_runs_nothing() {
         ]
     );
     quiet(&mut t, Duration::from_secs(1)).await;
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
     assert!(nothing_follows(&t));
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_late_event_from_a_replaced_run_is_ignored() {
     let mut t = test_engine();
-    let runner = FakeRunner::new();
-    runner.push_stream(held(&["one\n"]));
+    let runner = FakeExec::new();
+    runner.push_scripted_stream(held(&["one\n"]));
     let session = connect(&mut t, runner);
     start(&mut t, 1, session, file("/var/log/syslog"));
     let run = t.engine.logs_run.runs[&1].run;

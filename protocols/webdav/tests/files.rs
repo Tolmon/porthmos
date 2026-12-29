@@ -2,7 +2,8 @@ mod support;
 
 use std::sync::Arc;
 
-use porthmos_vfs::{ErrorKind, FileSystem, Protocol, VfsPath};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::{ErrorKind, FileSystem, VfsPath};
 use porthmos_webdav::WebDav;
 use support::{Options, Server};
 
@@ -10,7 +11,7 @@ async fn open(options: Options) -> (Server, Arc<dyn FileSystem>, tempfile::TempD
     let server = support::start(options).await;
     let dir = tempfile::tempdir().unwrap();
     let target = support::target(server.port, "", None);
-    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap();
+    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap().fs;
     (server, fs, dir)
 }
 
@@ -143,7 +144,7 @@ async fn a_root_typed_without_slashes_lists_the_share() {
     let dir = tempfile::tempdir().unwrap();
     let target = support::with_option(support::target(server.port, "", None), "root", "dav");
 
-    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap();
+    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap().fs;
 
     let items = fs.read_dir(&VfsPath::new("/")).await.unwrap();
     assert_eq!(items.iter().map(|item| &item.path).collect::<Vec<_>>(), vec![&VfsPath::new("/inside.txt")]);
@@ -171,7 +172,7 @@ async fn a_listing_whose_paths_are_outside_the_root_is_an_error() {
     std::fs::write(server.root.path().join("f"), b"f").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let target = support::with_option(support::target(server.port, "", None), "root", "/dav");
-    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap();
+    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap().fs;
 
     let error = fs.read_dir(&VfsPath::new("/")).await.unwrap_err();
 
@@ -218,7 +219,8 @@ async fn a_move_the_server_never_answers_times_out() {
         .with_timeout(std::time::Duration::from_millis(50))
         .connect(&support::target(server.port, "", None), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     let error = fs.rename(&VfsPath::new("/f"), &VfsPath::new("/g")).await.unwrap_err();
 
