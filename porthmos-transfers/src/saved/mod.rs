@@ -80,3 +80,6 @@ pub fn render(jobs: &[SavedJob]) -> Result<String> {
 pub fn render_with_moves(jobs: &[SavedJob], moves: &[SavedMove]) -> Result<String> {
     Ok(toml::to_string(&SavedFileRef { jobs, moves })?)
 }
+
+#[cfg(test)]
+mod tests;

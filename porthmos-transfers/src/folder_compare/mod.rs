@@ -95,5 +95,9 @@ impl FolderMarksText for FolderMarks {
     }
 }
 
+pub fn needs_server_message() -> String {
+    i18n::text("folders.compare.needs_server")
+}
+
 #[cfg(test)]
 mod tests;

@@ -5,6 +5,9 @@ use porthmos_vfs::{NameRules, VfsPath};
 pub mod run;
 pub mod scan;
 
+mod text;
+pub use text::{SyncOptionsText, SyncReasonText, mirror_delete_prompt};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncDirection {
     LocalToRemote,
