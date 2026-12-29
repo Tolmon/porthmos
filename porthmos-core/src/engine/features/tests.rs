@@ -199,3 +199,22 @@ async fn a_feature_can_read_the_session_filesystem_and_its_listed_containers() {
     assert_eq!(containers[0].name, "web");
     assert_eq!(privilege, Privilege::Sudo);
 }
+
+#[tokio::test]
+async fn a_feature_can_look_a_session_up_while_it_is_open_lost_and_closed() {
+    let mut t = test_engine();
+    let (older, _) = t.add_session("srv");
+    let (newer, _) = t.add_session("srv");
+    let lookup = |t: &TestEngine, id| Context::new(&t.engine).session(id).unwrap();
+
+    assert!(!lookup(&t, newer).open.unwrap().lost);
+    t.engine.session_health_changed(newer, false);
+    assert!(lookup(&t, newer).open.unwrap().lost);
+    assert_eq!(Context::new(&t.engine).usable_session_for("srv"), Some(older));
+    assert_eq!(Context::new(&t.engine).session_for("srv"), Some(newer));
+
+    t.engine.disconnect(newer);
+    let closed = lookup(&t, newer);
+    assert_eq!((closed.connection.as_str(), closed.open), ("srv", None));
+    assert!(Context::new(&t.engine).session(999).is_none());
+}

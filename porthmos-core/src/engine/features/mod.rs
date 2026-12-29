@@ -5,7 +5,7 @@ use std::{
     sync::Arc,
 };
 
-use porthmos_kernel::{Context, Envelope, Feature, Features, Outbox, Services};
+use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session};
 use porthmos_monitor::{Container, Privilege};
 use porthmos_vfs::{FileSystem, PortForwarder};
 
@@ -41,6 +41,25 @@ impl Services for Engine {
 
     fn session_for(&self, connection: &str) -> Option<SessionId> {
         Engine::session_for(self, connection)
+    }
+
+    fn usable_session_for(&self, connection: &str) -> Option<SessionId> {
+        let up = |id: &SessionId| !self.book.lost_sessions.contains(id);
+        self.book.sessions.iter().rev().find(|(id, live)| live.name == connection && up(id)).map(|(&id, _)| id)
+    }
+
+    fn session(&self, session: SessionId) -> Option<Session> {
+        let live = self.book.sessions.get(&session);
+        let connection =
+            live.map(|live| live.name.clone()).or_else(|| self.history.session_names.get(&session).cloned())?;
+        Some(Session {
+            container: self.book.container_names.contains(&connection),
+            open: live.map(|live| OpenSession {
+                host: live.entry.host.clone(),
+                lost: self.book.lost_sessions.contains(&session),
+            }),
+            connection,
+        })
     }
 
     fn capability(&self, session: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {

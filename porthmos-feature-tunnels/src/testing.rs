@@ -58,6 +58,14 @@ impl Services for Engine {
         sessions.iter().filter(|(_, (name, _))| name == connection).map(|(&id, _)| id).max()
     }
 
+    fn usable_session_for(&self, _: &str) -> Option<SessionId> {
+        None
+    }
+
+    fn session(&self, _: SessionId) -> Option<porthmos_kernel::Session> {
+        None
+    }
+
     fn capability(&self, session: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {
         let sessions = self.sessions.lock().unwrap();
         let (_, fs) = sessions.get(&session)?;
