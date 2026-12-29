@@ -29,6 +29,7 @@ pub struct PortsState {
     pub filter: String,
     pub selected: Option<String>,
     pub checks: CheckForm,
+    pub notices_open: bool,
     kept: Option<Box<PortsSnapshot>>,
 }
 
@@ -38,6 +39,7 @@ impl PortsState {
         self.state = None;
         self.kept = None;
         self.selected = None;
+        self.notices_open = false;
         self.checks.follow(session);
     }
 

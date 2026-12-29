@@ -44,6 +44,7 @@ const ADDRESS_CELLS: usize = 28;
 const NAME_CELLS: usize = 14;
 const OWNER_CELLS: usize = 80;
 const ADDRESSES_CELLS: usize = 120;
+const STRIPS_SHOWN: usize = 2;
 
 pub fn shows_session_picker(app: &App) -> bool {
     app.health_session_names().len() >= 2
@@ -68,6 +69,24 @@ pub fn hidden_owner_banner(app: &App, snapshot: &PortsSnapshot) -> Option<String
         Some(user) => i18n::text_with("gui.ports.hidden_banner", &[("user", &user)]),
         None => i18n::text("gui.ports.hidden_banner_anon"),
     })
+}
+
+/// How many of the page's strips stay out of view: all past the first two, until the notices line is opened.
+pub fn hidden_strips(total: usize, open: bool) -> usize {
+    if open { 0 } else { total.saturating_sub(STRIPS_SHOWN) }
+}
+
+/// The page's strips, most urgent first, with the ones past the limit behind a line that opens them.
+fn stacked<'a>(mut strips: Vec<Element<'a, Message>>, open: bool, palette: &Palette) -> Vec<Element<'a, Message>> {
+    let extra = strips.len().saturating_sub(STRIPS_SHOWN);
+    strips.truncate(strips.len() - hidden_strips(strips.len(), open));
+    if extra > 0 {
+        let look = if open { Look::Chosen } else { Look::Normal };
+        let count = i18n::plural("gui.ports.notices", extra);
+        let line = text_button(&count, Some(Message::PortsNotices), look, palette);
+        strips.push(container(line).padding([XS, MD]).into());
+    }
+    strips
 }
 
 pub fn shown_listening<'a>(state: &PortsState, snapshot: &'a PortsSnapshot) -> Vec<&'a Socket> {
@@ -341,18 +360,19 @@ fn banner<'a>(text: String, palette: &Palette) -> Element<'a, Message> {
 fn snapshot_page<'a>(
     app: &App, state: &PortsState, snapshot: &PortsSnapshot, failure: Option<String>, palette: &Palette,
 ) -> Element<'a, Message> {
-    let mut page = column![];
+    let mut strips = Vec::new();
     if let Some(message) = failure {
-        page = page.push(failing_bar(message, palette));
+        strips.push(failing_bar(message, palette));
     }
     if let Some(partial) = partial(snapshot, palette) {
-        page = page.push(partial);
+        strips.push(partial);
     }
     if state.pane != PortsPane::Interfaces
         && let Some(text) = hidden_owner_banner(app, snapshot)
     {
-        page = page.push(banner(text, palette));
+        strips.push(banner(text, palette));
     }
+    let mut page = column(stacked(strips, state.notices_open, palette));
     page = page.push(container(tables(app, state, snapshot, state.failing(), palette)).height(Length::Fill));
     if state.pane == PortsPane::Listening {
         page = page.push(container(wrapped_label(i18n::text("gui.ports.footer"), palette.fg_dim)).padding([SM, LG]));
