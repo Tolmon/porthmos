@@ -5147,6 +5147,7 @@ dependencies = [
  "porthmos-server-tools",
  "porthmos-sftp",
  "porthmos-ssh",
+ "porthmos-storage",
  "porthmos-transfers",
  "porthmos-update",
  "porthmos-vfs",
@@ -5511,6 +5512,21 @@ dependencies = [
  "sha1 0.10.7",
  "tempfile",
  "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "porthmos-storage"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "anyhow",
+ "libc",
+ "porthmos-kernel",
+ "porthmos-vfs",
+ "serde",
+ "tempfile",
+ "tokio",
+ "toml 1.1.6+spec-1.1.0",
  "tracing",
 ]
 

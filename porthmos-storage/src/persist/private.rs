@@ -6,7 +6,7 @@ use std::{
 
 const PRIVATE_DIR_MODE: u32 = 0o700;
 
-pub(crate) fn private_file_options(mode: u32) -> OpenOptions {
+pub fn private_file_options(mode: u32) -> OpenOptions {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -20,7 +20,7 @@ pub(crate) fn private_file_options(mode: u32) -> OpenOptions {
     options
 }
 
-pub(crate) fn restrict_to_owner(path: &Path, mode: u32) -> io::Result<()> {
+pub fn restrict_to_owner(path: &Path, mode: u32) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -48,7 +48,7 @@ fn private_dir_builder(recursive: bool) -> DirBuilder {
     builder
 }
 
-pub(crate) fn create_private_dir(dir: &Path) -> io::Result<()> {
+pub fn create_private_dir(dir: &Path) -> io::Result<()> {
     if let Some(parent) = dir.parent() {
         private_dir_builder(true).create(parent)?;
     }

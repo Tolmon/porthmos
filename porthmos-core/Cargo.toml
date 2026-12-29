@@ -15,7 +15,7 @@ webdav = ["dep:porthmos-webdav"]
 s3 = ["dep:porthmos-s3"]
 scp = ["dep:porthmos-scp"]
 update = []
-testing = ["porthmos-vfs/testing", "porthmos-connections/testing"]
+testing = ["porthmos-vfs/testing", "porthmos-connections/testing", "porthmos-storage/testing"]
 sshd-tests = []
 keyring = ["porthmos-connections/keyring"]
 
@@ -34,6 +34,7 @@ porthmos-connections.workspace = true
 porthmos-files.workspace = true
 porthmos-kernel.workspace = true
 porthmos-server-tools.workspace = true
+porthmos-storage.workspace = true
 porthmos-transfers.workspace = true
 porthmos-error.workspace = true
 porthmos-lfs.workspace = true
@@ -65,6 +66,7 @@ base64 = "0.22"
 libc.workspace = true
 
 [dev-dependencies]
+porthmos-storage = { workspace = true, features = ["testing"] }
 porthmos-connections = { workspace = true, features = ["testing"] }
 porthmos-protocol = { workspace = true, features = ["testing"] }
 porthmos-transfers = { workspace = true, features = ["testing"] }

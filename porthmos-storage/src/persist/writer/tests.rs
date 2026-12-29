@@ -5,7 +5,7 @@ use std::{
 };
 
 use super::*;
-use crate::tasks::Tasks;
+use porthmos_kernel::tasks::Tasks;
 
 type Failures = Arc<Mutex<Vec<(PathBuf, String)>>>;
 

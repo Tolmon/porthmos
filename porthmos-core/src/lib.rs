@@ -17,8 +17,14 @@ pub mod last_used;
 pub mod logging;
 pub mod names;
 pub mod panel_memory;
-pub mod paths;
-pub mod persist;
+pub use porthmos_storage::paths;
+/// The private-file writer, from `porthmos-storage`.
+pub mod persist {
+    pub use porthmos_storage::persist::{
+        Loaded, next_version, read_or_set_aside, toml_problem, write_atomic, write_versioned, writer,
+    };
+    pub(crate) use porthmos_storage::persist::{create_private_dir, restrict_to_owner};
+}
 mod port_use;
 pub mod profiles;
 mod protocol_info;

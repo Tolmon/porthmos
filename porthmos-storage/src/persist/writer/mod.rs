@@ -14,7 +14,7 @@ use tokio::{
 };
 
 use super::{next_version, write_versioned};
-use crate::tasks::{Scope, Tasks};
+use porthmos_kernel::tasks::{Scope, Tasks};
 
 type Render = Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>;
 
@@ -124,8 +124,8 @@ impl Writer {
         self.handle.inner.write_pending_now();
     }
 
-    #[cfg(test)]
-    pub(crate) fn writes_done(&self) -> usize {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn writes_done(&self) -> usize {
         self.handle.inner.writes.load(Ordering::Relaxed)
     }
 }
