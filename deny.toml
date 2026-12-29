@@ -46,6 +46,7 @@ unknown-git = "deny"
 allow-git = [
     "https://github.com/Tolmon/porthmos-access",
     "https://github.com/Tolmon/porthmos-common",
+    "https://github.com/Tolmon/porthmos-monitor",
     "https://github.com/Tolmon/porthmos-term",
     "https://github.com/Tolmon/porthmos-ui",
     "https://github.com/Tolmon/porthmos-vfs",

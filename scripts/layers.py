@@ -20,7 +20,6 @@ ALLOWED = {
     "porthmos-highlight": [],
     "porthmos-i18n": [],
     "porthmos-kernel": [],
-    "porthmos-monitor": ["porthmos-error"],
     "porthmos-protocol": ["porthmos-error", "porthmos-exec", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-provider": ["porthmos-error"],
     "porthmos-s3": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
