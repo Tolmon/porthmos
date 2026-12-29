@@ -94,6 +94,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/development' }}
       - run: cargo test --workspace
       - run: cargo test -p porthmos-core --no-default-features
+      - run: cargo test -p porthmos-connections --no-default-features
 
   windows-lint:
     needs: changes
@@ -218,6 +219,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
       - run: cargo test -p porthmos-core --no-default-features
+      - run: cargo test -p porthmos-connections --no-default-features
 
   ci:
     # The one check to require. A skipped job passes; a failed or cancelled one does not.

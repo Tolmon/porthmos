@@ -23,7 +23,7 @@ impl KeyringBackend {
     fn store(&self) -> Result<&Arc<CredentialStore>, SecretError> {
         let opened = self.store.get_or_init(|| {
             open_store().map_err(|err| {
-                tracing::info!("no system keyring: {err}");
+                tracing::info!(target: "porthmos_core::secrets::native", "no system keyring: {err}");
                 err.to_string()
             })
         });

@@ -4,7 +4,7 @@ use std::fmt::Display;
 use porthmos_error::Error;
 use porthmos_vfs::{ErrorKind, ProtocolError};
 
-use crate::{Message, config::snippets::SnippetsError, import::ImportError, secrets::SecretError};
+use crate::{Message, config::snippets::SnippetsError, import::ImportError};
 
 pub fn user_message(context: impl AsRef<str>, err: &dyn Display) -> String {
     Message::with_cause(context.as_ref(), err).to_string()
@@ -55,15 +55,6 @@ pub fn protocol_error(error: &ProtocolError) -> Error {
         _ => network_failure(error).unwrap_or("operation.failed"),
     };
     Error::new(code).cause(error)
-}
-
-impl From<SecretError> for Error {
-    fn from(error: SecretError) -> Self {
-        match error {
-            SecretError::TimedOut => Error::new("secrets.timed_out"),
-            SecretError::Backend(message) => Error::new("secrets.backend").cause(message),
-        }
-    }
 }
 
 impl From<SnippetsError> for Error {
