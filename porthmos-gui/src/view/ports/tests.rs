@@ -151,3 +151,12 @@ fn an_unknown_process_is_explained_in_one_banner_naming_nobody_when_the_user_is_
 
     assert_eq!(hidden_owner_banner(&harness.app, &all), None);
 }
+
+#[test]
+fn two_strips_stay_in_view_and_the_rest_wait_behind_the_notices_line_until_it_is_opened() {
+    assert_eq!(hidden_strips(0, false), 0);
+    assert_eq!(hidden_strips(2, false), 0);
+    assert_eq!(hidden_strips(3, false), 1);
+    assert_eq!(hidden_strips(5, false), 3);
+    assert_eq!(hidden_strips(5, true), 0);
+}

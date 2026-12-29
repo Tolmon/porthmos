@@ -240,6 +240,24 @@ fn retry_sends_one_refresh_and_keeps_the_dimmed_snapshot() {
 }
 
 #[test]
+fn the_notices_line_opens_and_closes_and_starts_closed_on_another_connection() {
+    let mut harness = Harness::new();
+    connect(&mut harness, 3, "alpha");
+    harness.press(Message::HealthSectionChosen(HealthSection::Ports));
+
+    harness.press(Message::PortsNotices);
+    assert!(harness.app.ports().notices_open);
+    harness.press(Message::PortsNotices);
+    assert!(!harness.app.ports().notices_open);
+
+    let mut state = crate::ports_view::PortsState::default();
+    state.begin(3);
+    state.notices_open = true;
+    state.begin(4);
+    assert!(!state.notices_open);
+}
+
+#[test]
 fn refresh_and_retry_do_nothing_while_no_connection_is_shown() {
     let mut harness = Harness::new();
     harness.press(Message::HealthSectionChosen(HealthSection::Ports));

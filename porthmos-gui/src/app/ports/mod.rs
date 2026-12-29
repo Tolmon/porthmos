@@ -48,6 +48,10 @@ impl App {
         }
     }
 
+    pub(in crate::app) fn ports_toggle_notices(&mut self) {
+        self.ports.notices_open = !self.ports.notices_open;
+    }
+
     pub(in crate::app) fn port_check_requested(&mut self) {
         let Some(port) = self.ports.selected_socket().and_then(|socket| crate::ports_view::port_of(&socket.local))
         else {

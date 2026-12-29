@@ -1451,6 +1451,9 @@ gui:
     nice_invalid: "Enter a whole number from -20 to 19"
   ports:
     hidden: "hidden"
+    notices:
+      one: "%{count} notice"
+      other: "%{count} notices"
     hidden_banner: "Process names are hidden because %{user} can't see other users' sockets."
     hidden_banner_anon: "Process names are hidden because this user can't see other users' sockets."
     group_open: "Open to the network"

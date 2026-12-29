@@ -493,6 +493,7 @@ pub enum Message {
     CheckRequested,
     PortsRefresh,
     PortsRetry,
+    PortsNotices,
     TerminalResized(porthmos_core::TerminalId, porthmos_term::TermSize),
     QueueRowPressed(RowKind, RowButton),
     QueueClearFinished,
@@ -2218,6 +2219,7 @@ impl App {
             Message::CheckPortChanged(text) => self.ports.checks.port = text,
             Message::CheckRequested => self.check_requested(),
             Message::PortsRefresh | Message::PortsRetry => self.ports_refresh(),
+            Message::PortsNotices => self.ports_toggle_notices(),
             Message::TerminalResized(id, size) => self.terminal_resized(id, size),
         }
         self.resync_scroll(&before)
