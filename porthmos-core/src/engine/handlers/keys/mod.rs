@@ -2,10 +2,10 @@ use porthmos_exec::Command;
 use porthmos_protocol::exec_failure;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use base64::{Engine as _, prelude::BASE64_STANDARD};
 use porthmos_exec::{CommandOutput, Exec};
 use porthmos_keys::import::{self, ImportError, MAX_IMPORT_BYTES};
 use porthmos_keys::{KeyKind, NameProblem, authorized, local, name_problem, parse_public};
+use porthmos_monitor::{READ_AUTHORIZED_KEYS, write_authorized_keys_command};
 use tokio::time::timeout;
 
 use super::{
@@ -17,16 +17,6 @@ use crate::{Message, Severity, i18n, profiles::store, tasks::Scope};
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_AUTHORIZED_BYTES: usize = 64 * 1024;
 const MAX_COMMENT_CHARS: usize = 200;
-const READ_COMMAND: &str = r#"if [ -f "$HOME/.ssh/authorized_keys" ]; then cat "$HOME/.ssh/authorized_keys"; fi"#;
-
-pub(crate) fn write_command(text: &str) -> String {
-    let encoded = BASE64_STANDARD.encode(text);
-    format!(
-        "umask 077; d=\"$HOME/.ssh\"; mkdir -p \"$d\" && chmod 700 \"$d\" && t=\"$d/.porthmos.$$\" \
-         && printf %s '{encoded}' | base64 -d > \"$t\" && cat \"$t\" > \"$d/authorized_keys\"; s=$?; rm -f \"$t\"; exit $s"
-    )
-}
-
 fn name_text(problem: NameProblem) -> String {
     let key = match problem {
         NameProblem::Empty => "keys.name.empty",
@@ -85,7 +75,7 @@ async fn run_remote(runner: &Arc<dyn Exec>, command: &str) -> Result<CommandOutp
 }
 
 async fn read_authorized(runner: &Arc<dyn Exec>) -> Result<String, Message> {
-    let output = run_remote(runner, READ_COMMAND).await?;
+    let output = run_remote(runner, READ_AUTHORIZED_KEYS).await?;
     if output.stdout.len() > MAX_AUTHORIZED_BYTES {
         return Err(Message::new(i18n::text("keys.too_large")));
     }
@@ -96,7 +86,7 @@ async fn write_authorized(runner: &Arc<dyn Exec>, text: &str) -> Result<(), Mess
     if text.len() > MAX_AUTHORIZED_BYTES {
         return Err(Message::new(i18n::text("keys.too_large")));
     }
-    run_remote(runner, &write_command(text)).await.map(|_| ())
+    run_remote(runner, &write_authorized_keys_command(text)).await.map(|_| ())
 }
 
 async fn scan_in(directory: PathBuf) -> Vec<local::LocalKey> {
