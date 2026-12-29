@@ -32,6 +32,7 @@ serde.workspace = true
 sha2 = "0.10"
 porthmos-files.workspace = true
 porthmos-kernel.workspace = true
+porthmos-server-tools.workspace = true
 porthmos-transfers.workspace = true
 porthmos-error.workspace = true
 porthmos-lfs.workspace = true

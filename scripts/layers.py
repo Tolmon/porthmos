@@ -11,7 +11,7 @@ import sys
 ALLOWED = {
     "porthmos-agent": ["porthmos-error", "porthmos-provider"],
     "porthmos-broker": ["porthmos-audit", "porthmos-error", "porthmos-exec", "porthmos-monitor", "porthmos-ops", "porthmos-redact", "porthmos-vfs"],
-    "porthmos-core": ["porthmos-agent", "porthmos-audit", "porthmos-broker", "porthmos-error", "porthmos-exec", "porthmos-files", "porthmos-ftp", "porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-keys", "porthmos-lfs", "porthmos-monitor", "porthmos-protocol", "porthmos-provider", "porthmos-redact", "porthmos-s3", "porthmos-scp", "porthmos-sftp", "porthmos-transfers", "porthmos-update", "porthmos-vfs", "porthmos-webdav"],
+    "porthmos-core": ["porthmos-agent", "porthmos-audit", "porthmos-broker", "porthmos-error", "porthmos-exec", "porthmos-files", "porthmos-ftp", "porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-keys", "porthmos-lfs", "porthmos-monitor", "porthmos-protocol", "porthmos-provider", "porthmos-redact", "porthmos-s3", "porthmos-scp", "porthmos-server-tools", "porthmos-sftp", "porthmos-transfers", "porthmos-update", "porthmos-vfs", "porthmos-webdav"],
     "porthmos-feature-settings": ["porthmos-core", "porthmos-i18n", "porthmos-update"],
     "porthmos-feature-terminal": ["porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-ssh", "porthmos-term", "porthmos-vfs"],
     "porthmos-feature-tunnels": ["porthmos-broker", "porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-tunnel", "porthmos-vfs"],
@@ -25,6 +25,7 @@ ALLOWED = {
     "porthmos-provider": ["porthmos-error"],
     "porthmos-s3": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
     "porthmos-scp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
+    "porthmos-server-tools": ["porthmos-exec", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-protocol"],
     "porthmos-sftp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-tls": ["porthmos-protocol", "porthmos-vfs"],
     "porthmos-transfers": ["porthmos-i18n", "porthmos-kernel", "porthmos-lfs", "porthmos-vfs"],

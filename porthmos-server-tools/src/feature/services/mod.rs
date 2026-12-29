@@ -1,27 +1,25 @@
-use porthmos_exec::Command;
-use porthmos_exec::ExecError;
-use porthmos_protocol::exec_failure;
-use std::sync::Arc;
-
-use porthmos_exec::{CommandOutput, Exec};
+use porthmos_exec::{Command, CommandOutput, Exec, ExecError};
+use porthmos_kernel::{Context, Message, Outbox, SessionId, Severity, tasks::Scope};
 use porthmos_monitor::{
     InitSystem, POLL_TIMEOUT, ParsedServices, Privilege, SHELL_COMMAND, ServiceVerb, ServicesSnapshot, SudoProblem,
     Token, Unit, UnitName, hides_or_reorders_text, parse_services, service_command, services_command, status_command,
     sudo_problem, verb_allowed,
 };
-use tokio::{sync::mpsc::UnboundedSender, time::timeout};
+use porthmos_protocol::exec_failure;
+use std::sync::Arc;
+use tokio::time::timeout;
 
-use super::{
-    super::{Engine, Event, Internal, ServicesState, SessionId},
-    FAILURES_BEFORE_NOTICE, first_line, run_change,
+use super::{Output, ServerTools, ServicesState, TaskEvent, emit, is_open, runner, send};
+use crate::{
+    fetch::{FAILURES_BEFORE_NOTICE, first_line, run_change},
+    i18n,
 };
-use crate::{Message, Severity, i18n, tasks::Scope};
 
 const STATUS_LIMIT: usize = 16 * 1024;
 const SHOWN_NAME_LIMIT: usize = 100;
 
 #[derive(Debug)]
-pub(crate) enum ServicesUpdate {
+pub(super) enum ServicesUpdate {
     Snapshot(Box<ServicesSnapshot>),
     Unavailable(Message),
     Failed(String),
@@ -48,14 +46,14 @@ fn judge(ran: Result<Result<CommandOutput, ExecError>, tokio::time::error::Elaps
     }
 }
 
-async fn fetch(runner: Arc<dyn Exec>, session: SessionId, generation: u64, internal: UnboundedSender<Internal>) {
+async fn fetch(runner: Arc<dyn Exec>, session: SessionId, generation: u64, outbox: Outbox) {
     let token = Token::new();
     let ran = timeout(
         POLL_TIMEOUT,
         runner.run_with_input(&Command::shell(SHELL_COMMAND), services_command(&token).as_bytes()),
     )
     .await;
-    let _ = internal.send(Internal::Services { session, generation, update: judge(ran, &token) });
+    send(&outbox, TaskEvent::Services { session, generation, update: judge(ran, &token) });
 }
 
 fn clean_status(bytes: &[u8]) -> String {
@@ -93,56 +91,55 @@ fn action_failure(name: &str, privilege: Privilege, output: &CommandOutput) -> S
     i18n::text_with(key, &[("name", name)])
 }
 
-impl Engine {
-    pub(crate) fn start_services(&mut self, session: SessionId) {
+impl ServerTools {
+    pub(super) fn start_services(&mut self, context: &Context<'_>, session: SessionId) {
         if self.services_run.has(session) {
-            self.replay_services_unavailable(session);
+            self.replay_services_unavailable(context, session);
             return;
         }
-        self.fetch_services(session);
+        self.fetch_services(context, session);
     }
 
-    pub(crate) fn refresh_services(&mut self, session: SessionId) {
+    pub(super) fn refresh_services(&mut self, context: &Context<'_>, session: SessionId) {
         if self.services_run.has(session) {
-            self.fetch_services(session);
+            self.fetch_services(context, session);
         }
     }
 
-    pub(crate) fn stop_services(&mut self, session: SessionId) {
-        self.services_run.stop(session);
-    }
-
-    fn replay_services_unavailable(&mut self, session: SessionId) -> bool {
+    fn replay_services_unavailable(&mut self, context: &Context<'_>, session: SessionId) -> bool {
         let unavailable = self.services_run.slot(session).and_then(|slot| slot.unavailable.clone());
         let replayed = unavailable.is_some();
         if let Some(message) = unavailable {
-            self.emit(Event::Services { session, state: ServicesState::Unavailable(message) });
+            emit(context, Output::Services { session, state: ServicesState::Unavailable(message) });
         }
         replayed
     }
 
-    fn fetch_services(&mut self, session: SessionId) {
-        let Some(live) = self.book.sessions.get(&session) else {
+    fn fetch_services(&mut self, context: &Context<'_>, session: SessionId) {
+        if !is_open(context, session) {
             return;
-        };
-        let runner = live.exec.clone();
-        if self.replay_services_unavailable(session) {
+        }
+        let runner = runner(context, session);
+        if self.replay_services_unavailable(context, session) {
             return;
         }
         let Some(runner) = runner else {
             let message = Message::new(i18n::text("services.unavailable_no_runner"));
-            self.emit(Event::Services { session, state: ServicesState::Unavailable(message) });
+            emit(context, Output::Services { session, state: ServicesState::Unavailable(message) });
             return;
         };
         let Some(generation) = self.services_run.begin(session) else {
             return;
         };
-        let internal = self.internal.clone();
-        self.tasks
-            .spawn("services-fetch", Scope::Session(session), move |_| fetch(runner, session, generation, internal));
+        let outbox = context.outbox();
+        context
+            .tasks()
+            .spawn("services-fetch", Scope::Session(session), move |_| fetch(runner, session, generation, outbox));
     }
 
-    pub(crate) fn services_update(&mut self, session: SessionId, generation: u64, update: ServicesUpdate) {
+    pub(super) fn services_update(
+        &mut self, context: &Context<'_>, session: SessionId, generation: u64, update: ServicesUpdate,
+    ) {
         let Some(slot) = self.services_run.finish(session, generation) else {
             return;
         };
@@ -167,46 +164,48 @@ impl Engine {
         };
         let refetch = self.services_run.take_refetch(session) && !matches!(state, ServicesState::Unavailable(_));
         if let Some(message) = notice {
-            self.report(Severity::Warning, message);
+            context.report(Severity::Warning, message);
         }
-        self.emit(Event::Services { session, state });
+        emit(context, Output::Services { session, state });
         if refetch {
-            self.fetch_services(session);
+            self.fetch_services(context, session);
         }
     }
 
-    pub(crate) fn service_changed(&mut self, session: SessionId) {
+    pub(super) fn service_changed(&mut self, context: &Context<'_>, session: SessionId) {
         if self.services_run.has(session) && !self.services_run.queue_refetch(session) {
-            self.fetch_services(session);
+            self.fetch_services(context, session);
         }
     }
 
-    fn listed_unit(&mut self, session: SessionId, name: &str) -> Option<(Unit, u32, UnitName, InitSystem)> {
+    fn listed_unit(
+        &mut self, context: &Context<'_>, session: SessionId, name: &str,
+    ) -> Option<(Unit, u32, UnitName, InitSystem)> {
         let snapshot = self.services_run.slot(session).and_then(|slot| slot.latest.as_ref());
         let shown = shown_name(name);
         let Some((unit, uid, init)) = snapshot.and_then(|snapshot| {
             snapshot.units.iter().find(|unit| unit.name == name).map(|u| (u.clone(), snapshot.uid, snapshot.init))
         }) else {
-            self.report(Severity::Warning, i18n::text_with("services.unknown_unit", &[("name", &shown)]));
+            context.report(Severity::Warning, i18n::text_with("services.unknown_unit", &[("name", &shown)]));
             return None;
         };
         let Some(checked) = UnitName::for_init(init, &unit.name) else {
-            self.report(Severity::Warning, i18n::text_with("services.unsafe_name", &[("name", &shown)]));
+            context.report(Severity::Warning, i18n::text_with("services.unsafe_name", &[("name", &shown)]));
             return None;
         };
         Some((unit, uid, checked, init))
     }
 
-    pub(crate) fn service_action(&mut self, session: SessionId, name: &str, verb: ServiceVerb) {
-        let Some((unit, uid, checked, init)) = self.listed_unit(session, name) else {
+    pub(super) fn service_action(&mut self, context: &Context<'_>, session: SessionId, name: &str, verb: ServiceVerb) {
+        let Some((unit, uid, checked, init)) = self.listed_unit(context, session, name) else {
             return;
         };
         if !verb_allowed(&unit, verb) {
-            self.report(Severity::Warning, i18n::text_with("services.not_possible", &[("name", name)]));
+            context.report(Severity::Warning, i18n::text_with("services.not_possible", &[("name", name)]));
             return;
         }
-        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.exec.clone()) else {
-            self.report(Severity::Warning, i18n::text("services.unavailable_no_runner"));
+        let Some(runner) = runner(context, session) else {
+            context.report(Severity::Warning, i18n::text("services.unavailable_no_runner"));
             return;
         };
         let privilege = Privilege::for_uid(uid);
@@ -221,13 +220,12 @@ impl Engine {
         };
         let name = name.to_string();
         let success = i18n::text_with(success_key, &[("name", &name)]);
-        let reporter = self.reporter.clone();
-        let internal = self.internal.clone();
-        let trail = self.trail_of(session);
+        let outbox = context.outbox();
+        let trail = context.trail(session);
         let summary = command.clone();
-        self.tasks.spawn("service-action", Scope::Background, move |_| async move {
+        context.tasks().spawn("service-action", Scope::Background, move |_| async move {
             let ran = run_change(runner, command).await;
-            trail.command("service", &summary, &ran);
+            trail("service", matches!(&ran, Ok(output) if output.status == Some(0)), &summary);
             let (severity, text) = match ran {
                 Ok(output) if output.status == Some(0) => (Severity::Info, success),
                 Ok(output) => (Severity::Error, action_failure(&name, privilege, &output)),
@@ -235,23 +233,22 @@ impl Engine {
                     (Severity::Error, i18n::text_with("services.failed", &[("name", &name), ("reason", &reason)]))
                 }
             };
-            reporter.report(severity, Message::new(text));
-            let _ = internal.send(Internal::ServiceChanged { session });
+            send(&outbox, TaskEvent::ServiceActed { session, severity, message: Message::new(text) });
         });
     }
 
-    pub(crate) fn service_status(&mut self, session: SessionId, name: &str) {
-        let Some((_, _, checked, init)) = self.listed_unit(session, name) else {
+    pub(super) fn service_status(&mut self, context: &Context<'_>, session: SessionId, name: &str) {
+        let Some((_, _, checked, init)) = self.listed_unit(context, session, name) else {
             return;
         };
-        let Some(runner) = self.book.sessions.get(&session).and_then(|live| live.exec.clone()) else {
-            self.report(Severity::Warning, i18n::text("services.unavailable_no_runner"));
+        let Some(runner) = runner(context, session) else {
+            context.report(Severity::Warning, i18n::text("services.unavailable_no_runner"));
             return;
         };
         let command = status_command(init, &checked);
         let name = name.to_string();
-        let internal = self.internal.clone();
-        self.tasks.spawn("service-status", Scope::Session(session), move |_| async move {
+        let outbox = context.outbox();
+        context.tasks().spawn("service-status", Scope::Session(session), move |_| async move {
             let text = match run_change(runner, command).await {
                 Ok(output) => {
                     let text = clean_status(&output.stdout);
@@ -259,13 +256,15 @@ impl Engine {
                 }
                 Err(reason) => i18n::text_with("services.status_failed", &[("name", &name), ("reason", &reason)]),
             };
-            let _ = internal.send(Internal::ServiceStatus { session, unit: name, text });
+            send(&outbox, TaskEvent::ServiceStatus { session, unit: name, text });
         });
     }
 
-    pub(crate) fn service_status_ready(&mut self, session: SessionId, unit: String, text: String) {
+    pub(super) fn service_status_ready(
+        &mut self, context: &Context<'_>, session: SessionId, unit: String, text: String,
+    ) {
         if self.services_run.has(session) {
-            self.emit(Event::ServiceStatus { session, unit, text });
+            emit(context, Output::ServiceStatus { session, unit, text });
         }
     }
 }

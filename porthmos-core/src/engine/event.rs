@@ -9,6 +9,7 @@ use porthmos_monitor::{
     ContainerDetails, ContainerRef, ContainersSnapshot, ResourceDetails, ResourceKind, ResourceList, ResourceRef,
 };
 use porthmos_protocol::Question;
+pub use porthmos_server_tools::{PortsState, ServicesState};
 use porthmos_vfs::{Entry, ShellInvocation, VfsPath};
 
 use porthmos_agent::AgentEvent;
@@ -88,22 +89,8 @@ pub enum MonitorState {
 }
 
 #[derive(Debug, Clone)]
-pub enum PortsState {
-    Snapshot(Box<porthmos_monitor::PortsSnapshot>),
-    Unavailable(Message),
-    Failing(Message),
-}
-
-#[derive(Debug, Clone)]
 pub enum ContainersState {
     Snapshot(Box<ContainersSnapshot>),
-    Unavailable(Message),
-    Failing(Message),
-}
-
-#[derive(Debug, Clone)]
-pub enum ServicesState {
-    Snapshot(Box<porthmos_monitor::ServicesSnapshot>),
     Unavailable(Message),
     Failing(Message),
 }

@@ -6,14 +6,15 @@ use porthmos_exec::{CommandOutput, Exec};
 use porthmos_monitor::{POLL_TIMEOUT, SHELL_COMMAND, change_script, hides_or_reorders_text};
 use tokio::time::timeout;
 
-use super::super::SessionId;
-use crate::{Message, i18n};
+use porthmos_kernel::{Message, SessionId};
+
+use crate::i18n;
 
 const REASON_LIMIT: usize = 200;
 
-pub(crate) const FAILURES_BEFORE_NOTICE: u32 = 3;
+pub const FAILURES_BEFORE_NOTICE: u32 = 3;
 
-pub(crate) struct Slot<T> {
+pub struct Slot<T> {
     pub latest: Option<T>,
     pub unavailable: Option<Message>,
     pub failures: u32,
@@ -26,7 +27,7 @@ struct Entry<T> {
     slot: Slot<T>,
 }
 
-pub(crate) struct Fetches<T> {
+pub struct Fetches<T> {
     entries: HashMap<SessionId, Entry<T>>,
     next_generation: u64,
 }
@@ -38,7 +39,7 @@ impl<T> Default for Fetches<T> {
 }
 
 impl<T> Fetches<T> {
-    pub(crate) fn begin(&mut self, session: SessionId) -> Option<u64> {
+    pub fn begin(&mut self, session: SessionId) -> Option<u64> {
         let entry = self.entries.entry(session).or_insert_with(|| Entry {
             generation: 0,
             in_flight: false,
@@ -54,20 +55,20 @@ impl<T> Fetches<T> {
         Some(entry.generation)
     }
 
-    pub(crate) fn current(&mut self, session: SessionId, generation: u64) -> Option<&mut Slot<T>> {
+    pub fn current(&mut self, session: SessionId, generation: u64) -> Option<&mut Slot<T>> {
         self.entries
             .get_mut(&session)
             .filter(|entry| entry.in_flight && entry.generation == generation)
             .map(|entry| &mut entry.slot)
     }
 
-    pub(crate) fn finish(&mut self, session: SessionId, generation: u64) -> Option<&mut Slot<T>> {
+    pub fn finish(&mut self, session: SessionId, generation: u64) -> Option<&mut Slot<T>> {
         let entry = self.entries.get_mut(&session).filter(|entry| entry.in_flight && entry.generation == generation)?;
         entry.in_flight = false;
         Some(&mut entry.slot)
     }
 
-    pub(crate) fn queue_refetch(&mut self, session: SessionId) -> bool {
+    pub fn queue_refetch(&mut self, session: SessionId) -> bool {
         let Some(entry) = self.entries.get_mut(&session).filter(|entry| entry.in_flight) else {
             return false;
         };
@@ -75,24 +76,24 @@ impl<T> Fetches<T> {
         true
     }
 
-    pub(crate) fn take_refetch(&mut self, session: SessionId) -> bool {
+    pub fn take_refetch(&mut self, session: SessionId) -> bool {
         self.entries.get_mut(&session).is_some_and(|entry| std::mem::take(&mut entry.refetch_after))
     }
 
-    pub(crate) fn stop(&mut self, session: SessionId) {
+    pub fn stop(&mut self, session: SessionId) {
         self.entries.remove(&session);
     }
 
-    pub(crate) fn has(&self, session: SessionId) -> bool {
+    pub fn has(&self, session: SessionId) -> bool {
         self.entries.contains_key(&session)
     }
 
-    pub(crate) fn slot(&self, session: SessionId) -> Option<&Slot<T>> {
+    pub fn slot(&self, session: SessionId) -> Option<&Slot<T>> {
         self.entries.get(&session).map(|entry| &entry.slot)
     }
 }
 
-pub(crate) fn first_line(bytes: &[u8]) -> Option<String> {
+pub fn first_line(bytes: &[u8]) -> Option<String> {
     String::from_utf8_lossy(bytes)
         .lines()
         .map(|line| {
@@ -104,11 +105,11 @@ pub(crate) fn first_line(bytes: &[u8]) -> Option<String> {
         .find(|line| !line.is_empty())
 }
 
-pub(crate) async fn run_change(runner: Arc<dyn Exec>, command: String) -> Result<CommandOutput, String> {
+pub async fn run_change(runner: Arc<dyn Exec>, command: String) -> Result<CommandOutput, String> {
     run_change_within(runner, command, POLL_TIMEOUT).await
 }
 
-pub(crate) async fn run_change_within(
+pub async fn run_change_within(
     runner: Arc<dyn Exec>, command: String, limit: Duration,
 ) -> Result<CommandOutput, String> {
     match timeout(limit, runner.run_with_input(&Command::shell(SHELL_COMMAND), change_script(&command).as_bytes()))

@@ -63,8 +63,6 @@ impl Engine {
             self.book.lost_sessions.insert(session);
             self.session_lost(session);
             self.stop_monitor(session);
-            self.stop_ports(session);
-            self.stop_services(session);
             self.stop_containers(session);
             self.lose_logs_of(session);
             self.report(Severity::Warning, i18n::text_with("connection.lost", &[("name", &name)]));

@@ -12,13 +12,12 @@ use porthmos_monitor::POLL_TIMEOUT;
 use porthmos_vfs::async_trait;
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::{
-    Message, PortsState, Severity,
-    engine::{
-        Command, Event, Internal, SessionId,
-        handlers::PortsUpdate,
-        testing::{TestEngine, test_engine},
-    },
+use porthmos_kernel::{Message, SessionId, Severity};
+
+use super::PortsUpdate;
+use crate::feature::{
+    PortsState, Request as Command, TaskEvent as Internal,
+    testing::{Event, TestEngine, test_engine},
 };
 
 const IDLE: Duration = Duration::from_secs(9);
@@ -206,7 +205,7 @@ async fn a_second_start_while_started_does_not_fetch_again_but_replays_unavailab
 #[tokio::test(start_paused = true)]
 async fn no_runner_publishes_unavailable_and_never_runs_anything() {
     let mut t = test_engine();
-    let (session, _) = t.add_session("prod");
+    let session = t.add_session("prod");
 
     start(&mut t, session);
     refresh(&mut t, session);
@@ -313,7 +312,7 @@ async fn stop_and_disconnect_discard_a_late_result() {
     let stale = Internal::Ports { session: one, generation: 0, update: PortsUpdate::Failed("late".into()) };
 
     t.engine.handle_command(Command::StopPorts { session: one });
-    t.engine.handle_command(Command::Disconnect { session: two });
+    t.engine.disconnect(two);
     t.engine.handle_internal(stale);
     t.engine.handle_internal(Internal::Ports {
         session: two,
