@@ -674,8 +674,8 @@ fn outside_files_the_palette_offers_no_file_command_and_a_file_result_goes_to_fi
 
     open(&mut harness);
     let offered = labels(&harness);
-    assert!(!offered.contains(&Action::Refresh.title()), "{offered:?}");
-    assert!(offered.contains(&Action::Search.title()), "{offered:?}");
+    assert!(!offered.contains(&Action::Refresh.title(&crate::features::Features::actions())), "{offered:?}");
+    assert!(offered.contains(&Action::Search.title(&crate::features::Features::actions())), "{offered:?}");
 
     typed(&mut harness, "#notes");
     named(&mut harness, Named::Enter);

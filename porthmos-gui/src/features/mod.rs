@@ -7,6 +7,7 @@
 use iced::{Element, Subscription, Task};
 pub use porthmos_core::FeatureId;
 use porthmos_core::{Command, Envelope, Severity, Summary, profiles::ConnectionEntry};
+pub use porthmos_feature_settings::shortcuts::FeatureAction;
 
 use crate::theme::Palette;
 
@@ -111,13 +112,6 @@ pub struct RailEntry {
     pub title: String,
     /// The name of the action that opens the page (one of `actions`).
     pub action: &'static str,
-}
-
-/// A command the user can bind a key to and find in the palette. `name` is the key in the shortcuts file.
-#[derive(Debug, Clone, Copy)]
-pub struct FeatureAction {
-    pub name: &'static str,
-    pub title: fn() -> String,
 }
 
 /// What Enter does in a dialog: nothing (a form handles it), accepts (a harmless question) or declines (a risky one).

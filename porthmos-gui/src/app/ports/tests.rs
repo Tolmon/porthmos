@@ -280,7 +280,7 @@ fn the_show_ports_action_selects_ports() {
 #[test]
 fn show_ports_is_named_titled_and_has_no_default_chord() {
     assert_eq!(Action::ShowPorts.name(), "show_ports");
-    assert_eq!(Action::ShowPorts.title(), "Show ports");
+    assert_eq!(Action::ShowPorts.title(&crate::features::Features::actions()), "Show ports");
     let shortcuts = crate::shortcuts::Shortcuts::default();
     assert!(shortcuts.label_for(Action::ShowPorts).is_none(), "{:?}", shortcuts.label_for(Action::ShowPorts));
 }

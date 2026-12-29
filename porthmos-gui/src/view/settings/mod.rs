@@ -592,7 +592,7 @@ fn shortcut_item<'a>(app: &App, state: &SettingsState, action: Action) -> Item<'
     .spacing(SM)
     .align_y(Alignment::Center);
     let changed = reset_enabled(app.shortcuts(), action).then(|| tr("Changed from the default"));
-    item(action.title().to_string(), changed, control)
+    item(action.title(&crate::features::Features::actions()), changed, control)
 }
 
 pub fn shortcut_group_of(action: Action) -> usize {
@@ -613,7 +613,8 @@ fn shortcut_groups<'a>(app: &'a App, state: &'a SettingsState) -> Vec<Group<'a>>
         Message::SettingsKeysForChosen,
         palette,
     );
-    let modified = Action::all().any(|action| reset_enabled(app.shortcuts(), action));
+    let modified =
+        Action::all(&crate::features::Features::actions()).any(|action| reset_enabled(app.shortcuts(), action));
     let reset = modified.then_some(Message::SettingsResetAllPressed);
     let mut shown = vec![group(
         tr("Keyboard shortcuts"),
@@ -623,7 +624,7 @@ fn shortcut_groups<'a>(app: &'a App, state: &'a SettingsState) -> Vec<Group<'a>>
         ],
     )];
     for (index, title) in [tr("Files"), tr("General"), tr("Terminal")].into_iter().enumerate() {
-        let items = Action::all()
+        let items = Action::all(&crate::features::Features::actions())
             .filter(|action| shortcut_group_of(*action) == index)
             .map(|action| shortcut_item(app, state, action));
         shown.push(group(title, items.collect()));

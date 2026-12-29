@@ -78,7 +78,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     theme_warnings.extend(scheme_warnings);
     let config_accent = theme.accent;
     let theme = theme.with_scheme(scheme);
-    let (shortcuts, key_warnings) = Shortcuts::from_frontend(&settings.frontend);
+    let (shortcuts, key_warnings) = Shortcuts::from_frontend(&settings.frontend, &crate::features::Features::actions());
     let (text_size, row_density, mut interface_warnings) = interface_from_frontend(&settings.frontend);
     let (date_format, date_warning) = crate::settings_view::date_format_from_frontend(&settings.frontend);
     let (start_folder, start_warning) = crate::settings_view::start_folder_from_frontend(&settings.frontend);

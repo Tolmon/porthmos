@@ -1,9 +1,7 @@
-use iced::keyboard::{Key, Modifiers};
-
 use super::reset_enabled;
 use crate::app::Message;
 use crate::settings_view::LogsField;
-use crate::shortcuts::{Action, Chord, Shortcuts};
+use crate::shortcuts::{Action, Chord, Key, Modifiers, Shortcuts};
 use crate::testing::Harness;
 use porthmos_core::RefreshTab;
 
@@ -85,10 +83,11 @@ fn the_logs_rows_name_their_range_and_the_window_builds_with_them() {
 
 #[test]
 fn every_action_starts_with_reset_disabled() {
-    let (loaded, warnings) = Shortcuts::from_frontend(&toml::Table::new());
+    let (loaded, warnings) = Shortcuts::from_frontend(&toml::Table::new(), &crate::features::Features::actions());
     assert!(warnings.is_empty());
 
-    let enabled: Vec<Action> = Action::all().filter(|action| reset_enabled(&loaded, *action)).collect();
+    let enabled: Vec<Action> =
+        Action::all(&crate::features::Features::actions()).filter(|action| reset_enabled(&loaded, *action)).collect();
 
     assert_eq!(enabled, Vec::new());
 }
@@ -122,7 +121,7 @@ fn searching_shows_matching_groups_from_every_category_and_escape_clears_it() {
 
 #[test]
 fn every_action_sits_in_one_of_the_three_shortcut_groups() {
-    assert!(Action::all().all(|action| super::shortcut_group_of(action) < 3));
+    assert!(Action::all(&crate::features::Features::actions()).all(|action| super::shortcut_group_of(action) < 3));
     assert_eq!(super::shortcut_group_of(Action::TerminalCopy), 2);
     assert_eq!(super::shortcut_group_of(Action::Settings), 1);
 }

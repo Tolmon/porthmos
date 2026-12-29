@@ -55,7 +55,7 @@ fn error_of(harness: &Harness) -> String {
 }
 
 fn lookup(harness: &Harness, key: Key, modifiers: Modifiers) -> Option<Action> {
-    harness.app.shortcuts().action_for(&key, modifiers)
+    harness.app.shortcuts().action_for(&crate::shortcuts::key_of(&key), crate::shortcuts::modifiers_of(modifiers))
 }
 
 fn character(text: &str) -> Key {
