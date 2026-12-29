@@ -2,7 +2,8 @@ use crate::i18n;
 use porthmos_protocol::Connected;
 use std::sync::Arc;
 
-use porthmos_protocol::{OptionKind, Protocol, Target};
+use porthmos_connections::target::{bare_target, profile_account, secret_option_keys, secured_target};
+use porthmos_protocol::{Protocol, Target};
 use porthmos_vfs::{ErrorKind, ShellInvocation, VfsPath};
 
 use super::{
@@ -10,54 +11,15 @@ use super::{
         Engine, Event, Internal, LiveSession, SessionId,
         prompter::{EnginePrompter, TypedPassword},
     },
-    profiles::{SecretOwner, profile_account, ssh_account},
+    profiles::SecretOwner,
 };
+pub(crate) use porthmos_connections::target::secret_account;
+
 use crate::{
     ConnectionState, Severity, connect_failure_message,
-    profiles::{ConnectionEntry, ConnectionSource, PASSWORD_MARKER},
-    secrets::Secrets,
+    profiles::{ConnectionEntry, ConnectionSource},
     tasks::Scope,
 };
-
-pub(crate) fn secret_account(entry: &ConnectionEntry) -> String {
-    match entry.source {
-        ConnectionSource::SshConfig => ssh_account(&entry.name),
-        _ => profile_account(&entry.name, PASSWORD_MARKER),
-    }
-}
-
-fn secret_option_keys(protocol: &dyn Protocol, entry: &ConnectionEntry) -> Vec<&'static str> {
-    if entry.source == ConnectionSource::SshConfig {
-        return Vec::new();
-    }
-    protocol
-        .connection_form()
-        .options
-        .iter()
-        .filter(|field| field.kind == OptionKind::Secret)
-        .map(|field| field.key)
-        .collect()
-}
-
-fn bare_target(entry: &ConnectionEntry, secret_keys: &[&str]) -> Target {
-    let mut target = entry.target();
-    target.password = None;
-    target.options.retain(|key, _| !secret_keys.contains(&key.as_str()));
-    target
-}
-
-async fn secured_target(entry: &ConnectionEntry, secret_keys: &[&'static str], secrets: &Secrets) -> Target {
-    let mut target = bare_target(entry, secret_keys);
-    target.password =
-        secrets.lookup(&secret_account(entry), entry.saved_password).await.map(|secret| secret.to_string());
-    for key in secret_keys {
-        let saved = entry.in_keyring.iter().any(|marker| marker == key);
-        if let Some(secret) = secrets.lookup(&profile_account(&entry.name, key), saved).await {
-            target.options.insert(key.to_string(), secret.to_string());
-        }
-    }
-    target
-}
 
 impl Engine {
     fn emit_connected(&self, session: u64, name: String, shell_available: bool) {
