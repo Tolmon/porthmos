@@ -7,8 +7,8 @@ use std::{
 use porthmos_audit::{AuditLog, Entry};
 use porthmos_broker::CommandRules;
 use porthmos_broker::{
-    ArgumentError, AuditSink, Broker, BrokerError, Call, Consent, ConsentAnswer, ConsentRequest, DenyReason, Mode,
-    OWNER_ROLE, Policy, Registry, SinkError, Subject, Tier,
+    ArgumentError, AuditSink, Broker, BrokerError, Call, Consent, ConsentAnswer, ConsentRequest, Mode, OWNER_ROLE,
+    Policy, Registry, SinkError, Subject, Tier,
 };
 use porthmos_exec::Exec;
 use porthmos_vfs::async_trait;
@@ -115,13 +115,7 @@ fn failure(error: BrokerError) -> Message {
     let text = match error {
         BrokerError::UnknownTool => i18n::text("tool.unknown"),
         BrokerError::BadArguments(problem) => i18n::text_with("tool.bad_arguments", &[("field", field_of(&problem))]),
-        BrokerError::Denied(reason) => i18n::text(match reason {
-            DenyReason::ToolDenied => "tool.denied.tool_denied",
-            DenyReason::ToolNotAllowed => "tool.denied.tool_not_allowed",
-            DenyReason::ConnectionDenied => "tool.denied.connection_denied",
-            DenyReason::RiskNotPermitted => "tool.denied.risk_not_permitted",
-            DenyReason::CommandDenied => "tool.denied.command_denied",
-        }),
+        BrokerError::Denied(reason) => i18n::text(&porthmos_error::Error::from(reason).code),
         BrokerError::Unsupported => i18n::text("tool.unsupported"),
         BrokerError::Declined => i18n::text("tool.declined"),
         BrokerError::AuditUnavailable => i18n::text("audit.unavailable"),

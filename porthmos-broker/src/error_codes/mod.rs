@@ -18,7 +18,7 @@ impl From<BrokerError> for Error {
     fn from(error: BrokerError) -> Self {
         let code = match error {
             BrokerError::BadArguments(arguments) => return arguments.into(),
-            BrokerError::Denied(reason) => return Error::new("broker.denied").cause(reason.as_str()),
+            BrokerError::Denied(reason) => return reason.into(),
             BrokerError::Failed(reason) => return Error::new("broker.failed").cause(reason),
             BrokerError::UnknownTool => "broker.unknown_tool",
             BrokerError::Unsupported => "broker.unsupported",
