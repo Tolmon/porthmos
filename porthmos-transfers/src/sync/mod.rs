@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use porthmos_vfs::{NameRules, VfsPath};
 
+pub mod run;
 pub mod scan;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

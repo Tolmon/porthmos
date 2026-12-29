@@ -6,11 +6,12 @@ use std::{
 
 use porthmos_kernel::Context;
 use porthmos_lfs::to_os_path;
+use porthmos_transfers::moves::without_symlinks;
 use porthmos_vfs::{Entry, FileSystem, PART_SUFFIX, ProtocolError, VfsPath};
 
 use super::{
     super::{ConflictReview, Engine, Event, Internal, Location, PlanningScan, TransferEvent},
-    MoveBatch, without_symlinks,
+    MoveBatch,
 };
 use crate::{
     Message, Severity, failure_report,

@@ -5,8 +5,10 @@
 pub mod conflicts;
 pub mod execute;
 pub mod folder_compare;
+pub mod history;
 pub mod job;
 pub mod limit;
+pub mod moves;
 pub mod names;
 pub mod plan;
 pub mod queue;

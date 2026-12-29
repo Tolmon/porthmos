@@ -15,6 +15,7 @@ porthmos-i18n.workspace = true
 porthmos-kernel.workspace = true
 porthmos-vfs.workspace = true
 anyhow.workspace = true
+chrono.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 tokio.workspace = true
