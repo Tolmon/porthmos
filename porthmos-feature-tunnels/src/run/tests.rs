@@ -1,4 +1,11 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    net::SocketAddr,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::Duration,
+};
 
 use porthmos_broker::{TunnelRequest, TunnelWay};
 use porthmos_tunnel::{Endpoint, Kind, Listen, TunnelKey, TunnelSpec};
@@ -50,8 +57,21 @@ async fn forwarding_fs() -> Arc<dyn FileSystem> {
     Arc::new(FakeFs::new().with_forwarder(Arc::new(Loopback(echo))))
 }
 
+/// A port for a tunnel to listen on later. It is below the ephemeral range of every system, so whatever asks for
+/// "any port" in the meantime cannot get it, and no two calls in a test run return the same one.
 async fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port()
+    const FIRST: u32 = 10_000;
+    const COUNT: u32 = 22_000;
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    // Each test process starts somewhere else, so that two runs on one machine stay apart.
+    let start = std::process::id().wrapping_mul(64);
+    loop {
+        let offset = start.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % COUNT;
+        let port = (FIRST + offset) as u16;
+        if TcpListener::bind(("127.0.0.1", port)).await.is_ok() {
+            return port;
+        }
+    }
 }
 
 fn key(connection: &str, name: &str) -> TunnelKey {
