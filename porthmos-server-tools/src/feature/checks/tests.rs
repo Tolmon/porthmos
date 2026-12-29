@@ -3,12 +3,14 @@ use std::{sync::Arc, time::Duration};
 
 use porthmos_exec::{CommandOutput, Exec, FakeExec};
 use porthmos_monitor::{Check, CheckKind, CheckOutcome};
-use porthmos_vfs::{async_trait, testing::FakeFs};
+use porthmos_vfs::async_trait;
 use tokio::time::timeout;
 
-use crate::engine::{
-    Command, Event, SessionId,
-    testing::{TestEngine, test_engine},
+use porthmos_kernel::SessionId;
+
+use crate::feature::{
+    Request as Command,
+    testing::{Event, TestEngine, test_engine},
 };
 
 struct Stalled;
@@ -76,7 +78,7 @@ async fn one_check_runs_at_a_time_and_a_silent_server_times_out() {
 #[tokio::test(start_paused = true)]
 async fn a_connection_without_commands_says_so() {
     let mut t = test_engine();
-    let session = t.add_session_with("files", Arc::new(FakeFs::new()));
+    let session = t.add_session("files");
 
     start(&mut t, session);
 

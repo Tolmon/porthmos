@@ -12,13 +12,12 @@ use porthmos_monitor::{POLL_TIMEOUT, ServiceVerb, change_script};
 use porthmos_vfs::async_trait;
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::{
-    Message, ServicesState, Severity,
-    engine::{
-        Command, Event, Internal, SessionId,
-        handlers::ServicesUpdate,
-        testing::{TestEngine, test_engine},
-    },
+use porthmos_kernel::{Message, SessionId, Severity};
+
+use super::ServicesUpdate;
+use crate::feature::{
+    Request as Command, ServicesState, TaskEvent as Internal,
+    testing::{Event, TestEngine, test_engine},
 };
 
 const IDLE: Duration = Duration::from_secs(9);
@@ -305,7 +304,7 @@ async fn a_second_start_while_started_does_not_fetch_again_but_replays_unavailab
 #[tokio::test(start_paused = true)]
 async fn no_runner_publishes_unavailable_and_never_runs_anything() {
     let mut t = test_engine();
-    let (session, _) = t.add_session("prod");
+    let session = t.add_session("prod");
 
     start(&mut t, session);
     refresh(&mut t, session);
@@ -427,7 +426,7 @@ async fn stop_and_disconnect_discard_a_late_result() {
     let stale = Internal::Services { session: one, generation: 0, update: ServicesUpdate::Failed("late".into()) };
 
     t.engine.handle_command(Command::StopServices { session: one });
-    t.engine.handle_command(Command::Disconnect { session: two });
+    t.engine.disconnect(two);
     t.engine.handle_internal(stale);
     t.engine.handle_internal(Internal::Services {
         session: two,
@@ -835,4 +834,18 @@ async fn a_queued_refetch_is_dropped_when_the_fetch_turned_unavailable() {
 
     assert_eq!(runner.listings.load(Ordering::SeqCst), 2);
     assert_eq!(services_events(&seen), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_action_that_ends_during_shutdown_is_still_reported_and_fetches_nothing() {
+    let (mut t, fake, session) = with_snapshot(0, |_| success(String::new())).await;
+
+    act(&mut t, session, "nginx.service", ServiceVerb::Stop);
+    t.engine.shutdown();
+    let (severity, _) = next_notice(&mut t).await;
+    let seen = quiet(&mut t, Duration::from_secs(30)).await;
+
+    assert_eq!(severity, Severity::Info);
+    assert_eq!(services_events(&seen), 0);
+    assert_eq!(fake.listings.load(Ordering::SeqCst), 1);
 }

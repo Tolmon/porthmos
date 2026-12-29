@@ -6,8 +6,10 @@ use std::{
 };
 
 use porthmos_audit::Outcome;
+use porthmos_exec::Exec;
 use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session, Trail};
 use porthmos_monitor::{Container, Privilege};
+use porthmos_server_tools::{self as server_tools, Request};
 use porthmos_transfers::feature::{self as transfers, Output, Transfers};
 use porthmos_vfs::{FileSystem, PortForwarder};
 
@@ -25,6 +27,16 @@ fn transfer_event(output: Output) -> Event {
         Output::ConflictsWithdrawn { batch_ids } => Event::ConflictsWithdrawn { batch_ids },
         Output::SyncPlanReady(plan) => Event::SyncPlanReady(plan),
         Output::SyncWithdrawn { sync_ids } => Event::SyncWithdrawn { sync_ids },
+    }
+}
+
+fn server_tools_event(output: server_tools::Output) -> Event {
+    use server_tools::Output;
+    match output {
+        Output::Ports { session, state } => Event::Ports { session, state },
+        Output::Connectivity { session, check, outcome } => Event::Connectivity { session, check, outcome },
+        Output::Services { session, state } => Event::Services { session, state },
+        Output::ServiceStatus { session, unit, text } => Event::ServiceStatus { session, unit, text },
     }
 }
 
@@ -63,6 +75,10 @@ impl Services for Engine {
         let event = match event.to() {
             transfers::ID => match event.take::<Output>() {
                 Ok(output) => transfer_event(output),
+                Err(event) => Event::Feature(event),
+            },
+            server_tools::ID => match event.take::<server_tools::Output>() {
+                Ok(output) => server_tools_event(output),
                 Err(event) => Event::Feature(event),
             },
             _ => Event::Feature(event),
@@ -116,6 +132,9 @@ impl Services for Engine {
         }
         if wanted == TypeId::of::<Arc<dyn FileSystem>>() {
             return Some(Box::new(live.fs.clone()));
+        }
+        if wanted == TypeId::of::<Arc<dyn Exec>>() {
+            return live.exec.clone().map(|exec| Box::new(exec) as Box<dyn Any + Send>);
         }
         if wanted == TypeId::of::<ListedContainers>() {
             let snapshot = self.containers_run.slot(session)?.latest.as_ref()?;
@@ -171,6 +190,10 @@ impl Engine {
         if !self.with_features(|features, context| features.route(context, envelope)) {
             tracing::warn!(feature = feature.0, "a message names a feature that is not plugged in");
         }
+    }
+
+    pub(crate) fn ask_server_tools(&mut self, request: Request) {
+        self.route_to_feature(Envelope::new(server_tools::ID, request));
     }
 
     pub(crate) fn start_features(&mut self) {

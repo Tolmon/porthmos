@@ -1,20 +1,18 @@
-use porthmos_exec::Command;
-use porthmos_exec::ExecError;
+use porthmos_exec::{Command, CommandOutput, Exec, ExecError};
+use porthmos_kernel::{Context, Message, Outbox, SessionId, Severity, tasks::Scope};
+use porthmos_monitor::{POLL_TIMEOUT, ParsedPorts, PortsSnapshot, SHELL_COMMAND, Token, parse_ports, ports_command};
 use porthmos_protocol::exec_failure;
 use std::sync::Arc;
+use tokio::time::timeout;
 
-use porthmos_exec::{CommandOutput, Exec};
-use porthmos_monitor::{POLL_TIMEOUT, ParsedPorts, PortsSnapshot, SHELL_COMMAND, Token, parse_ports, ports_command};
-use tokio::{sync::mpsc::UnboundedSender, time::timeout};
-
-use super::{
-    super::{Engine, Event, Internal, PortsState, SessionId},
-    FAILURES_BEFORE_NOTICE, first_line,
+use super::{Output, PortsState, ServerTools, TaskEvent, emit, is_open, runner, send};
+use crate::{
+    fetch::{FAILURES_BEFORE_NOTICE, first_line},
+    i18n,
 };
-use crate::{Message, Severity, i18n, tasks::Scope};
 
 #[derive(Debug)]
-pub(crate) enum PortsUpdate {
+pub(super) enum PortsUpdate {
     Snapshot(Box<PortsSnapshot>),
     Unavailable(Message),
     Failed(String),
@@ -38,63 +36,63 @@ fn judge(ran: Result<Result<CommandOutput, ExecError>, tokio::time::error::Elaps
     }
 }
 
-async fn fetch(runner: Arc<dyn Exec>, session: SessionId, generation: u64, internal: UnboundedSender<Internal>) {
+async fn fetch(runner: Arc<dyn Exec>, session: SessionId, generation: u64, outbox: Outbox) {
     let token = Token::new();
     let ran =
         timeout(POLL_TIMEOUT, runner.run_with_input(&Command::shell(SHELL_COMMAND), ports_command(&token).as_bytes()))
             .await;
-    let _ = internal.send(Internal::Ports { session, generation, update: judge(ran, &token) });
+    send(&outbox, TaskEvent::Ports { session, generation, update: judge(ran, &token) });
 }
 
-impl Engine {
-    pub(crate) fn start_ports(&mut self, session: SessionId) {
+impl ServerTools {
+    pub(super) fn start_ports(&mut self, context: &Context<'_>, session: SessionId) {
         if self.ports_run.has(session) {
-            self.replay_ports_unavailable(session);
+            self.replay_ports_unavailable(context, session);
             return;
         }
-        self.fetch_ports(session);
+        self.fetch_ports(context, session);
     }
 
-    pub(crate) fn refresh_ports(&mut self, session: SessionId) {
+    pub(super) fn refresh_ports(&mut self, context: &Context<'_>, session: SessionId) {
         if self.ports_run.has(session) {
-            self.fetch_ports(session);
+            self.fetch_ports(context, session);
         }
     }
 
-    pub(crate) fn stop_ports(&mut self, session: SessionId) {
-        self.ports_run.stop(session);
-    }
-
-    fn replay_ports_unavailable(&mut self, session: SessionId) -> bool {
+    fn replay_ports_unavailable(&mut self, context: &Context<'_>, session: SessionId) -> bool {
         let unavailable = self.ports_run.slot(session).and_then(|slot| slot.unavailable.clone());
         let replayed = unavailable.is_some();
         if let Some(message) = unavailable {
-            self.emit(Event::Ports { session, state: PortsState::Unavailable(message) });
+            emit(context, Output::Ports { session, state: PortsState::Unavailable(message) });
         }
         replayed
     }
 
-    fn fetch_ports(&mut self, session: SessionId) {
-        let Some(live) = self.book.sessions.get(&session) else {
+    fn fetch_ports(&mut self, context: &Context<'_>, session: SessionId) {
+        if !is_open(context, session) {
             return;
-        };
-        let runner = live.exec.clone();
-        if self.replay_ports_unavailable(session) {
+        }
+        let runner = runner(context, session);
+        if self.replay_ports_unavailable(context, session) {
             return;
         }
         let Some(runner) = runner else {
             let message = Message::new(i18n::text("ports.unavailable_no_runner"));
-            self.emit(Event::Ports { session, state: PortsState::Unavailable(message) });
+            emit(context, Output::Ports { session, state: PortsState::Unavailable(message) });
             return;
         };
         let Some(generation) = self.ports_run.begin(session) else {
             return;
         };
-        let internal = self.internal.clone();
-        self.tasks.spawn("ports-fetch", Scope::Session(session), move |_| fetch(runner, session, generation, internal));
+        let outbox = context.outbox();
+        context
+            .tasks()
+            .spawn("ports-fetch", Scope::Session(session), move |_| fetch(runner, session, generation, outbox));
     }
 
-    pub(crate) fn ports_update(&mut self, session: SessionId, generation: u64, update: PortsUpdate) {
+    pub(super) fn ports_update(
+        &mut self, context: &Context<'_>, session: SessionId, generation: u64, update: PortsUpdate,
+    ) {
         let Some(slot) = self.ports_run.finish(session, generation) else {
             return;
         };
@@ -116,9 +114,9 @@ impl Engine {
             }
         };
         if let Some(message) = notice {
-            self.report(Severity::Warning, message);
+            context.report(Severity::Warning, message);
         }
-        self.emit(Event::Ports { session, state });
+        emit(context, Output::Ports { session, state });
     }
 }
 

@@ -5125,6 +5125,7 @@ dependencies = [
  "porthmos-redact",
  "porthmos-s3",
  "porthmos-scp",
+ "porthmos-server-tools",
  "porthmos-sftp",
  "porthmos-ssh",
  "porthmos-transfers",
@@ -5436,6 +5437,20 @@ dependencies = [
  "porthmos-vfs",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "porthmos-server-tools"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "porthmos-exec",
+ "porthmos-i18n",
+ "porthmos-kernel",
+ "porthmos-monitor",
+ "porthmos-protocol",
+ "porthmos-vfs",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

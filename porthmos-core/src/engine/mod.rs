@@ -31,6 +31,7 @@ pub use features::ListedContainers;
 use host::Host;
 use porthmos_kernel::Feature;
 use porthmos_protocol::Protocol;
+use porthmos_server_tools::{Request, ServerTools};
 #[cfg(test)]
 pub(crate) use porthmos_transfers::feature::PlanningScan;
 use porthmos_transfers::feature::{TransferEvent, Transfers};
@@ -148,25 +149,6 @@ pub(crate) enum Internal {
         generation: u64,
         update: handlers::MonitorUpdate,
     },
-    Ports {
-        session: SessionId,
-        generation: u64,
-        update: handlers::PortsUpdate,
-    },
-    Connectivity {
-        session: SessionId,
-        generation: u64,
-        check: porthmos_monitor::Check,
-        outcome: porthmos_monitor::CheckOutcome,
-    },
-    Services {
-        session: SessionId,
-        generation: u64,
-        update: handlers::ServicesUpdate,
-    },
-    ServiceChanged {
-        session: SessionId,
-    },
     Containers {
         session: SessionId,
         generation: u64,
@@ -214,11 +196,6 @@ pub(crate) enum Internal {
         id: LogId,
         run: u64,
         state: LogState,
-    },
-    ServiceStatus {
-        session: SessionId,
-        unit: String,
-        text: String,
     },
     SessionHealth {
         session: SessionId,
@@ -318,9 +295,6 @@ pub(crate) struct Engine {
     agent_settings: crate::config::AgentSettings,
     provider_settings: crate::config::ProviderSettings,
     monitor_run: handlers::MonitorRun,
-    ports_run: handlers::Fetches<()>,
-    check_run: handlers::Fetches<()>,
-    services_run: handlers::Fetches<porthmos_monitor::ServicesSnapshot>,
     containers_run: handlers::Fetches<porthmos_monitor::ContainersSnapshot>,
     listed_containers: std::collections::HashSet<(SessionId, porthmos_monitor::ContainerRef)>,
     details_waiting: std::collections::HashMap<SessionId, Option<porthmos_monitor::ContainerRef>>,
@@ -398,6 +372,8 @@ impl Engine {
             max_parallel: parts.transfers.max_parallel,
             on_conflict: parts.transfers.on_conflict,
         });
+        let mut features = parts.features;
+        features.push(Box::new(ServerTools::default()));
         Self {
             host,
             events,
@@ -425,7 +401,7 @@ impl Engine {
             last_used: handlers::LastUsedLog::new(parts.last_used),
             reopen: handlers::ReopenState::new(parts.reopen),
             reconnect: handlers::ReconnectState::new(parts.reconnect),
-            features: porthmos_kernel::Features::new(parts.features),
+            features: porthmos_kernel::Features::new(features),
             feature_history: Default::default(),
             snippet_run: handlers::SnippetRun::default(),
             tool_run: handlers::ToolRun::new(parts.agent.commands.clone()),
@@ -433,9 +409,6 @@ impl Engine {
             agent_settings: parts.agent,
             provider_settings: parts.providers,
             monitor_run: handlers::MonitorRun::default(),
-            ports_run: handlers::Fetches::default(),
-            check_run: handlers::Fetches::default(),
-            services_run: handlers::Fetches::default(),
             containers_run: handlers::Fetches::default(),
             listed_containers: std::collections::HashSet::new(),
             details_waiting: std::collections::HashMap::new(),
@@ -482,6 +455,10 @@ impl Engine {
             Internal::KeyringDone(done) => self.finish_keyring_job(done),
             Internal::Edit(event @ handlers::EditEvent::Uploaded { .. }) => self.handle_edit_event(event),
             Internal::PersistFailed { path, message, tag } => self.persist_failed(path, message, tag),
+            // a service action that ends now is still reported
+            Internal::Feature(envelope) if envelope.to() == porthmos_server_tools::ID => {
+                self.route_to_feature(envelope)
+            }
             _ => {}
         }
     }
@@ -586,13 +563,15 @@ impl Engine {
             Command::StartMonitor { session } => self.start_monitor(session),
             Command::RefreshMonitor { session, pair } => self.refresh_monitor(session, pair),
             Command::StopMonitor { session } => self.stop_monitor(session),
-            Command::StartPorts { session } => self.start_ports(session),
-            Command::RefreshPorts { session } => self.refresh_ports(session),
-            Command::StopPorts { session } => self.stop_ports(session),
-            Command::CheckConnectivity { session, check } => self.check_connectivity(session, check),
-            Command::StartServices { session } => self.start_services(session),
-            Command::RefreshServices { session } => self.refresh_services(session),
-            Command::StopServices { session } => self.stop_services(session),
+            Command::StartPorts { session } => self.ask_server_tools(Request::StartPorts { session }),
+            Command::RefreshPorts { session } => self.ask_server_tools(Request::RefreshPorts { session }),
+            Command::StopPorts { session } => self.ask_server_tools(Request::StopPorts { session }),
+            Command::CheckConnectivity { session, check } => {
+                self.ask_server_tools(Request::CheckConnectivity { session, check })
+            }
+            Command::StartServices { session } => self.ask_server_tools(Request::StartServices { session }),
+            Command::RefreshServices { session } => self.ask_server_tools(Request::RefreshServices { session }),
+            Command::StopServices { session } => self.ask_server_tools(Request::StopServices { session }),
             Command::StartContainers { session } => self.start_containers(session),
             Command::RefreshContainers { session } => self.refresh_containers(session),
             Command::StopContainers { session } => self.stop_containers(session),
@@ -610,8 +589,10 @@ impl Engine {
                 self.start_log(id, session, &source, initial_lines)
             }
             Command::StopLog { id } => self.stop_log(id),
-            Command::ServiceAction { session, unit, verb } => self.service_action(session, &unit, verb),
-            Command::ServiceStatus { session, unit } => self.service_status(session, &unit),
+            Command::ServiceAction { session, unit, verb } => {
+                self.ask_server_tools(Request::ServiceAction { session, unit, verb })
+            }
+            Command::ServiceStatus { session, unit } => self.ask_server_tools(Request::ServiceStatus { session, unit }),
             Command::SignalProcess { session, pid, name, signal } => self.signal_process(session, pid, &name, signal),
             Command::ReniceProcess { session, pid, name, nice } => self.renice_process(session, pid, &name, nice),
             Command::RememberPanel { kind, settings } => self.remember_panel(kind, &settings),
@@ -763,12 +744,6 @@ impl Engine {
             }
             Internal::AgentCardExpired { agent, card } => self.agent_card_expired(agent, card),
             Internal::Monitor { session, generation, update } => self.monitor_update(session, generation, update),
-            Internal::Ports { session, generation, update } => self.ports_update(session, generation, update),
-            Internal::Connectivity { session, generation, check, outcome } => {
-                self.connectivity_checked(session, generation, check, outcome)
-            }
-            Internal::Services { session, generation, update } => self.services_update(session, generation, update),
-            Internal::ServiceChanged { session } => self.service_changed(session),
             Internal::Containers { session, generation, update } => self.containers_update(session, generation, update),
             Internal::ContainersChanged { session } => self.containers_changed(session),
             Internal::Docker { session, generation, kind, list } => self.docker_listed(session, generation, kind, list),
@@ -783,7 +758,6 @@ impl Engine {
             Internal::ContainerFiles { parent, name, opened } => self.container_files_ready(parent, name, opened),
             Internal::Log { id, run, state } => self.log_progressed(id, run, state),
             Internal::LogEnded { id, run, state } => self.log_ended(id, run, state),
-            Internal::ServiceStatus { session, unit, text } => self.service_status_ready(session, unit, text),
             Internal::SessionHealth { session, healthy } => self.session_health_changed(session, healthy),
             Internal::FolderShown { location, path } => self.remember_folder(location, path),
             Internal::KeyringDone(done) => self.finish_keyring_job(done),

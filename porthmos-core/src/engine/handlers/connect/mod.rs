@@ -219,9 +219,6 @@ impl Engine {
         };
         self.stop_health_probe(session);
         self.stop_monitor(session);
-        self.stop_ports(session);
-        self.stop_checks(session);
-        self.stop_services(session);
         self.stop_containers(session);
         self.forget_listed_containers(session);
         self.lose_logs_of(session);

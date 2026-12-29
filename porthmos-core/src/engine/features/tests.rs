@@ -328,3 +328,29 @@ async fn a_panic_no_feature_takes_over_is_still_announced() {
     let failed = i18n::text_with("engine.task_failed", &[("name", "other")]);
     assert_eq!(t.first_notice(), Some((Severity::Error, failed)));
 }
+
+#[tokio::test]
+async fn a_lost_link_and_a_disconnect_stop_the_server_tools() {
+    let mut t = test_engine();
+    let session = t.add_exec_session("web", FakeExec::new());
+    let other = t.add_exec_session("db", FakeExec::new());
+    for session in [session, other] {
+        t.engine.handle_command(Command::StartPorts { session });
+        t.engine.handle_command(Command::StartServices { session });
+    }
+    t.settle().await;
+    let answers = |events: &[Event]| {
+        events.iter().filter(|event| matches!(event, Event::Ports { .. } | Event::Services { .. })).count()
+    };
+    assert_eq!(answers(&t.drain()), 4);
+
+    t.engine.session_health_changed(session, false);
+    t.engine.disconnect(other);
+    for session in [session, other] {
+        t.engine.handle_command(Command::RefreshPorts { session });
+        t.engine.handle_command(Command::RefreshServices { session });
+    }
+    t.settle().await;
+
+    assert_eq!(answers(&t.drain()), 0);
+}
