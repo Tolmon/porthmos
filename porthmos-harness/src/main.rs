@@ -1,12 +1,13 @@
-//! `porthmos-harness [blueprint.toml]`: provisions a throwaway Debian container, runs the blueprint twice
-//! over SSH and fails unless the first run changes something and the second nothing.
+//! `porthmos-harness [--vm image.qcow2] [blueprint.toml]`: provisions a throwaway Debian container (or a
+//! virtual machine from a cloud image), runs the blueprint twice over SSH and fails unless the first run
+//! changes something and the second nothing, and a new SSH login still works.
 
 mod machine;
 mod remote;
 
 use std::process::ExitCode;
 
-use blueprint_exec::Exec;
+use blueprint_exec::{Command, Exec};
 use porthmos_blueprint::{Blueprint, Checks, Outcome, Report, apply, plan};
 
 const SAMPLE: &str = include_str!("../sample.toml");
@@ -23,14 +24,29 @@ async fn main() -> ExitCode {
 }
 
 async fn harness() -> Result<(), String> {
-    let text = match std::env::args_os().nth(1) {
+    let mut args = std::env::args_os().skip(1).peekable();
+    let image = match args.next_if(|arg| arg == "--vm") {
+        Some(_) => Some(args.next().ok_or("--vm needs a cloud image")?),
+        None => None,
+    };
+    let text = match args.next() {
         Some(path) => std::fs::read_to_string(&path).map_err(|error| format!("{path:?}: {error}"))?,
         None => SAMPLE.to_owned(),
     };
     let blueprint = Blueprint::parse(&text).map_err(|error| error.to_string())?;
-    let machine = machine::Machine::start()?;
+    let machine = match &image {
+        Some(image) => machine::Machine::vm(image.as_ref())?,
+        None => machine::Machine::container()?,
+    };
     let remote = machine.connect().await?;
-    twice(&remote, &blueprint).await
+    if image.is_some() {
+        // cloud-init may still hold the package locks.
+        remote.run(&Command::shell("cloud-init status --wait")).await.map_err(|error| error.to_string())?;
+    }
+    twice(&remote, &blueprint).await?;
+    machine.connect().await.map_err(|error| format!("locked out after the runs: {error}"))?;
+    println!("ok: a new SSH login still works");
+    Ok(())
 }
 
 async fn twice(exec: &dyn Exec, blueprint: &Blueprint) -> Result<(), String> {
