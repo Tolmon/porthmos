@@ -1,0 +1,2 @@
+# The blueprint parser refuses carriage returns.
+*.toml text eol=lf
