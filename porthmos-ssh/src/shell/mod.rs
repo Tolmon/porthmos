@@ -3,7 +3,8 @@ use std::{
     path::PathBuf,
 };
 
-use porthmos_vfs::{ShellInvocation, Target};
+use crate::Target;
+use porthmos_vfs::ShellInvocation;
 
 use crate::{
     askpass::{HELPER_SWITCH, PASSWORD_VARIABLE, USER_VARIABLE, usable_password},

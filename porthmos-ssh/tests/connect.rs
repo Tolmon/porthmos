@@ -1,8 +1,9 @@
+use porthmos_ssh::{Answer, Question, Target};
 use porthmos_ssh::{
     connect, exec, open_exec,
     testing::{self, Options, SshServer},
 };
-use porthmos_vfs::{Answer, ErrorKind, Question, Target};
+use porthmos_vfs::ErrorKind;
 use tokio::io::AsyncReadExt;
 
 fn target(port: u16, password: Option<&str>) -> Target {
