@@ -9,7 +9,7 @@ import sys
 
 # Every workspace crate, and the Porthmos crates it may depend on directly.
 ALLOWED = {
-    "porthmos-harness": ["porthmos-blueprint", "porthmos-error", "porthmos-exec", "porthmos-ssh"],
+    "porthmos-harness": ["porthmos-blueprint", "porthmos-exec", "porthmos-ssh"],
     "porthmos-keys": [],
     "porthmos-ssh": ["porthmos-error", "porthmos-exec", "porthmos-vfs"],
     "porthmos-tunnel": ["porthmos-vfs"],
