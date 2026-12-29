@@ -2,15 +2,16 @@
 
 use std::{
     any::{Any, TypeId},
-    sync::Arc,
+    sync::{Arc, PoisonError},
 };
 
-use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session};
+use porthmos_audit::Outcome;
+use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session, Trail};
 use porthmos_monitor::{Container, Privilege};
 use porthmos_vfs::{FileSystem, PortForwarder};
 
-use super::{Engine, Event, Internal, SessionId};
-use crate::{Message, Severity, tasks::Tasks};
+use super::{Engine, Event, Internal, Location, SessionId};
+use crate::{Message, Severity, history::HistoryEntry, tasks::Tasks};
 
 pub type ListedContainers = (Vec<Container>, Privilege);
 
@@ -22,6 +23,25 @@ impl Services for Engine {
 
     fn info(&self, message: Message) {
         Engine::info(self, message);
+    }
+
+    fn announce(&self, severity: Severity, message: Message) {
+        Engine::announce(self, severity, message);
+    }
+
+    fn location_changed(&self, location: Location) {
+        Engine::emit(self, Event::LocationChanged { location });
+    }
+
+    fn trail(&self, session: SessionId) -> Trail {
+        let trail = self.trail_of(session);
+        Box::new(move |action, succeeded, summary| {
+            trail.record(action, if succeeded { Outcome::Ok } else { Outcome::Failed }, summary);
+        })
+    }
+
+    fn record_history(&self, entry: Box<dyn Any + Send>) {
+        self.feature_history.lock().unwrap_or_else(PoisonError::into_inner).push(entry);
     }
 
     fn emit(&self, event: Envelope) {
@@ -88,7 +108,23 @@ impl Engine {
         let mut features = std::mem::take(&mut self.features);
         let result = call(&mut features, &Context::new(&*self));
         self.features = features;
+        self.store_feature_history();
         result
+    }
+
+    /// `Services` only lends the engine, so what features record waits here until their call returns.
+    fn store_feature_history(&mut self) {
+        let recorded = std::mem::take(self.feature_history.get_mut().unwrap_or_else(PoisonError::into_inner));
+        if recorded.is_empty() {
+            return;
+        }
+        for entry in recorded {
+            match entry.downcast::<HistoryEntry>() {
+                Ok(entry) => self.store_entry(*entry),
+                Err(_) => tracing::warn!("a feature recorded something that is not a history entry"),
+            }
+        }
+        self.publish_history();
     }
 
     pub(crate) fn route_to_feature(&mut self, envelope: Envelope) {
@@ -100,6 +136,14 @@ impl Engine {
 
     pub(crate) fn start_features(&mut self) {
         self.broadcast(|feature, context| feature.started(context));
+    }
+
+    pub(crate) fn after_command(&mut self) {
+        self.broadcast(|feature, context| feature.after_command(context));
+    }
+
+    pub(crate) fn shutdown_features(&mut self) {
+        self.broadcast(|feature, context| feature.shutdown(context));
     }
 
     pub(crate) fn session_connected(&mut self, session: SessionId, connection: &str) {

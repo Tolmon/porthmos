@@ -348,6 +348,7 @@ pub(crate) struct Engine {
     reopen: handlers::ReopenState,
     reconnect: handlers::ReconnectState,
     features: porthmos_kernel::Features,
+    feature_history: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>>,
     snippet_run: handlers::SnippetRun,
     tool_run: handlers::ToolRun,
     agent_run: handlers::AgentRun,
@@ -460,6 +461,7 @@ impl Engine {
             reopen: handlers::ReopenState::new(parts.reopen),
             reconnect: handlers::ReconnectState::new(parts.reconnect),
             features: porthmos_kernel::Features::new(parts.features),
+            feature_history: Default::default(),
             snippet_run: handlers::SnippetRun::default(),
             tool_run: handlers::ToolRun::new(parts.agent.commands.clone()),
             agent_run,
@@ -540,6 +542,7 @@ impl Engine {
     async fn shutdown_work(&mut self, internal: &mut UnboundedReceiver<Internal>) {
         self.save_unfinished_transfers();
         self.cancel_all_work();
+        self.shutdown_features();
         self.tasks.cancel_all();
         self.record_interrupted();
         let _ = tokio::time::timeout(self.grace.flush, self.writer.flush()).await;
@@ -683,7 +686,10 @@ impl Engine {
             Command::PreviewHint { request_id, location, path } => self.hint_preview(request_id, location, path),
             Command::CancelPreview { slot } => self.cancel_preview(slot),
             Command::ResolveConflicts { batch_id, answers } => self.resolve_conflicts(batch_id, answers),
-            Command::CancelAllTransfers => self.cancel_all_copies(),
+            Command::CancelAllTransfers => {
+                self.cancel_edit_downloads();
+                self.cancel_all_copies();
+            }
             Command::CancelRow { kind } => self.cancel_row(kind),
             Command::PauseRow { kind } => self.pause_row(kind),
             Command::ResumeRow { kind } => self.resume_row(kind),
@@ -729,6 +735,7 @@ impl Engine {
         self.process_row_changes();
         self.publish_edit_busy();
         self.request_publish();
+        self.after_command();
     }
 
     fn recover_from_panic(&mut self, name: &'static str, scope: Scope, message: &str) {
@@ -841,6 +848,7 @@ impl Engine {
         self.process_row_changes();
         self.publish_edit_busy();
         self.request_publish();
+        self.after_command();
     }
 
     fn emit(&self, event: Event) {

@@ -7,13 +7,13 @@ use std::{
 
 use porthmos_vfs::{Entry, ErrorKind, FileKind, FileSystem, ProtocolError, VfsPath};
 
-use super::super::{Engine, Event, Internal, Location, TransferEvent};
+use super::super::{Engine, Internal, Location, TransferEvent};
 use crate::{
     Message, Severity,
     engine::REMOVE_MOVED_FOLDERS,
     tasks::Scope,
     transfer::{
-        Direction, JobStatus,
+        self, Direction, JobStatus,
         plan::{PlannedFile, discover},
         rows::RowKind,
     },
@@ -242,14 +242,7 @@ impl Engine {
     }
 
     pub(crate) fn refresh_source(&self, session_id: u64, direction: Direction) {
-        match direction {
-            Direction::Upload => self.emit(Event::LocationChanged { location: Location::Local }),
-            Direction::Download => {
-                if self.book.sessions.contains_key(&session_id) {
-                    self.emit(Event::LocationChanged { location: Location::Session(session_id) });
-                }
-            }
-        }
+        transfer::session::refresh_source(&porthmos_kernel::Context::new(self), session_id, direction);
     }
 
     pub(crate) fn finish_move_batch_of(&mut self, id: u64) {

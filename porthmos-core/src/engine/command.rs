@@ -141,11 +141,7 @@ pub enum ToolActor {
     Agent(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Location {
-    Local,
-    Session(SessionId),
-}
+pub use porthmos_kernel::Location;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {

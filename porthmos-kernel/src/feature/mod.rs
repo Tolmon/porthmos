@@ -5,7 +5,7 @@
 
 use std::{any::Any, collections::BTreeMap, fmt, sync::Arc};
 
-use crate::{Message, SessionId, Severity, tasks::Tasks};
+use crate::{Location, Message, SessionId, Severity, tasks::Tasks};
 
 /// Names a feature. The id is also the namespace of its strings and its envelopes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -106,12 +106,23 @@ pub struct OpenSession {
     pub lost: bool,
 }
 
+/// Writes one user action on one session to the audit log: action, whether it succeeded, what it acted on.
+/// It can move into a task, so the entry is written where the work ends.
+pub type Trail = Box<dyn Fn(&str, bool, &str) + Send>;
+
 /// What the engine offers a feature. The engine implements it; the feature sees it only as a [`Context`].
 pub trait Services {
     /// Logs a problem and shows it to the user.
     fn report(&self, severity: Severity, message: Message);
     /// Shows a plain notice to the user, without logging it.
     fn info(&self, message: Message);
+    /// Shows a problem that is already in the log, without logging it again.
+    fn announce(&self, severity: Severity, message: Message);
+    /// Tells the desktop that the files at a location changed.
+    fn location_changed(&self, location: Location);
+    fn trail(&self, session: SessionId) -> Trail;
+    /// Adds an entry to the history, found by its type; the engine stores it when the feature's call returns.
+    fn record_history(&self, entry: Box<dyn Any + Send>);
     /// Sends an event to the desktop half of the feature.
     fn emit(&self, event: Envelope);
     fn outbox(&self) -> Outbox;
@@ -142,6 +153,22 @@ impl<'a> Context<'a> {
 
     pub fn info(&self, message: impl Into<Message>) {
         self.services.info(message.into());
+    }
+
+    pub fn announce(&self, severity: Severity, message: impl Into<Message>) {
+        self.services.announce(severity, message.into());
+    }
+
+    pub fn location_changed(&self, location: Location) {
+        self.services.location_changed(location);
+    }
+
+    pub fn trail(&self, session: SessionId) -> Trail {
+        self.services.trail(session)
+    }
+
+    pub fn record_history<T: Any + Send>(&self, entry: T) {
+        self.services.record_history(Box::new(entry));
     }
 
     /// Sends an event to the desktop half of this feature.
@@ -191,6 +218,13 @@ pub trait Feature: Send {
 
     /// A command or a task result addressed to this feature.
     fn handle_command(&mut self, context: &Context<'_>, command: Envelope);
+
+    /// Runs after each command or task result the engine handles, whoever it was for.
+    fn after_command(&mut self, _context: &Context<'_>) {}
+
+    /// The engine is stopping and its tasks are about to be cancelled: save and record what is unfinished.
+    /// It may run a second time, when the engine is dropped.
+    fn shutdown(&mut self, _context: &Context<'_>) {}
 
     fn summary(&self) -> Summary {
         Summary::default()
