@@ -5114,6 +5114,7 @@ dependencies = [
  "porthmos-exec",
  "porthmos-ftp",
  "porthmos-highlight",
+ "porthmos-i18n",
  "porthmos-kernel",
  "porthmos-keys",
  "porthmos-lfs",
@@ -5130,7 +5131,6 @@ dependencies = [
  "porthmos-vfs",
  "porthmos-webdav",
  "roxmltree 0.21.2",
- "rust-i18n",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -5273,6 +5273,13 @@ version = "2026.5.0-dev.4"
 dependencies = [
  "syntect",
  "two-face",
+]
+
+[[package]]
+name = "porthmos-i18n"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "rust-i18n",
 ]
 
 [[package]]
@@ -5492,6 +5499,7 @@ version = "2026.5.0-dev.4"
 dependencies = [
  "anyhow",
  "futures-util",
+ "porthmos-i18n",
  "porthmos-kernel",
  "porthmos-lfs",
  "porthmos-vfs",

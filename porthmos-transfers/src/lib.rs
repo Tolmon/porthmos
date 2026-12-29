@@ -1,6 +1,6 @@
 //! The transfer engine: planning a copy, comparing folders for sync, resolving name conflicts, the queue and moving the bytes.
 //!
-//! It has no iced and no translated text; `porthmos-core` drives it and re-exports it.
+//! It has no iced; translated text comes from `porthmos-i18n`, and `porthmos-core` drives it and re-exports it.
 
 pub mod conflicts;
 pub mod execute;

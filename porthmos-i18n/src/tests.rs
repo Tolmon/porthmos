@@ -98,7 +98,7 @@ fn keys_asked_for(call: &str) -> Vec<(PathBuf, String)> {
 
 #[test]
 fn every_text_key_the_code_asks_for_exists_in_the_english_file() {
-    let own_source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("i18n");
+    let own_source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for call in ["i18n::text", "i18n::text_with"] {
         for (file, key) in keys_asked_for(call) {
             if file.starts_with(&own_source) {

@@ -296,8 +296,8 @@ fn the_picker_shows_for_two_healthy_sessions_only() {
 
 #[test]
 fn every_new_text_exists_in_both_languages() {
-    let english = include_str!("../../../../porthmos-core/locales/en.yml");
-    let greek = include_str!("../../../../porthmos-core/locales/el.yml");
+    let english = include_str!("../../../../porthmos-i18n/locales/en.yml");
+    let greek = include_str!("../../../../porthmos-i18n/locales/el.yml");
     for label in [
         "Journal",
         "File",
