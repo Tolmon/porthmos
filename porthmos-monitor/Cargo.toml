@@ -1,14 +1,18 @@
 [package]
 name = "porthmos-monitor"
-description = "Agentless server health probing and parsing for Porthmos"
+description = "Agentless server health probing and parsing: the scripts to run on a server and the readers for their output"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["monitoring", "linux", "ssh", "docker"]
+categories = ["parsing"]
 
 [dependencies]
-base64 = "0.22"
+base64.workspace = true
 porthmos-error.workspace = true
 
 [dev-dependencies]
