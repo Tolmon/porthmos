@@ -104,7 +104,7 @@ fn required(value: &str, field: &'static str, label: &str, is_required: bool) ->
     }
 }
 
-pub(crate) fn environment_word(text: &str) -> Result<Option<String>, DraftProblem> {
+pub fn environment_word(text: &str) -> Result<Option<String>, DraftProblem> {
     if text.trim().is_empty() {
         return Ok(None);
     }
@@ -113,7 +113,7 @@ pub(crate) fn environment_word(text: &str) -> Result<Option<String>, DraftProble
         .ok_or_else(|| DraftProblem::new("environment", i18n::text("draft.environment")))
 }
 
-pub(crate) fn color_word(text: &str) -> Option<String> {
+pub fn color_word(text: &str) -> Option<String> {
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
 }

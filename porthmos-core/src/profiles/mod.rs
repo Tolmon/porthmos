@@ -1,30 +1,16 @@
-pub mod draft;
-pub mod environment;
-pub mod labels;
-pub mod profile;
 pub mod store;
 
 use std::{collections::HashSet, sync::Arc};
 
 use anyhow::Result;
-pub use draft::{DraftProblem, ProfileDraft, SecretEdit};
-pub use environment::{EnvironmentTier, ServerColor};
-pub use labels::Labels;
+pub use porthmos_connections::profiles::{
+    ConnectionEntry, ConnectionProfile, ConnectionSource, DEFAULT_PROTOCOL, DraftProblem, EnvironmentTier, Labels,
+    PASSWORD_MARKER, ProfileDraft, SecretEdit, ServerColor, default_port_for, draft, environment, labels, profile,
+};
 use porthmos_protocol::Protocol;
 use porthmos_vfs::Environment;
-pub use profile::{ConnectionEntry, ConnectionProfile, ConnectionSource, DEFAULT_PROTOCOL};
 
 use crate::Paths;
-
-const FALLBACK_PORT: u16 = 22;
-pub const PASSWORD_MARKER: &str = "password";
-
-pub fn default_port_for(protocols: &[Arc<dyn Protocol>], protocol_id: &str) -> u16 {
-    protocols
-        .iter()
-        .find(|protocol| protocol.id() == protocol_id)
-        .map_or(FALLBACK_PORT, |protocol| protocol.default_port())
-}
 
 pub fn list_all(paths: &Paths, protocols: &[Arc<dyn Protocol>], env: &Environment) -> Result<Vec<ConnectionEntry>> {
     let profiles = store::load(paths)?;

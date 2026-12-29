@@ -5096,20 +5096,39 @@ dependencies = [
 ]
 
 [[package]]
-name = "porthmos-core"
+name = "porthmos-connections"
 version = "2026.5.0-dev.4"
 dependencies = [
  "anyhow",
  "apple-native-keyring-store",
+ "keyring-core",
+ "porthmos-error",
+ "porthmos-i18n",
+ "porthmos-protocol",
+ "porthmos-vfs",
+ "serde",
+ "tokio",
+ "toml 1.1.6+spec-1.1.0",
+ "tracing",
+ "windows-native-keyring-store",
+ "zbus-secret-service-keyring-store",
+ "zeroize",
+]
+
+[[package]]
+name = "porthmos-core"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "anyhow",
  "async-trait",
  "base64 0.22.1",
  "chrono",
  "futures-util",
- "keyring-core",
  "libc",
  "porthmos-agent",
  "porthmos-audit",
  "porthmos-broker",
+ "porthmos-connections",
  "porthmos-error",
  "porthmos-exec",
  "porthmos-files",
@@ -5142,8 +5161,6 @@ dependencies = [
  "toml_edit 0.25.15+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
- "windows-native-keyring-store",
- "zbus-secret-service-keyring-store",
  "zeroize",
 ]
 

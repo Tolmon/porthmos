@@ -8,12 +8,15 @@ use std::{
     time::Duration,
 };
 
+use porthmos_error::Error;
 use zeroize::Zeroizing;
 
 pub const SERVICE: &str = "porthmos";
 const PROBE_ACCOUNT: &str = "porthmos:probe";
 const CALL_LIMIT: Duration = Duration::from_secs(30);
 const WAITING_AFTER: Duration = Duration::from_secs(1);
+// The target from before the move out of `porthmos-core`, so a `RUST_LOG` filter still matches.
+const LOG_TARGET: &str = "porthmos_core::secrets";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SecretField {
@@ -64,6 +67,15 @@ impl fmt::Display for SecretError {
         match self {
             SecretError::TimedOut => write!(f, "timed out"),
             SecretError::Backend(message) => write!(f, "{message}"),
+        }
+    }
+}
+
+impl From<SecretError> for Error {
+    fn from(error: SecretError) -> Self {
+        match error {
+            SecretError::TimedOut => Error::new("secrets.timed_out"),
+            SecretError::Backend(message) => Error::new("secrets.backend").cause(message),
         }
     }
 }
@@ -152,7 +164,7 @@ impl Secrets {
             }
             Ok(None) => None,
             Err(err) => {
-                tracing::warn!("reading {account} from the system keyring failed: {err}");
+                tracing::warn!(target: LOG_TARGET, "reading {account} from the system keyring failed: {err}");
                 None
             }
         }

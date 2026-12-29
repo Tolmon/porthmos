@@ -39,6 +39,10 @@ The repository is a Cargo workspace:
 - `porthmos-files` — file browsing without the engine or a UI: listing and
   sorting, previews, comparisons, the external editor rules, delete and
   properties wording and permission modes. `porthmos-core` re-exports it.
+- `porthmos-connections` — connections without the engine or a UI: saved
+  profiles and their labels, the connections tree and the system keyring
+  secrets. `porthmos-core` re-exports it and still reads and writes
+  `connections.toml`.
 - `porthmos-server-tools` — the server tools without a UI, as a feature the
   engine runs: listening ports, services and connectivity checks, and the
   polling helpers the other server tools in `porthmos-core` still use.
