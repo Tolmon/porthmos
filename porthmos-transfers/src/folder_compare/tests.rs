@@ -137,3 +137,30 @@ fn the_summary_counts_each_kind_of_difference_once_per_pair() {
     assert_eq!(marks.difference_count(), 4);
     assert!(!marks.is_identical());
 }
+
+#[test]
+fn the_summary_says_when_nothing_differs() {
+    assert_eq!(
+        FolderMarks::default().summary(),
+        "Comparing folders: no differences at this level (inside subfolders not compared)"
+    );
+}
+
+#[test]
+fn the_summary_counts_one_difference_in_the_singular() {
+    let marks = compare_folders(&[file("a", 1, None)], &[]);
+
+    assert_eq!(marks.summary(), "Comparing folders: 1 difference");
+}
+
+#[test]
+fn the_summary_counts_several_differences_in_the_plural() {
+    let marks = compare_folders(&[file("a", 1, None), file("b", 1, None)], &[]);
+
+    assert_eq!(marks.summary(), "Comparing folders: 2 differences");
+}
+
+#[test]
+fn the_server_needed_message_is_worded() {
+    assert_eq!(needs_server_message(), "Connect to a server to compare folders");
+}

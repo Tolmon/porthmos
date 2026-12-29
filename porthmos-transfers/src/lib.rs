@@ -13,6 +13,7 @@ pub mod moves;
 pub mod names;
 pub mod plan;
 pub mod queue;
+pub mod quit;
 pub mod rows;
 pub mod saved;
 pub mod session;

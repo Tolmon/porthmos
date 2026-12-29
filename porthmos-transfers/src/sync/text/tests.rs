@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    super::{SyncBy, SyncDirection},
+    *,
+};
 use SyncBy::{Size, Time};
 use SyncDirection::{Both, LocalToRemote, RemoteToLocal};
 
