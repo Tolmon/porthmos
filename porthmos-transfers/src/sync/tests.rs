@@ -788,3 +788,10 @@ fn dropping_unstorable_source_names_leaves_the_target_alone_under_case_sensitive
 
     assert_eq!(keys(&onto), ["A:B.TXT"]);
 }
+
+#[test]
+fn the_notice_for_many_unreadable_folders_names_only_the_first_few() {
+    let folders: Vec<VfsPath> = ["a", "b", "c", "d", "e"].iter().map(|path| VfsPath::new(path)).collect();
+
+    assert_eq!(super::run::unreadable_folders_notice(&folders), "Skipped 5 unreadable folders: a, b, c and 2 more");
+}

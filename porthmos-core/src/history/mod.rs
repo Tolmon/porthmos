@@ -4,7 +4,6 @@ use std::{
 };
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use porthmos_vfs::glob_match;
 use serde::{Deserialize, Serialize};
 
@@ -14,40 +13,9 @@ use crate::{
     transfer::Direction,
 };
 
+pub use porthmos_transfers::history::{HistoryEntry, HistoryResult, MAX_FAILED_FILES};
+
 pub const MAX_ENTRIES: usize = 1000;
-pub const MAX_FAILED_FILES: usize = 100;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HistoryResult {
-    Done,
-    PartlyFailed { failed: usize },
-    Failed,
-    Cancelled,
-    Interrupted,
-}
-
-impl HistoryResult {
-    pub fn text(&self) -> String {
-        let key = match self {
-            HistoryResult::Done => "history.result.done",
-            HistoryResult::PartlyFailed { .. } => "history.result.partly_failed",
-            HistoryResult::Failed => "history.result.failed",
-            HistoryResult::Cancelled => "history.result.cancelled",
-            HistoryResult::Interrupted => "history.result.interrupted",
-        };
-        i18n::text(key)
-    }
-
-    pub fn detailed_text(&self) -> String {
-        match self {
-            HistoryResult::PartlyFailed { failed } => {
-                i18n::text_with("history.result.partly_failed_count", &[("failed", &failed.to_string())])
-            }
-            other => other.text(),
-        }
-    }
-}
 
 pub fn direction_text(direction: Direction) -> String {
     match direction {
@@ -96,24 +64,6 @@ pub fn details(entry: &HistoryEntry, finished: &str, size: &str) -> (String, Str
         lines.push(i18n::text("history.details.log"));
     }
     (i18n::text_with("history.details.title", &[("label", &printable(&entry.label))]), lines.join("\n"))
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HistoryEntry {
-    pub finished_at: DateTime<Utc>,
-    pub connection: String,
-    pub direction: Direction,
-    pub label: String,
-    pub local_path: String,
-    pub remote_path: String,
-    pub files_done: usize,
-    pub files_total: usize,
-    pub bytes: u64,
-    pub result: HistoryResult,
-    #[serde(default)]
-    pub failed_count: usize,
-    #[serde(default)]
-    pub failed_files: Vec<String>,
 }
 
 #[derive(Deserialize)]

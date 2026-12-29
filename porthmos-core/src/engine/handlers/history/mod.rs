@@ -1,12 +1,12 @@
 use crate::i18n;
 use std::collections::{HashMap, HashSet};
 
-use porthmos_vfs::VfsPath;
+use porthmos_transfers::history::{empty_entry, entry_for_jobs};
 
 use super::super::{Engine, Event};
 use crate::{
     Message, Severity,
-    history::{History, HistoryEntry, HistoryResult, MAX_FAILED_FILES, render_entries},
+    history::{History, HistoryEntry, HistoryResult, render_entries},
     transfer::{
         Direction, JobStatus, RowChange, TransferJob,
         rows::{QueueRow, RowKind, RowState},
@@ -45,58 +45,7 @@ impl HistoryLog {
     }
 }
 
-fn common_directory<'a>(paths: impl Iterator<Item = &'a VfsPath>) -> VfsPath {
-    let mut common: Option<VfsPath> = None;
-    for path in paths {
-        let parent = path.parent().unwrap_or_else(|| path.clone());
-        common = Some(match common {
-            None => parent,
-            Some(current) if current.is_absolute() != parent.is_absolute() => VfsPath::default(),
-            Some(current) => VfsPath::from_segments(
-                current.is_absolute(),
-                current
-                    .segments()
-                    .zip(parent.segments())
-                    .take_while(|(left, right)| left == right)
-                    .map(|(segment, _)| segment),
-            ),
-        });
-    }
-    common.unwrap_or_default()
-}
-
-fn history_result(state: RowState) -> HistoryResult {
-    match state {
-        RowState::Done => HistoryResult::Done,
-        RowState::PartlyFailed(failed) => HistoryResult::PartlyFailed { failed },
-        RowState::Failed => HistoryResult::Failed,
-        RowState::Cancelled => HistoryResult::Cancelled,
-        RowState::Scanning | RowState::AwaitingAnswer | RowState::Running | RowState::Queued | RowState::Paused => {
-            HistoryResult::Interrupted
-        }
-    }
-}
-
 impl Engine {
-    fn history_entry(
-        &self, connection: String, direction: Direction, label: String, result: HistoryResult,
-    ) -> HistoryEntry {
-        HistoryEntry {
-            finished_at: self.now(),
-            connection,
-            direction,
-            label,
-            local_path: String::new(),
-            remote_path: String::new(),
-            files_done: 0,
-            files_total: 0,
-            bytes: 0,
-            result,
-            failed_count: 0,
-            failed_files: Vec::new(),
-        }
-    }
-
     pub(crate) fn publish_history(&self) {
         self.emit(Event::History(self.history.store.newest_first()));
     }
@@ -234,30 +183,7 @@ impl Engine {
             _ => None,
         });
         let connection = session_id.map(|id| self.session_name(id)).unwrap_or_else(|| "unknown".to_string());
-        let (local_path, remote_path) = match jobs.as_slice() {
-            [job] if job.display_name == row.label => (job.local_path.clone(), job.remote_path.clone()),
-            _ => {
-                let remote_paths: Vec<VfsPath> = jobs.iter().map(|job| VfsPath::new(&job.remote_path)).collect();
-                (
-                    common_directory(jobs.iter().map(|job| &job.local_path)),
-                    common_directory(remote_paths.iter()).to_string_lossy().into_owned(),
-                )
-            }
-        };
-        let failed: Vec<&&TransferJob> = jobs.iter().filter(|job| matches!(job.status, JobStatus::Failed(_))).collect();
-        HistoryEntry {
-            local_path: local_path.to_string_lossy().into_owned(),
-            remote_path,
-            files_done: jobs.iter().filter(|job| job.status == JobStatus::Completed).count(),
-            files_total: jobs.len(),
-            bytes: jobs
-                .iter()
-                .map(|job| if job.status == JobStatus::Completed { job.total_bytes } else { job.transferred_bytes })
-                .sum(),
-            failed_count: failed.len(),
-            failed_files: failed.iter().take(MAX_FAILED_FILES).map(|job| job.display_name.clone()).collect(),
-            ..self.history_entry(connection, row.direction, row.label.clone(), history_result(row.state))
-        }
+        entry_for_jobs(self.now(), connection, row, &jobs)
     }
 
     pub(crate) fn record_failed_scan(
@@ -265,7 +191,7 @@ impl Engine {
     ) {
         let connection = self.session_name(session_id);
         tracing::error!(target: "porthmos::transfers", connection = %connection, file = %label, "{message}");
-        let entry = self.history_entry(connection, direction, label, HistoryResult::Failed);
+        let entry = empty_entry(self.now(), connection, direction, label, HistoryResult::Failed);
         self.store_entry(entry);
         self.publish_history();
     }

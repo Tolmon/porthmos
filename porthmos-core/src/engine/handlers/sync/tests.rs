@@ -362,13 +362,6 @@ async fn an_unreadable_remote_folder_is_skipped_on_both_sides_with_a_warning() {
     assert_eq!(plan.unreadable_folders, vec![VfsPath::from("locked")]);
 }
 
-#[test]
-fn the_notice_for_many_unreadable_folders_names_only_the_first_few() {
-    let folders: Vec<VfsPath> = ["a", "b", "c", "d", "e"].iter().map(|path| VfsPath::new(path)).collect();
-
-    assert_eq!(unreadable_folders_notice(&folders), "Skipped 5 unreadable folders: a, b, c and 2 more");
-}
-
 fn cancelled_notice(events: &[Event]) -> bool {
     events.iter().any(|event| matches!(event, Event::Notice { message, .. } if message == "Sync cancelled"))
 }

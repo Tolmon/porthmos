@@ -3,9 +3,6 @@ pub use porthmos_transfers::sync::{
     SyncAction, SyncBy, SyncDirection, SyncFacts, SyncItem, SyncOptions, SyncPlan, SyncReason, Tree, TreeEntry,
     TreeKind, compare, scan,
 };
-pub(crate) use porthmos_transfers::sync::{
-    drop_case_clashes, drop_unstorable, drop_unstorable_with_counterparts, has_content,
-};
 
 use crate::i18n;
 

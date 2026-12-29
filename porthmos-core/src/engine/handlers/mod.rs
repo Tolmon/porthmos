@@ -49,7 +49,7 @@ pub(crate) use import::ImportState;
 pub(crate) use last_used::LastUsedLog;
 pub(crate) use logs::LogsRun;
 pub(crate) use monitor::{MonitorRun, MonitorUpdate};
-pub(crate) use moves::{MoveBatch, without_symlinks};
+pub(crate) use moves::MoveBatch;
 pub(crate) use ports::PortsUpdate;
 pub(crate) use preview::PreviewSlots;
 #[cfg(test)]
