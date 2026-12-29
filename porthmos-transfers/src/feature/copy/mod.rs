@@ -421,6 +421,7 @@ impl Transfers {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn apply_plan_ready(
         &mut self, cx: &Context<'_>, batch_id: u64, session_id: u64, direction: Direction, mut plan: DirectoryPlan,
         answers: &[Resolution], preserve_times: bool,

@@ -18,17 +18,13 @@ mod transfer {
 
 /// The names the transfer tests use.
 pub(crate) mod prelude {
-    pub(crate) use std::collections::HashSet;
 
-    pub(crate) use porthmos_transfers::{
-        feature::{ID, MoveBatch, TransferEvent, UNFINISHED_PROGRESS_SAVE},
-        plan::DirectoryPlan,
-    };
+    pub(crate) use porthmos_transfers::feature::{MoveBatch, TransferEvent, UNFINISHED_PROGRESS_SAVE};
     pub(crate) use porthmos_vfs::Entry;
 
     pub(crate) use crate::{
         Severity,
-        engine::{ConflictReview, Event, Internal, Location, PlanningScan},
+        engine::{Event, Internal, Location, PlanningScan},
         sync::{SyncAction, SyncOptions, SyncPlan},
         tasks::Scope,
         transfer::{Direction, JobStatus, TransferOutcome, rows::RowKind},

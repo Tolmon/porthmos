@@ -72,6 +72,10 @@ impl Services for Engine {
         None
     }
 
+    fn reserve_session(&self, _: &str) -> SessionId {
+        0
+    }
+
     fn capability(&self, session: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {
         let sessions = self.sessions.lock().unwrap();
         let (_, fs) = sessions.get(&session)?;

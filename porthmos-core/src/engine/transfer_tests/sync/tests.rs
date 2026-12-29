@@ -14,8 +14,7 @@ use crate::{
         Command, Event,
         testing::{TestEngine, test_engine},
     },
-    sync::{SyncBy, SyncDirection, SyncReason},
-    transfer::rows::RowKind,
+    sync::{SyncBy, SyncDirection},
 };
 
 const REMOTE_ROOT: &str = "/srv";

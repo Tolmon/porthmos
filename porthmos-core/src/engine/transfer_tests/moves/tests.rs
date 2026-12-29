@@ -1,19 +1,13 @@
 use super::super::prelude::*;
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::PathBuf, sync::Arc};
 
 use porthmos_lfs::from_os_path;
-use porthmos_vfs::{FileSystem, NameRules, VfsPath, testing::FakeFs};
+use porthmos_vfs::VfsPath;
 
 use crate::{
     Severity,
-    engine::{
-        Event, TransferEvent,
-        testing::{TestEngine, test_engine},
-    },
-    transfer::{JobStatus, conflicts::ConflictPolicy, rows::RowState},
+    engine::testing::{TestEngine, test_engine},
+    transfer::{JobStatus, conflicts::ConflictPolicy},
 };
 
 fn local_entry(t: &TestEngine, name: &str) -> Entry {

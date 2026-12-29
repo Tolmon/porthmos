@@ -1,20 +1,8 @@
 use super::super::prelude::*;
-use std::{collections::HashMap, sync::Arc};
 
-use porthmos_lfs::from_os_path;
 use porthmos_vfs::VfsPath;
 
-use porthmos_vfs::testing::FakeFs;
-
-use crate::{
-    engine::testing::{TestEngine, test_engine},
-    tasks::Scope,
-    transfer::{
-        conflicts::ConflictPolicy,
-        plan::{ExistingFile, PlannedFile},
-        rows::RowState,
-    },
-};
+use crate::engine::testing::{TestEngine, test_engine};
 
 fn enqueue_job(t: &mut TestEngine, session_id: u64, name: &str, batch_id: Option<u64>) -> u64 {
     t.engine.tx_mut().transfers.enqueue(

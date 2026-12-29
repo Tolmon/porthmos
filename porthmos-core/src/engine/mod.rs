@@ -32,7 +32,7 @@ use host::Host;
 use porthmos_kernel::Feature;
 use porthmos_protocol::Protocol;
 #[cfg(test)]
-pub(crate) use porthmos_transfers::feature::{ConflictReview, PlanningScan};
+pub(crate) use porthmos_transfers::feature::PlanningScan;
 use porthmos_transfers::feature::{TransferEvent, Transfers};
 use porthmos_vfs::{Environment, FileSystem, VfsPath};
 use prompter::PendingQuestions;

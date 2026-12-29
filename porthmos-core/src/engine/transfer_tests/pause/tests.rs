@@ -1,19 +1,12 @@
-use super::super::prelude::*;
-use std::time::Duration;
-
 use porthmos_lfs::from_os_path;
-use porthmos_vfs::{FileSystem, VfsPath, testing::FakeFs};
+use porthmos_vfs::testing::FakeFs;
 
 use crate::{
-    Severity,
     engine::{
-        Command, Event, Location, TransferEvent,
+        Command,
         testing::{TestEngine, test_engine},
     },
-    transfer::{
-        Direction, JobStatus, TransferOutcome,
-        rows::{RowKind, RowState},
-    },
+    transfer::{Direction, JobStatus, rows::RowKind},
 };
 
 fn batch_of(t: &mut TestEngine, session: u64, names: &[&str], size: usize) -> (u64, Vec<u64>) {
