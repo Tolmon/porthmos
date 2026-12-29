@@ -10,9 +10,11 @@ use super::ListedContainers;
 use crate::{
     Severity,
     engine::{
-        Command, Event, Internal,
+        Command, Event, Internal, Location,
         testing::{TestEngine, sample_entry, test_engine},
     },
+    history::{HistoryEntry, HistoryResult},
+    transfer::Direction,
 };
 
 const RECORDER: FeatureId = FeatureId("recorder");
@@ -48,10 +50,26 @@ impl Feature for Recorder {
         self.0.push(format!("command {text}"));
         match text.as_str() {
             "emit" => context.emit(RECORDER, "event".to_string()),
+            "hooks" => {
+                context.announce(Severity::Error, "announced");
+                context.location_changed(Location::Local);
+                context.record_history(history_entry());
+                context.record_history("not an entry");
+            }
+            "audit" => context.trail(1)("upload", false, "/srv/file"),
             "report" => context.report(Severity::Warning, "reported"),
             "again" => context.send(Envelope::new(RECORDER, "second".to_string())),
             _ => {}
         }
+    }
+
+    fn after_command(&mut self, _context: &Context<'_>) {
+        self.0.push("after");
+    }
+
+    fn shutdown(&mut self, context: &Context<'_>) {
+        self.0.push("shutdown");
+        context.record_history(history_entry());
     }
 
     fn summary(&self) -> Summary {
@@ -79,6 +97,23 @@ impl Feature for Recorder {
     }
 }
 
+fn history_entry() -> HistoryEntry {
+    HistoryEntry {
+        finished_at: Default::default(),
+        connection: "srv".to_string(),
+        direction: Direction::Upload,
+        label: "file".to_string(),
+        local_path: String::new(),
+        remote_path: String::new(),
+        files_done: 1,
+        files_total: 1,
+        bytes: 0,
+        result: HistoryResult::Done,
+        failed_count: 0,
+        failed_files: Vec::new(),
+    }
+}
+
 fn engine_with_recorder() -> (TestEngine, Log) {
     let log = Log::default();
     let mut t = test_engine();
@@ -95,7 +130,7 @@ async fn a_command_envelope_reaches_the_feature_it_names() {
     let (mut t, log) = engine_with_recorder();
     t.engine.handle_command(Command::Feature(say("hello")));
     t.engine.handle_command(Command::Feature(Envelope::new(FeatureId("unknown"), 1u8)));
-    assert_eq!(log.lines(), vec!["command hello"]);
+    assert_eq!(log.lines(), vec!["command hello", "after", "after"]);
 }
 
 #[tokio::test]
@@ -127,7 +162,7 @@ async fn a_message_sent_by_a_feature_arrives_through_the_internal_queue() {
     let queued = t.internal.recv().await.unwrap();
     assert!(matches!(queued, Internal::Feature(_)));
     t.engine.handle_internal(queued);
-    assert_eq!(log.lines(), vec!["command again", "command second"]);
+    assert_eq!(log.lines(), vec!["command again", "after", "command second", "after"]);
 }
 
 #[tokio::test]
@@ -217,4 +252,36 @@ async fn a_feature_can_look_a_session_up_while_it_is_open_lost_and_closed() {
     let closed = lookup(&t, newer);
     assert_eq!((closed.connection.as_str(), closed.open), ("srv", None));
     assert!(Context::new(&t.engine).session(999).is_none());
+}
+
+#[tokio::test]
+async fn a_feature_can_announce_refresh_and_record_history() {
+    let (mut t, _log) = engine_with_recorder();
+    t.engine.handle_command(Command::Feature(say("hooks")));
+    let events = t.drain();
+    assert!(events.iter().any(|event| matches!(event, Event::LocationChanged { location: Location::Local })));
+    assert!(
+        events.iter().any(
+            |event| matches!(event, Event::Notice { severity: Severity::Error, message } if *message == "announced")
+        )
+    );
+    assert!(events.iter().any(|event| matches!(event, Event::History(entries) if entries == &[history_entry()])));
+}
+
+#[tokio::test]
+async fn a_feature_writes_to_the_audit_log_of_a_session() {
+    let (mut t, _log) = engine_with_recorder();
+    t.engine.open_audit();
+    t.engine.handle_command(Command::Feature(say("audit")));
+    let written = std::fs::read_to_string(t.engine.host.paths.audit_file()).unwrap();
+    assert!(written.contains("upload") && written.contains("/srv/file") && written.contains("failed"), "{written}");
+}
+
+#[tokio::test]
+async fn dropping_the_engine_still_stores_what_a_feature_records_at_shutdown() {
+    let (t, log) = engine_with_recorder();
+    let file = t.engine.host.paths.history_file();
+    drop(t.engine);
+    assert_eq!(log.lines(), vec!["shutdown"]);
+    assert!(std::fs::read_to_string(file).unwrap().contains("srv"));
 }

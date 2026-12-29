@@ -23,6 +23,12 @@ impl Services for Fake {
     fn info(&self, message: Message) {
         self.reported.lock().unwrap().push(format!("info: {message}"));
     }
+    fn announce(&self, _: Severity, _: Message) {}
+    fn location_changed(&self, _: crate::Location) {}
+    fn trail(&self, _: SessionId) -> crate::Trail {
+        Box::new(|_, _, _| {})
+    }
+    fn record_history(&self, _: Box<dyn Any + Send>) {}
     fn emit(&self, event: Envelope) {
         self.emitted.lock().unwrap().push(event);
     }

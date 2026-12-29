@@ -521,14 +521,7 @@ impl Engine {
     }
 
     pub(crate) fn refresh_destination(&self, session_id: u64, direction: Direction) {
-        match direction {
-            Direction::Upload => {
-                if self.book.sessions.contains_key(&session_id) {
-                    self.emit(Event::LocationChanged { location: Location::Session(session_id) });
-                }
-            }
-            Direction::Download => self.emit(Event::LocationChanged { location: Location::Local }),
-        }
+        transfer::session::refresh_destination(&Context::new(self), session_id, direction);
     }
 
     pub(crate) fn cancel_all_copies(&mut self) {
@@ -557,7 +550,6 @@ impl Engine {
         for id in running {
             self.tasks.cancel(Scope::Transfer(id));
         }
-        self.cancel_edit_downloads();
     }
 
     fn refresh_destinations_without_pending(&mut self, destinations: &[(u64, Direction)]) {

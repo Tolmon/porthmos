@@ -34,6 +34,12 @@ impl Services for Host {
         panic!("unexpected notice: {message}");
     }
 
+    fn announce(&self, _: Severity, _: Message) {}
+    fn location_changed(&self, _: porthmos_kernel::Location) {}
+    fn trail(&self, _: SessionId) -> porthmos_kernel::Trail {
+        Box::new(|_, _, _| {})
+    }
+    fn record_history(&self, _: Box<dyn Any + Send>) {}
     fn emit(&self, event: Envelope) {
         let _ = self.events.send(event);
     }

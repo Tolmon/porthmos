@@ -296,6 +296,7 @@ impl Drop for Engine {
     fn drop(&mut self) {
         self.writer.close();
         self.record_interrupted();
+        self.shutdown_features();
         self.tasks.abort_all();
     }
 }
