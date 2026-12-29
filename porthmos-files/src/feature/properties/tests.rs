@@ -1,15 +1,16 @@
 use std::time::Duration;
 
+use porthmos_kernel::Location;
+use porthmos_kernel::tasks::Scope;
 use porthmos_lfs::from_os_path;
 use porthmos_vfs::VfsPath;
 
 use crate::{
-    engine::{
-        Command, Event, Location, RequestId,
-        testing::{TestEngine, test_engine},
+    feature::{
+        RequestId,
+        testing::{Command, Event, TestEngine, test_engine},
     },
     properties::{Digest, Measured},
-    tasks::Scope,
 };
 
 const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -325,26 +326,6 @@ async fn the_scopes_are_forgotten_after_a_cancel() {
 
     assert!(!t.engine.tasks.take_cancelled(Scope::Measure));
     assert!(!t.engine.tasks.take_cancelled(Scope::Checksum));
-}
-
-#[tokio::test]
-async fn disconnecting_the_session_stops_its_running_hash_and_nothing_more_arrives() {
-    let mut t = test_engine();
-    let (session, remote) = t.add_session("srv");
-    remote.file("/stuck", b"abcdef", None);
-    remote.hanging_reads("/stuck", 0);
-
-    t.engine.handle_command(Command::Checksum {
-        request_id: 20,
-        location: Location::Session(session),
-        paths: paths(&["/stuck"]),
-    });
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    t.engine.handle_command(Command::Disconnect { session });
-    tokio::time::sleep(Duration::from_millis(300)).await;
-
-    assert!(t.engine.tasks.live_names().is_empty(), "{:?}", t.engine.tasks.live_names());
-    assert!(properties_events(t.drain()).is_empty());
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 [package]
 name = "porthmos-files"
-description = "The UI-free logic behind Porthmos's file browsing: listing, preview, diff, edit, properties, permissions"
+description = "The UI-free half of Porthmos's file browsing: listing, preview, diff, edit, properties, permissions"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,15 +11,18 @@ repository.workspace = true
 porthmos-highlight.workspace = true
 porthmos-i18n.workspace = true
 porthmos-kernel.workspace = true
+porthmos-lfs.workspace = true
 porthmos-monitor.workspace = true
 porthmos-vfs.workspace = true
+anyhow.workspace = true
 chrono.workspace = true
 sha2 = "0.10"
 similar.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
-porthmos-lfs.workspace = true
+porthmos-kernel = { workspace = true, features = ["testing"] }
 porthmos-vfs = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "process"] }

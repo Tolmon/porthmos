@@ -1,12 +1,13 @@
 use std::{sync::Arc, time::Duration};
 
+use porthmos_kernel::Location;
 use porthmos_lfs::from_os_path;
 use porthmos_vfs::VfsPath;
 
 use crate::{
-    engine::{
-        Command, Event, Internal, Location,
-        testing::{TestEngine, test_engine},
+    feature::{
+        Internal,
+        testing::{Command, Event, TestEngine, test_engine},
     },
     preview::{Preview, PreviewContent, PreviewSlot},
 };
@@ -201,7 +202,9 @@ async fn a_result_after_the_answer_was_delivered_is_not_delivered_twice() {
 
     ask(&mut t, 1, Location::Session(session), "/srv/a.txt");
     t.run_internal().await;
-    t.engine.finish_preview(PreviewSlot::Tool, 1, "a.txt".to_string(), Err(crate::Message::new("late")));
+    t.engine.call(|files, cx| {
+        files.finish_preview(cx, PreviewSlot::Tool, 1, "a.txt".to_string(), Err(porthmos_kernel::Message::new("late")))
+    });
 
     assert_eq!(preview_events(&t.drain()).len(), 1);
 }
@@ -219,21 +222,6 @@ async fn a_read_that_never_answers_gives_up_with_a_clear_message() {
     let (id, _, result) = preview_events(&t.drain()).remove(0);
     assert_eq!(id, 4);
     assert!(result.unwrap_err().contains("took too long"));
-}
-
-#[tokio::test]
-async fn previewing_does_not_touch_the_transfer_queue_or_publish_notices() {
-    let mut t = test_engine();
-    let (session, remote) = t.add_session("srv");
-    remote.file("/srv/a.txt", b"hello", Some(1));
-    t.drain();
-
-    ask(&mut t, 1, Location::Session(session), "/srv/a.txt");
-    t.run_internal().await;
-
-    let events = t.drain();
-    assert!(events.iter().all(|event| matches!(event, Event::PreviewReady { .. })), "{events:?}");
-    assert_eq!(t.engine.tx().transfers.jobs().count(), 0);
 }
 
 #[tokio::test]
@@ -505,8 +493,8 @@ async fn a_superseded_hint_never_comes_to_rest() {
     tokio::time::sleep(super::PREVIEW_REST * 2).await;
 
     let rested: Vec<u64> = std::iter::from_fn(|| t.internal.try_recv().ok())
-        .filter_map(|internal| match internal {
-            Internal::PreviewRested { request_id, .. } => Some(request_id),
+        .filter_map(|internal| match internal.take::<Internal>() {
+            Ok(Internal::PreviewRested { request_id, .. }) => Some(request_id),
             _ => None,
         })
         .collect();

@@ -105,7 +105,7 @@ impl Engine {
         self.emit(Event::Connected { session: child, name, shell_available: false });
         self.emit_capabilities(child);
         self.emit(Event::ContainerFilesOpened { session: child });
-        self.list(Location::Session(child), None);
+        self.with_files(|files, cx| files.list(cx, Location::Session(child), None));
     }
 
     pub(crate) fn close_containers_of(&mut self, parent: SessionId) {

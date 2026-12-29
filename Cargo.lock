@@ -5216,6 +5216,7 @@ dependencies = [
 name = "porthmos-files"
 version = "2026.5.0-dev.4"
 dependencies = [
+ "anyhow",
  "chrono",
  "libc",
  "porthmos-highlight",
@@ -5228,6 +5229,7 @@ dependencies = [
  "similar",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

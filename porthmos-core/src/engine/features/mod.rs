@@ -7,6 +7,7 @@ use std::{
 
 use porthmos_audit::Outcome;
 use porthmos_exec::Exec;
+use porthmos_files::feature::{self as files, Files};
 use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session, Trail};
 use porthmos_monitor::{Container, Privilege};
 use porthmos_server_tools::{self as server_tools, Request};
@@ -37,6 +38,35 @@ fn server_tools_event(output: server_tools::Output) -> Event {
         Output::Connectivity { session, check, outcome } => Event::Connectivity { session, check, outcome },
         Output::Services { session, state } => Event::Services { session, state },
         Output::ServiceStatus { session, unit, text } => Event::ServiceStatus { session, unit, text },
+    }
+}
+
+impl From<files::Output> for Event {
+    fn from(output: files::Output) -> Self {
+        use files::Output;
+        match output {
+            Output::Listed { location, path, entries } => Event::Listed { location, path, entries },
+            Output::Revealed { location, folder, name } => Event::Revealed { location, folder, name },
+            Output::FreeSpace { location, path, bytes } => Event::FreeSpace { location, path, bytes },
+            Output::PathCompleted { location, text, completion } => Event::PathCompleted { location, text, completion },
+            Output::PathOpened { location } => Event::PathOpened { location },
+            Output::PathRejected { location } => Event::PathRejected { location },
+            Output::LocationChanged { location } => Event::LocationChanged { location },
+            Output::SearchFound { request_id, entry } => Event::SearchFound { request_id, entry },
+            Output::SearchDone { request_id, truncated, unreadable } => {
+                Event::SearchDone { request_id, truncated, unreadable }
+            }
+            Output::SearchFailed { request_id, message } => Event::SearchFailed { request_id, message },
+            Output::PreviewReady { request_id, name, result } => Event::PreviewReady { request_id, name, result },
+            Output::ContentsCounted { request_id, contents } => Event::ContentsCounted { request_id, contents },
+            Output::MeasureProgress { request_id, measured } => Event::MeasureProgress { request_id, measured },
+            Output::Measured { request_id, result } => Event::Measured { request_id, result },
+            Output::ChecksumProgress { request_id, path, bytes_done, bytes_total } => {
+                Event::ChecksumProgress { request_id, path, bytes_done, bytes_total }
+            }
+            Output::Checksummed { request_id, path, result } => Event::Checksummed { request_id, path, result },
+            Output::Notice { severity, message } => porthmos_kernel::Notice::notice(severity, message),
+        }
     }
 }
 
@@ -167,6 +197,15 @@ impl Engine {
         result
     }
 
+    /// Lends the files feature out for one call, the same way.
+    pub(crate) fn with_files<R>(&mut self, call: impl FnOnce(&mut Files<Event>, &Context<'_>) -> R) -> R {
+        let mut files = self.files.take().expect("the files feature is not already lent out");
+        let result = call(&mut files, &Context::new(&*self));
+        self.files = Some(files);
+        self.store_feature_history();
+        result
+    }
+
     /// `Services` only lends the engine, so what features record waits here until their call returns.
     fn store_feature_history(&mut self) {
         let recorded = std::mem::take(self.feature_history.get_mut().unwrap_or_else(PoisonError::into_inner));
@@ -186,6 +225,9 @@ impl Engine {
         let feature = envelope.to();
         if feature == transfers::ID {
             return self.with_transfers(|t, cx| t.handle_command(cx, envelope));
+        }
+        if feature == files::ID {
+            return self.with_files(|f, cx| f.handle_command(cx, envelope));
         }
         if !self.with_features(|features, context| features.route(context, envelope)) {
             tracing::warn!(feature = feature.0, "a message names a feature that is not plugged in");
@@ -242,6 +284,9 @@ impl Engine {
         // a panic while the feature was lent out loses it; the engine's drop must not panic again
         if self.transfer.is_some() {
             self.with_transfers(|transfer, context| call(transfer, context));
+        }
+        if self.files.is_some() {
+            self.with_files(|files, context| call(files, context));
         }
         self.with_features(|features, context| features.each(|feature| call(feature, context)));
     }

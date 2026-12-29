@@ -1,7 +1,8 @@
+use porthmos_kernel::Location;
 use porthmos_vfs::VfsPath;
 
 use super::*;
-use crate::engine::{Command, testing::test_engine};
+use crate::feature::testing::{Command, Event, TestEngine, test_engine};
 
 fn found_names(events: &[Event]) -> Vec<String> {
     events
@@ -84,8 +85,12 @@ async fn a_new_search_stops_the_previous_one_so_only_the_latest_streams_results(
     let mut t = test_engine();
     let (session, remote) = t.add_session("srv");
     remote.file("/home/user/alpha.log", b"", None).file("/home/user/beta.log", b"", None);
-    t.engine.search(1, Location::Session(session), VfsPath::from("/home/user"), "*alpha*".to_string());
-    t.engine.search(2, Location::Session(session), VfsPath::from("/home/user"), "*beta*".to_string());
+    t.engine.call(|files, cx| {
+        files.search(cx, 1, Location::Session(session), VfsPath::from("/home/user"), "*alpha*".to_string())
+    });
+    t.engine.call(|files, cx| {
+        files.search(cx, 2, Location::Session(session), VfsPath::from("/home/user"), "*beta*".to_string())
+    });
 
     let mut events = Vec::new();
     loop {
@@ -102,7 +107,7 @@ async fn a_new_search_stops_the_previous_one_so_only_the_latest_streams_results(
     assert_eq!(found_names(&events), vec!["beta.log".to_string()]);
 }
 
-async fn search_done(t: &mut crate::engine::testing::TestEngine) -> (bool, usize) {
+async fn search_done(t: &mut TestEngine) -> (bool, usize) {
     loop {
         if let Event::SearchDone { truncated, unreadable, .. } = t.next_event().await {
             return (truncated, unreadable);

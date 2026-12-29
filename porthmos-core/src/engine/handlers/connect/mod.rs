@@ -231,7 +231,6 @@ impl Engine {
         let was_lost = self.book.lost_sessions.remove(&session);
         self.keep_folder_for_reconnect(session, &live.name, was_lost);
 
-        self.stop_properties_of(session);
         if affected > 0 {
             self.info(i18n::plural("connection.transfers_cancelled", affected));
         }

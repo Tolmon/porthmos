@@ -1,7 +1,7 @@
 use porthmos_vfs::{Entry, VfsPath};
 
 use super::*;
-use crate::Location;
+use porthmos_kernel::Location;
 
 const REMOTE: Location = Location::Session(1);
 
