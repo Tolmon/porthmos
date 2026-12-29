@@ -1,7 +1,21 @@
 use porthmos_vfs::VfsPath;
 
 use super::*;
-use crate::engine::{Command, testing::test_engine};
+use crate::feature::testing::{Command, Event, TestEngine, test_engine};
+
+fn notices(t: &mut TestEngine) -> Vec<(Severity, String)> {
+    t.drain()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Notice { severity, message } => Some((severity, message.to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn bookmarks_file(t: &TestEngine) -> std::path::PathBuf {
+    t.dir.path().join("config").join("bookmarks.toml")
+}
 
 fn bookmark_events(events: Vec<Event>) -> Vec<Vec<Bookmark>> {
     events
@@ -25,7 +39,7 @@ fn a_local_bookmark_is_saved_and_published() {
 
     let published = bookmark_events(t.drain());
     assert_eq!(published, vec![vec![Bookmark { label: "here".into(), path: VfsPath::from("/data"), host: None }]]);
-    let (reloaded, _) = bookmarks::load(&t.engine.host.paths).unwrap();
+    let (reloaded, _) = bookmarks::load(&bookmarks_file(&t));
     assert_eq!(reloaded.len(), 1);
 }
 
@@ -88,7 +102,7 @@ fn a_remote_bookmark_without_the_session_warns() {
         path: VfsPath::from("/etc"),
     });
 
-    assert_eq!(t.notices(), vec![(Severity::Warning, "Connect to a remote server first".to_string())]);
+    assert_eq!(notices(&mut t), vec![(Severity::Warning, "Connect to a remote server first".to_string())]);
 }
 
 #[test]
@@ -107,7 +121,7 @@ fn removing_a_bookmark_deletes_it_and_says_so() {
     assert!(
         events
             .iter()
-            .any(|event| matches!(event, Event::Notice { message, .. } if message == "Removed bookmark \"a\""))
+            .any(|event| matches!(event, Event::Notice { message, .. } if *message == "Removed bookmark \"a\""))
     );
     assert_eq!(bookmark_events(events), vec![Vec::<Bookmark>::new()]);
 }
@@ -115,22 +129,22 @@ fn removing_a_bookmark_deletes_it_and_says_so() {
 #[test]
 fn a_protected_bookmarks_file_reports_an_error_instead_of_overwriting() {
     let mut t = test_engine();
-    std::fs::create_dir_all(&t.engine.host.paths.config_dir).unwrap();
-    std::fs::write(t.engine.host.paths.bookmarks_file(), "garbage [").unwrap();
-    t.engine.bookmarks = crate::config::bookmarks::Bookmarks::protected_for_test(Vec::new());
+    std::fs::create_dir_all(bookmarks_file(&t).parent().unwrap()).unwrap();
+    std::fs::write(bookmarks_file(&t), "garbage [").unwrap();
+    t.engine.bookmarks = crate::bookmarks::Bookmarks::protected_for_test(Vec::new());
 
-    t.engine.add_bookmark("home".to_string(), Location::Local, VfsPath::from("/home/me"));
+    t.engine.call(|files, cx| files.add_bookmark(cx, "home".to_string(), Location::Local, VfsPath::from("/home/me")));
 
-    assert_eq!(std::fs::read_to_string(t.engine.host.paths.bookmarks_file()).unwrap(), "garbage [");
-    assert_eq!(t.first_notice().map(|notice| notice.0), Some(Severity::Error));
+    assert_eq!(std::fs::read_to_string(bookmarks_file(&t)).unwrap(), "garbage [");
+    assert_eq!(notices(&mut t).first().map(|notice| notice.0), Some(Severity::Error));
 }
 
 #[test]
 fn a_protected_bookmarks_file_does_not_change_or_publish_the_list_on_add() {
     let mut t = test_engine();
-    t.engine.bookmarks = crate::config::bookmarks::Bookmarks::protected_for_test(Vec::new());
+    t.engine.bookmarks = crate::bookmarks::Bookmarks::protected_for_test(Vec::new());
 
-    t.engine.add_bookmark("home".to_string(), Location::Local, VfsPath::from("/home/me"));
+    t.engine.call(|files, cx| files.add_bookmark(cx, "home".to_string(), Location::Local, VfsPath::from("/home/me")));
 
     assert!(t.engine.bookmarks.is_empty());
     assert!(bookmark_events(t.drain()).is_empty());
@@ -140,9 +154,9 @@ fn a_protected_bookmarks_file_does_not_change_or_publish_the_list_on_add() {
 fn a_protected_bookmarks_file_does_not_change_or_publish_the_list_on_remove() {
     let mut t = test_engine();
     let existing = Bookmark { label: "kept".to_string(), path: VfsPath::from("/kept"), host: None };
-    t.engine.bookmarks = crate::config::bookmarks::Bookmarks::protected_for_test(vec![existing]);
+    t.engine.bookmarks = crate::bookmarks::Bookmarks::protected_for_test(vec![existing]);
 
-    t.engine.remove_bookmark(0);
+    t.engine.call(|files, cx| files.remove_bookmark(cx, 0));
 
     assert_eq!(t.engine.bookmarks.len(), 1);
     let events = t.drain();
@@ -156,18 +170,18 @@ fn a_bookmark_that_cannot_be_written_reports_why() {
     use std::os::unix::fs::PermissionsExt;
 
     let mut t = test_engine();
-    let config_dir = t.engine.host.paths.config_dir.clone();
+    let config_dir = bookmarks_file(&t).parent().unwrap().to_path_buf();
     std::fs::create_dir_all(&config_dir).unwrap();
     std::fs::set_permissions(&config_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
     let writable_anyway = std::fs::File::create(config_dir.join("probe")).is_ok();
 
-    t.engine.add_bookmark("home".to_string(), Location::Local, VfsPath::from("/home/me"));
+    t.engine.call(|files, cx| files.add_bookmark(cx, "home".to_string(), Location::Local, VfsPath::from("/home/me")));
 
     std::fs::set_permissions(&config_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     if writable_anyway {
         return;
     }
-    let (severity, message) = t.first_notice().expect("an error notice");
+    let (severity, message) = notices(&mut t).into_iter().next().expect("an error notice");
     assert_eq!(severity, Severity::Error);
     assert!(message.contains("Permission denied"), "{message}");
 }

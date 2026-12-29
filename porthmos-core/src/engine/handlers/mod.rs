@@ -1,6 +1,5 @@
 mod agent;
 mod audit;
-mod bookmarks;
 mod connect;
 mod containers;
 mod edit;

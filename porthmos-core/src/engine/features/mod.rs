@@ -79,6 +79,7 @@ impl From<files::Output> for Event {
                 Event::ChecksumProgress { request_id, path, bytes_done, bytes_total }
             }
             Output::Checksummed { request_id, path, result } => Event::Checksummed { request_id, path, result },
+            Output::Bookmarks(bookmarks) => Event::Bookmarks(bookmarks),
             Output::Notice { severity, message } => porthmos_kernel::Notice::notice(severity, message),
         }
     }

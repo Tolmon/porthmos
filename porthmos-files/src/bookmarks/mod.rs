@@ -1,10 +1,9 @@
 use std::path::Path;
 
 use anyhow::Result;
+use porthmos_storage::persist::{Loaded, read_or_set_aside, toml_problem, write_atomic};
 use porthmos_vfs::VfsPath;
 use serde::{Deserialize, Serialize};
-
-use crate::persist::{Loaded, read_or_set_aside, toml_problem, write_atomic};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Bookmark {
@@ -25,12 +24,10 @@ impl Bookmarks {
         self.items.iter()
     }
 
-    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
-    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -63,22 +60,15 @@ struct BookmarksFile {
     bookmark: Vec<Bookmark>,
 }
 
-pub fn load(paths: &crate::Paths) -> Result<(Bookmarks, Vec<super::StartupWarning>)> {
-    load_from(&paths.bookmarks_file())
-}
-
-fn load_from(path: &Path) -> Result<(Bookmarks, Vec<super::StartupWarning>)> {
-    Ok(
-        match read_or_set_aside(path, "bookmarks", |text| {
-            toml::from_str::<BookmarksFile>(text).map_err(|err| toml_problem(text, &err))
-        }) {
-            Loaded::Missing => (Bookmarks::default(), Vec::new()),
-            Loaded::Ready(file) => (Bookmarks { items: file.bookmark, protected: false }, Vec::new()),
-            Loaded::SetAside { warning, protected } => {
-                (Bookmarks { items: Vec::new(), protected }, vec![super::StartupWarning(warning)])
-            }
-        },
-    )
+/// The bookmarks in the file at `path`, and what to tell the user when it could not be read.
+pub fn load(path: &Path) -> (Bookmarks, Option<String>) {
+    match read_or_set_aside(path, "bookmarks", |text| {
+        toml::from_str::<BookmarksFile>(text).map_err(|err| toml_problem(text, &err))
+    }) {
+        Loaded::Missing => (Bookmarks::default(), None),
+        Loaded::Ready(file) => (Bookmarks { items: file.bookmark, protected: false }, None),
+        Loaded::SetAside { warning, protected } => (Bookmarks { items: Vec::new(), protected }, Some(warning)),
+    }
 }
 
 pub fn save_to(path: &Path, bookmarks: &Bookmarks) -> Result<()> {

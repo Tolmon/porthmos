@@ -207,7 +207,6 @@ pub(crate) struct Engine {
     transfer: Option<Transfers>,
     /// File browsing, held by its type like `transfer`; see `with_files`.
     files: Option<Files<Event>>,
-    bookmarks: Bookmarks,
     pub(crate) snippets: crate::config::snippets::Snippets,
     secrets: Secrets,
     pub(crate) audit: Option<porthmos_audit::AuditLog>,
@@ -303,6 +302,8 @@ impl Engine {
             }),
             search_max_depth: parts.search.max_depth,
             search_max_results: parts.search.max_results,
+            bookmarks: parts.bookmarks,
+            bookmarks_file: host.paths.bookmarks_file(),
         });
         Self {
             host,
@@ -319,7 +320,6 @@ impl Engine {
             questions: PendingQuestions::default(),
             transfer: Some(transfer),
             files: Some(files),
-            bookmarks: parts.bookmarks,
             snippets: parts.snippets,
             secrets: parts.secrets,
             audit: None,
@@ -601,8 +601,10 @@ impl Engine {
             Command::ForgetSshLabels { name } => self.forget_ssh_labels(&name),
             Command::RememberSaveChoice { save } => self.remember_save_choice(save),
             Command::ForgetSshPassword { alias } => self.forget_ssh_password(&alias),
-            Command::AddBookmark { label, location, path } => self.add_bookmark(label, location, path),
-            Command::RemoveBookmark { index } => self.remove_bookmark(index),
+            Command::AddBookmark { label, location, path } => {
+                self.with_files(|f, cx| f.add_bookmark(cx, label, location, path))
+            }
+            Command::RemoveBookmark { index } => self.with_files(|f, cx| f.remove_bookmark(cx, index)),
             Command::ListHistory => self.publish_history(),
             Command::ClearHistory => self.clear_history(),
             Command::EditFile { location, path } => self.edit_file(location, path),

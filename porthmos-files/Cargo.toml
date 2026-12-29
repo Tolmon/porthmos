@@ -1,6 +1,6 @@
 [package]
 name = "porthmos-files"
-description = "The UI-free half of Porthmos's file browsing: listing, preview, diff, edit, properties, permissions"
+description = "The UI-free half of Porthmos's file browsing: listing, bookmarks, preview, diff, edit, properties, permissions"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,12 +13,15 @@ porthmos-i18n.workspace = true
 porthmos-kernel.workspace = true
 porthmos-lfs.workspace = true
 porthmos-monitor.workspace = true
+porthmos-storage.workspace = true
 porthmos-vfs.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
+serde.workspace = true
 sha2 = "0.10"
 similar.workspace = true
 tokio.workspace = true
+toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

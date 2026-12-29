@@ -40,6 +40,8 @@ pub(super) enum Command {
     Measure { request_id: RequestId, location: Location, paths: Vec<VfsPath> },
     Checksum { request_id: RequestId, location: Location, paths: Vec<VfsPath> },
     CancelProperties { request_id: RequestId },
+    AddBookmark { label: String, location: Location, path: VfsPath },
+    RemoveBookmark { index: usize },
     Disconnect { session: SessionId },
 }
 
@@ -171,6 +173,8 @@ impl StandIn {
             Command::Measure { request_id, location, paths } => files.measure(cx, request_id, location, paths),
             Command::Checksum { request_id, location, paths } => files.checksum(cx, request_id, location, paths),
             Command::CancelProperties { request_id } => files.cancel_properties(cx, request_id),
+            Command::AddBookmark { label, location, path } => files.add_bookmark(cx, label, location, path),
+            Command::RemoveBookmark { index } => files.remove_bookmark(cx, index),
             Command::Disconnect { session } => {
                 self.host.sessions.remove(&session);
                 files.session_closed(&Context::new(&self.host), session);
@@ -201,6 +205,8 @@ pub(super) fn test_engine() -> TestEngine {
         folder_shown: Arc::new(|_, _| {}),
         search_max_depth: 16,
         search_max_results: 1000,
+        bookmarks: Default::default(),
+        bookmarks_file: dir.path().join("config").join("bookmarks.toml"),
     });
     let host = Host { sessions: HashMap::new(), tasks: tasks.clone(), events: events_tx, internal: internal_tx };
     TestEngine { engine: StandIn { files, host, tasks, next_session: 0 }, events, internal, dir }
