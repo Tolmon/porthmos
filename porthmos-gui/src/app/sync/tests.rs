@@ -3,7 +3,9 @@ use std::sync::Arc;
 use iced::Size;
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
-use porthmos_core::sync::{SyncAction, SyncBy, SyncDirection, SyncFacts, SyncItem, SyncOptions, SyncPlan, SyncReason};
+use porthmos_core::sync::{
+    SyncAction, SyncBy, SyncDirection, SyncFacts, SyncItem, SyncOptions, SyncOptionsText, SyncPlan, SyncReason,
+};
 use porthmos_core::{Command, Entry, Event, Location, Severity, VfsPath};
 
 use crate::menus::MoreItem;

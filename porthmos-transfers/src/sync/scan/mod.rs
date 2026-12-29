@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 use porthmos_vfs::{ErrorKind, FileSystem, PART_SUFFIX, ProtocolError, VfsPath};
 
 use super::{Tree, TreeEntry, TreeKind};
-use crate::transfer::plan::{DiscoveredTree, discover_skipping_unreadable};
+use crate::plan::{DiscoveredTree, discover_skipping_unreadable};
 
 const PARENT: &str = "..";
 

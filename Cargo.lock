@@ -5485,6 +5485,7 @@ dependencies = [
 name = "porthmos-transfers"
 version = "2026.5.0-dev.4"
 dependencies = [
+ "anyhow",
  "futures-util",
  "porthmos-kernel",
  "porthmos-lfs",
@@ -5492,6 +5493,7 @@ dependencies = [
  "serde",
  "tempfile",
  "tokio",
+ "toml 1.1.6+spec-1.1.0",
 ]
 
 [[package]]
