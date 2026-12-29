@@ -1,10 +1,12 @@
 #![cfg(unix)]
 
+use porthmos_protocol::{ssh::from_ssh, testing::answers};
 use std::time::Duration;
 
+use porthmos_protocol::{Answer, Protocol};
 use porthmos_scp::Scp;
-use porthmos_ssh::testing::{self, Options, SshServer};
-use porthmos_vfs::{Answer, FileSystem, Protocol, ShellSize};
+use porthmos_ssh::testing::{Options, SshServer};
+use porthmos_vfs::{FileSystem, ShellSize};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     time::timeout,
@@ -13,9 +15,10 @@ use tokio::{
 async fn connected(server: &SshServer) -> std::sync::Arc<dyn FileSystem> {
     Scp::default()
         .with_connect_options(server.connect_options())
-        .connect(&server.target(), &mut testing::answers(vec![Some(Answer::Confirmed)]))
+        .connect(&from_ssh(server.target()), &mut answers(vec![Some(Answer::Confirmed)]))
         .await
         .unwrap()
+        .fs
 }
 
 #[tokio::test]
