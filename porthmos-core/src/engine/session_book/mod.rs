@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use porthmos_vfs::VfsPath;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{LiveSession, SessionId};
 
@@ -13,14 +14,12 @@ pub(crate) struct SessionBook {
     pub(crate) connecting: HashSet<String>,
     pub(crate) container_sessions: HashMap<SessionId, SessionId>,
     pub(crate) container_names: HashSet<String>,
-    next_session_id: SessionId,
+    next_session_id: AtomicU64,
 }
 
 impl SessionBook {
-    pub(crate) fn allocate_id(&mut self) -> SessionId {
-        let id = self.next_session_id;
-        self.next_session_id += 1;
-        id
+    pub(crate) fn allocate_id(&self) -> SessionId {
+        self.next_session_id.fetch_add(1, Ordering::Relaxed)
     }
 }
 

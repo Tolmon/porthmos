@@ -458,7 +458,7 @@ impl CoreBuilder {
         engine.publish_snippets();
         engine.publish_last_used();
         engine.load_ui_state();
-        engine.restore_unfinished_transfers();
+        engine.with_transfers(|t, cx| t.restore_unfinished_transfers(cx));
         engine.offer_reopen();
         let local_folder =
             engine.ui_state.local_folder.as_deref().map(VfsPath::new).filter(|folder| to_os_path(folder).is_dir());

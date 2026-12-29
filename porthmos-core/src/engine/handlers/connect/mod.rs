@@ -13,7 +13,7 @@ use super::{
     profiles::{SecretOwner, profile_account, ssh_account},
 };
 use crate::{
-    ConnectionState, Message, Severity, connect_failure_message,
+    ConnectionState, Severity, connect_failure_message,
     profiles::{ConnectionEntry, ConnectionSource, PASSWORD_MARKER},
     secrets::Secrets,
     tasks::Scope,
@@ -228,20 +228,13 @@ impl Engine {
         self.lose_snippets_of(session);
         self.lose_tools_of(session);
         self.lose_agents_of(session);
-        let cancelled_by_features = self.session_closed(session);
+        // features still name the session while they hear that it closed
+        self.history.remember_session(session, live.name.clone());
+        let affected = self.session_closed(session);
         let was_lost = self.book.lost_sessions.remove(&session);
         self.keep_folder_for_reconnect(session, &live.name, was_lost);
-        self.history.remember_session(session, live.name.clone());
 
-        let affected = cancelled_by_features
-            + self
-                .transfers
-                .fail_queued_for_session(session, &Message::from(i18n::text("common.session_disconnected")))
-            + self.cancel_session_transfers(session)
-            + self.drop_conflict_reviews(|review| review.session_id == session);
-        self.drop_sync_plans(|plan| plan.session == session);
         self.stop_properties_of(session);
-        self.finish_move_batches_of(session);
         if affected > 0 {
             self.info(i18n::plural("connection.transfers_cancelled", affected));
         }
