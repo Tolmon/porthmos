@@ -67,6 +67,10 @@ impl Services for Host {
         None
     }
 
+    fn reserve_session(&self, _: &str) -> SessionId {
+        0
+    }
+
     fn capability(&self, session: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {
         let (fs, containers) = self.sessions.get(&session)?;
         if wanted == TypeId::of::<Arc<dyn FileSystem>>() {

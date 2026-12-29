@@ -9,11 +9,11 @@ use crate::{
     engine::testing::{TestEngine, test_engine},
     history::{History, HistoryResult},
     tasks::Scope,
-    transfer::{Direction, JobStatus, rows::RowKind},
+    transfer::{Direction, JobStatus, TransferSnapshot, rows::RowKind},
 };
 
 fn queue_job(t: &mut TestEngine, session: u64, name: &str) -> u64 {
-    t.engine.transfers.enqueue(
+    t.engine.tx_mut().transfers.enqueue(
         session,
         Direction::Upload,
         VfsPath::from(format!("/local/{name}")),
@@ -44,14 +44,14 @@ fn with_no_interval_every_request_publishes_at_once() {
     t.engine.request_publish();
 
     assert_eq!(snapshots(t.drain()).len(), 2);
-    assert!(!t.engine.work.transfers_dirty);
+    assert!(!t.engine.tx().work.transfers_dirty);
     assert!(t.engine.flush_deadline().is_none());
 }
 
-#[test]
-fn a_burst_inside_the_interval_is_published_once_and_the_rest_waits_for_the_flush() {
+#[tokio::test]
+async fn a_burst_inside_the_interval_is_published_once_and_the_rest_waits_for_the_flush() {
     let mut t = test_engine();
-    t.engine.work.publish_interval = Duration::from_millis(80);
+    t.engine.tx_mut().work.publish_interval = Duration::from_millis(80);
     let (session, _fs) = t.add_session("prod");
     queue_job(&mut t, session, "a");
     t.engine.request_publish();
@@ -63,7 +63,7 @@ fn a_burst_inside_the_interval_is_published_once_and_the_rest_waits_for_the_flus
     let first = snapshots(t.drain());
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].rows.len(), 1);
-    assert!(t.engine.work.transfers_dirty);
+    assert!(t.engine.tx().work.transfers_dirty);
     assert!(t.engine.flush_deadline().is_some());
 
     std::thread::sleep(Duration::from_millis(100));
@@ -72,14 +72,14 @@ fn a_burst_inside_the_interval_is_published_once_and_the_rest_waits_for_the_flus
     let flushed = snapshots(t.drain());
     assert_eq!(flushed.len(), 1);
     assert_eq!(flushed[0].rows.len(), 3);
-    assert!(!t.engine.work.transfers_dirty);
+    assert!(!t.engine.tx().work.transfers_dirty);
     assert!(t.engine.flush_deadline().is_none());
 }
 
-#[test]
-fn a_request_after_a_quiet_period_publishes_at_once() {
+#[tokio::test]
+async fn a_request_after_a_quiet_period_publishes_at_once() {
     let mut t = test_engine();
-    t.engine.work.publish_interval = Duration::from_millis(40);
+    t.engine.tx_mut().work.publish_interval = Duration::from_millis(40);
     let (session, _fs) = t.add_session("prod");
     queue_job(&mut t, session, "a");
     t.engine.request_publish();
@@ -108,7 +108,7 @@ fn nothing_is_published_when_nothing_changed() {
 #[tokio::test]
 async fn the_run_loop_publishes_the_trailing_snapshot_of_a_burst() {
     let mut t = test_engine();
-    t.engine.work.publish_interval = Duration::from_millis(60);
+    t.engine.tx_mut().work.publish_interval = Duration::from_millis(60);
     let (session, _fs) = t.add_session("prod");
     let first = queue_job(&mut t, session, "a");
     let second = queue_job(&mut t, session, "b");
@@ -147,7 +147,7 @@ fn a_job_status_helper_still_reaches_the_published_snapshot() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = queue_job(&mut t, session, "a");
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
 
     t.engine.publish_transfers();
 
@@ -158,7 +158,7 @@ fn a_job_status_helper_still_reaches_the_published_snapshot() {
 #[tokio::test]
 async fn shutting_down_while_a_snapshot_is_pending_publishes_it_first() {
     let mut t = test_engine();
-    t.engine.work.publish_interval = Duration::from_secs(30);
+    t.engine.tx_mut().work.publish_interval = Duration::from_secs(30);
     let (session, _fs) = t.add_session("prod");
     let first = queue_job(&mut t, session, "a");
     let second = queue_job(&mut t, session, "b");
@@ -216,8 +216,8 @@ async fn cancelling_everything_marks_every_running_transfer_and_planning_scan() 
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let running = queue_job(&mut t, session, "a");
-    t.engine.transfers.get_mut(running).unwrap().status = JobStatus::InProgress;
-    t.engine.work.planning.push(PlanningScan {
+    t.engine.tx_mut().transfers.get_mut(running).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().work.planning.push(PlanningScan {
         batch_id: 5,
         session_id: session,
         direction: Direction::Upload,
@@ -272,7 +272,7 @@ async fn shutdown_records_interrupted_rows_before_it_reports_finished() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = queue_job(&mut t, session, "a");
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
     let mut engine = run_until_shutdown(t, Duration::from_millis(200)).await;
 
     engine.shut_down().await;
@@ -347,14 +347,14 @@ async fn a_transfer_result_that_arrives_during_the_grace_is_not_acted_on() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = queue_job(&mut t, session, "a");
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
     let internal = t.engine.internal.clone();
     t.engine.tasks.spawn("late-transfer", Scope::Background, move |_| async move {
         tokio::time::sleep(Duration::from_millis(40)).await;
-        let _ = internal.send(Internal::Transfer(TransferEvent::Finished {
-            id,
-            outcome: crate::transfer::TransferOutcome::Completed,
-        }));
+        let _ = internal.send(Internal::Feature(porthmos_kernel::Envelope::new(
+            porthmos_transfers::feature::ID,
+            TransferEvent::Finished { id, outcome: crate::transfer::TransferOutcome::Completed },
+        )));
     });
     let mut engine = run_until_shutdown(t, Duration::from_millis(400)).await;
 
@@ -383,15 +383,15 @@ async fn a_transfer_task_that_panics_fails_its_job() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = queue_job(&mut t, session, "a");
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
-    t.engine.transfers.get_mut(id).unwrap().attempts = 3;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().attempts = 3;
     t.engine.tasks.spawn("transfer", Scope::Transfer(id), |_| async move {
         panic!("transfer exploded");
     });
 
     t.run_internal().await;
 
-    assert!(matches!(t.engine.transfers.get(id).unwrap().status, JobStatus::Failed(_)));
+    assert!(matches!(t.engine.tx().transfers.get(id).unwrap().status, JobStatus::Failed(_)));
     assert!(!t.engine.tasks.take_cancelled(Scope::Transfer(id)));
 }
 
@@ -399,8 +399,8 @@ async fn a_transfer_task_that_panics_fails_its_job() {
 async fn a_planning_task_that_panics_clears_its_scan() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch_id = t.engine.transfers.start_batch("scan".to_string());
-    t.engine.work.planning.push(PlanningScan {
+    let batch_id = t.engine.tx_mut().transfers.start_batch("scan".to_string());
+    t.engine.tx_mut().work.planning.push(PlanningScan {
         batch_id,
         session_id: session,
         direction: Direction::Upload,
@@ -412,7 +412,7 @@ async fn a_planning_task_that_panics_clears_its_scan() {
 
     t.run_internal().await;
 
-    assert!(t.engine.work.planning.is_empty());
+    assert!(t.engine.tx().work.planning.is_empty());
 }
 
 #[tokio::test]
@@ -420,14 +420,14 @@ async fn a_task_that_panics_after_its_job_already_finished_changes_nothing() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = queue_job(&mut t, session, "a");
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::Completed;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::Completed;
     t.engine.tasks.spawn("transfer", Scope::Transfer(id), |_| async move {
         panic!("too late");
     });
 
     t.run_internal().await;
 
-    assert_eq!(t.engine.transfers.get(id).unwrap().status, JobStatus::Completed);
+    assert_eq!(t.engine.tx().transfers.get(id).unwrap().status, JobStatus::Completed);
 }
 
 #[tokio::test]
@@ -482,7 +482,7 @@ async fn a_history_write_that_never_finishes_does_not_block_the_shutdown() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = queue_job(&mut t, session, "a");
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
     std::fs::create_dir_all(&t.engine.host.paths.state_dir).unwrap();
     let fifo = t.engine.host.paths.history_file().with_extension("toml.tmp");
     let c_path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
@@ -543,8 +543,8 @@ fn a_failed_transfer_is_in_the_log_once() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = queue_job(&mut t, session, "a");
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
-    t.engine.transfers.get_mut(id).unwrap().attempts = 3;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().attempts = 3;
 
     let logs = crate::engine::testing::capture_logs(|| {
         t.engine.handle_transfer_event(TransferEvent::Failed {
@@ -564,8 +564,8 @@ fn a_failed_transfer_is_in_the_log_once() {
 fn a_failed_scan_is_in_the_log_once() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch_id = t.engine.transfers.start_batch("scan".to_string());
-    t.engine.work.planning.push(PlanningScan {
+    let batch_id = t.engine.tx_mut().transfers.start_batch("scan".to_string());
+    t.engine.tx_mut().work.planning.push(PlanningScan {
         batch_id,
         session_id: session,
         direction: Direction::Upload,
@@ -586,8 +586,8 @@ fn a_panicking_transfer_leaves_the_panic_and_the_failed_job_in_the_log_and_nothi
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = queue_job(&mut t, session, "a");
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
-    t.engine.transfers.get_mut(id).unwrap().attempts = 3;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().attempts = 3;
 
     let logs = crate::engine::testing::capture_logs(|| {
         t.engine.recover_from_panic("transfer", Scope::Transfer(id), "it exploded");

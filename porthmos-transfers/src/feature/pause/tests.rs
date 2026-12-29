@@ -1,15 +1,15 @@
+use porthmos_kernel::{Location, Severity};
 use std::time::Duration;
 
 use porthmos_lfs::from_os_path;
 use porthmos_vfs::{FileSystem, VfsPath, testing::FakeFs};
 
 use crate::{
-    Severity,
-    engine::{
-        Command, Event, Location, TransferEvent,
-        testing::{TestEngine, test_engine},
+    feature::{
+        TransferEvent,
+        testing::{Command, Event, TestEngine, test_engine},
     },
-    transfer::{
+    {
         Direction, JobStatus, TransferOutcome,
         rows::{RowKind, RowState},
     },
@@ -39,7 +39,7 @@ fn state_of(t: &TestEngine, kind: RowKind) -> RowState {
     t.engine.transfers.row(kind).unwrap().state
 }
 
-fn job(t: &TestEngine, id: u64) -> crate::transfer::TransferJob {
+fn job(t: &TestEngine, id: u64) -> crate::TransferJob {
     t.engine.transfers.get(id).unwrap().clone()
 }
 
@@ -81,6 +81,16 @@ async fn wait_for_partial(remote: &FakeFs, path: &str) {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     panic!("{path} never appeared");
+}
+
+fn mark_running(t: &mut TestEngine, id: u64, bytes: u64) {
+    let mut running = t.engine.transfers.get_mut(id).unwrap();
+    running.status = JobStatus::InProgress;
+    running.transferred_bytes = bytes;
+}
+
+fn local_changed(events: &[Event], location: Location) -> bool {
+    events.iter().any(|event| matches!(event, Event::LocationChanged { location: seen } if *seen == location))
 }
 
 #[test]
@@ -319,16 +329,6 @@ fn pausing_does_not_touch_locations_or_publish_a_notice() {
     );
 }
 
-fn mark_running(t: &mut TestEngine, id: u64, bytes: u64) {
-    let mut running = t.engine.transfers.get_mut(id).unwrap();
-    running.status = JobStatus::InProgress;
-    running.transferred_bytes = bytes;
-}
-
-fn local_changed(events: &[Event], location: Location) -> bool {
-    events.iter().any(|event| matches!(event, Event::LocationChanged { location: seen } if *seen == location))
-}
-
 #[test]
 fn a_stopped_job_with_no_progress_keeps_the_planners_choice_about_resuming() {
     let (mut t, _remote, batch, ids) = engine_with_idle_queue(&["a.bin", "b.bin"]);
@@ -486,17 +486,4 @@ fn a_cancelled_scope_with_no_pause_behind_it_still_cancels_the_job() {
     t.engine.handle_transfer_event(TransferEvent::Finished { id: ids[0], outcome: TransferOutcome::Cancelled });
 
     assert_eq!(job(&t, ids[0]).status, JobStatus::Cancelled);
-}
-
-#[test]
-fn disconnecting_while_a_row_is_paused_fails_its_jobs_and_forgets_the_stops() {
-    let (mut t, _remote, batch, ids) = engine_with_idle_queue(&["a.bin", "b.bin"]);
-    mark_running(&mut t, ids[0], 100);
-    t.engine.handle_command(Command::PauseRow { kind: RowKind::Batch(batch) });
-    let session = t.engine.book.sessions.keys().next().copied().unwrap();
-
-    t.engine.disconnect(session);
-
-    assert!(t.engine.work.pause_stops.is_empty());
-    assert!(matches!(job(&t, ids[1]).status, JobStatus::Failed(_)));
 }

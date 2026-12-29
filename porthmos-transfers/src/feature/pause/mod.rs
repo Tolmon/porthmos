@@ -1,11 +1,10 @@
-use super::super::Engine;
-use crate::{
-    tasks::Scope,
-    transfer::{JobStatus, rows::RowKind},
-};
+use porthmos_kernel::{Context, tasks::Scope};
 
-impl Engine {
-    pub(crate) fn pause_row(&mut self, kind: RowKind) {
+use super::Transfers;
+use crate::{JobStatus, rows::RowKind};
+
+impl Transfers {
+    pub fn pause_row(&mut self, cx: &Context<'_>, kind: RowKind) {
         if matches!(kind, RowKind::Scan(_)) {
             return;
         }
@@ -25,18 +24,18 @@ impl Engine {
             }
             if running && !self.work.source_removals.contains(&id) {
                 self.work.pause_stops.insert(id);
-                self.tasks.cancel(Scope::Transfer(id));
+                cx.tasks().cancel(Scope::Transfer(id));
             }
         }
-        self.publish_transfers();
+        self.publish_transfers(cx);
         for (id, running) in targets {
             if !running {
-                self.refresh_transfer_destination(id);
+                self.refresh_transfer_destination(cx, id);
             }
         }
     }
 
-    pub(crate) fn resume_row(&mut self, kind: RowKind) {
+    pub fn resume_row(&mut self, cx: &Context<'_>, kind: RowKind) {
         let paused: Vec<u64> = self.transfers.jobs_of(kind).iter().filter(|job| job.paused).map(|job| job.id).collect();
         if paused.is_empty() {
             return;
@@ -46,11 +45,11 @@ impl Engine {
                 job.paused = false;
             }
         }
-        self.publish_transfers();
-        self.fill_transfer_slots();
+        self.publish_transfers(cx);
+        self.fill_transfer_slots(cx);
     }
 
-    pub(crate) fn requeue_stopped(&mut self, id: u64) -> bool {
+    pub fn requeue_stopped(&mut self, cx: &Context<'_>, id: u64) -> bool {
         if !self.work.pause_stops.remove(&id) {
             return false;
         }
@@ -63,8 +62,8 @@ impl Engine {
                 job.resume = true;
             }
         }
-        self.refresh_transfer_destination(id);
-        self.fill_transfer_slots();
+        self.refresh_transfer_destination(cx, id);
+        self.fill_transfer_slots(cx);
         true
     }
 }

@@ -109,7 +109,7 @@ impl Engine {
             DeskAction::Copy { session, upload, entry, folder } => {
                 let (from, to) = (Location::Local, Location::Session(session));
                 let (from, to) = if upload { (from, to) } else { (to, from) };
-                self.copy(from, vec![*entry], to, folder);
+                self.with_transfers(|t, cx| t.copy(cx, from, vec![*entry], to, folder));
             }
         }
     }

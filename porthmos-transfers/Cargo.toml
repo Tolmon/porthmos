@@ -13,6 +13,7 @@ testing = []
 [dependencies]
 porthmos-i18n.workspace = true
 porthmos-kernel.workspace = true
+porthmos-lfs.workspace = true
 porthmos-vfs.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
@@ -20,9 +21,10 @@ futures-util.workspace = true
 serde.workspace = true
 tokio.workspace = true
 toml.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
-porthmos-lfs.workspace = true
+porthmos-kernel = { workspace = true, features = ["testing"] }
 porthmos-vfs = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

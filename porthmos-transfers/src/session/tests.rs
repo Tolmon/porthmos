@@ -47,6 +47,9 @@ impl Services for Sessions {
         };
         Some(Session { connection: "srv".into(), container: false, open })
     }
+    fn reserve_session(&self, _: &str) -> SessionId {
+        0
+    }
     fn capability(&self, _: SessionId, _: TypeId) -> Option<Box<dyn Any + Send>> {
         None
     }

@@ -9,7 +9,6 @@ mod report_guards {
     mod tests;
 }
 mod session_book;
-mod transfer_work;
 
 use crate::i18n;
 use porthmos_exec::Exec;
@@ -17,7 +16,7 @@ use porthmos_protocol::Connected;
 use std::{
     path::PathBuf,
     sync::{Arc, atomic::AtomicU64},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 pub use command::{
@@ -30,7 +29,11 @@ pub use event::{
 };
 pub use features::ListedContainers;
 use host::Host;
+use porthmos_kernel::Feature;
 use porthmos_protocol::Protocol;
+#[cfg(test)]
+pub(crate) use porthmos_transfers::feature::PlanningScan;
+use porthmos_transfers::feature::{TransferEvent, Transfers};
 use porthmos_vfs::{Environment, FileSystem, VfsPath};
 use prompter::PendingQuestions;
 pub(crate) type Reporter = porthmos_kernel::Reporter<Event>;
@@ -48,40 +51,16 @@ use crate::{
     profiles::ConnectionEntry,
     secrets::Secrets,
     tasks::{Scope, Tasks},
-    transfer::{
-        Direction, JobStatus, TransferOutcome, TransferQueue, TransferSnapshot,
-        plan::DirectoryPlan,
-        rows::{RowState, ScanInfo},
-    },
 };
 
-pub(crate) const REMOVE_MOVED_FOLDERS: &str = "remove-moved-folders";
+#[cfg(test)]
+pub(crate) use porthmos_transfers::feature::REMOVE_MOVED_FOLDERS;
 
 pub(crate) const PROGRESS_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(100);
 pub(crate) const PERSIST_INTERVAL: Duration = Duration::from_millis(250);
 pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 pub(crate) const PERSIST_FLUSH_GRACE: Duration = Duration::from_secs(5);
 pub(crate) const EDIT_UPLOAD_GRACE: Duration = Duration::from_secs(30);
-
-pub(crate) enum TransferEvent {
-    Progress { id: u64, transferred: u64 },
-    Finished { id: u64, outcome: TransferOutcome },
-    Failed { id: u64, message: Message },
-    PlanReady { batch_id: u64, session_id: u64, direction: Direction, plan: DirectoryPlan },
-    PlanFailed { batch_id: u64, message: Message },
-    PlanCancelled { batch_id: u64, session_id: u64, direction: Direction },
-    PartialsRemoved { session_id: u64 },
-    TimesNotKept { id: u64 },
-    PermissionsNotKept { id: u64 },
-    SourceRemoved { id: u64 },
-    SourceRemovalFailed { id: u64, message: Message },
-    SourceRemovalCancelled { id: u64 },
-    MovedFoldersRemoved { session_id: u64, direction: Direction, removed: usize },
-    SyncPlanReady { batch_id: u64, plan: crate::sync::SyncPlan },
-    SyncCancelled { batch_id: u64 },
-    SyncFailed { batch_id: u64, message: Message },
-    SyncFoldersReady { batch_id: u64, session_id: u64, direction: Direction, plan: DirectoryPlan },
-}
 
 pub(crate) enum Internal {
     Connected {
@@ -103,7 +82,6 @@ pub(crate) enum Internal {
         session: SessionId,
         ended: Option<u32>,
     },
-    Transfer(TransferEvent),
     Edit(handlers::EditEvent),
     ImportRead {
         import_id: u64,
@@ -282,20 +260,6 @@ pub(crate) enum Internal {
     },
 }
 
-pub(crate) struct PlanningScan {
-    batch_id: u64,
-    session_id: u64,
-    direction: Direction,
-    display_name: String,
-}
-
-pub(crate) struct ConflictReview {
-    batch_id: u64,
-    session_id: u64,
-    direction: Direction,
-    plan: DirectoryPlan,
-}
-
 pub(crate) struct LiveSession {
     name: String,
     entry: ConnectionEntry,
@@ -331,13 +295,12 @@ pub(crate) struct Engine {
     pub(crate) finished: Option<tokio::sync::watch::Sender<bool>>,
     pub(crate) grace: Graces,
     pub(crate) state_guard: handlers::StateGuard,
-    unfinished_saves: handlers::UnfinishedSaves,
     pub(crate) ui_state: crate::state::UiState,
     writer: crate::persist::writer::Writer,
     book: SessionBook,
     questions: PendingQuestions,
-    transfers: TransferQueue,
-    pub(crate) work: transfer_work::TransferWork,
+    /// The transfers feature. It is held by its type so its commands are plain calls; see `with_transfers`.
+    transfer: Option<Transfers>,
     search: SearchState,
     bookmarks: Bookmarks,
     pub(crate) snippets: crate::config::snippets::Snippets,
@@ -371,7 +334,6 @@ pub(crate) struct Engine {
     history: handlers::HistoryLog,
     edit: handlers::EditState,
     keyring: handlers::KeyringState,
-    sync: handlers::SyncState,
     import: handlers::ImportState,
     #[cfg_attr(not(feature = "update"), allow(dead_code))]
     update: handlers::UpdateEngine,
@@ -426,9 +388,18 @@ impl Engine {
             });
         });
         let reporter = Reporter::new(events.clone());
-        let agent_run = handlers::AgentRun::new(parts.secrets.clone(), reporter.clone(), &parts.paths.state_dir);
+        let host = Host::new(parts.paths, parts.env, parts.protocols, parts.local_fs);
+        let agent_run = handlers::AgentRun::new(parts.secrets.clone(), reporter.clone(), &host.paths.state_dir);
+        let transfer = Transfers::new(porthmos_transfers::feature::Setup {
+            local_fs: host.local_fs.clone(),
+            store: Box::new(crate::transfer::saved::FileStore::new(host.paths.clone())),
+            clock: host.clock,
+            publish_interval: parts.publish_interval,
+            max_parallel: parts.transfers.max_parallel,
+            on_conflict: parts.transfers.on_conflict,
+        });
         Self {
-            host: Host::new(parts.paths, parts.env, parts.protocols, parts.local_fs),
+            host,
             events,
             internal,
             tasks,
@@ -436,17 +407,11 @@ impl Engine {
             finished: None,
             grace: Graces::default(),
             state_guard: handlers::StateGuard::default(),
-            unfinished_saves: handlers::UnfinishedSaves::default(),
             ui_state: crate::state::UiState::default(),
             writer,
             book: SessionBook::default(),
             questions: PendingQuestions::default(),
-            transfers: TransferQueue::new(),
-            work: transfer_work::TransferWork::new(
-                parts.publish_interval,
-                parts.transfers.max_parallel,
-                parts.transfers.on_conflict,
-            ),
+            transfer: Some(transfer),
             search: SearchState {
                 generation: Arc::new(AtomicU64::new(0)),
                 max_depth: parts.search.max_depth,
@@ -484,7 +449,6 @@ impl Engine {
             history: handlers::HistoryLog::new(parts.history),
             edit: handlers::EditState::new(parts.edit),
             keyring: handlers::KeyringState::default(),
-            sync: handlers::SyncState::default(),
             import: handlers::ImportState::default(),
             update: handlers::UpdateEngine::new(
                 parts.update,
@@ -502,18 +466,13 @@ impl Engine {
         mut self, mut commands: UnboundedReceiver<Command>, mut internal: UnboundedReceiver<Internal>,
     ) {
         loop {
-            let flush_at = self.flush_deadline();
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(Command::Shutdown) | None => break,
                     Some(command) => self.handle_command(command),
                 },
                 Some(done) = internal.recv() => self.handle_internal(done),
-                () = sleep_until_or_pending(flush_at) => self.publish_transfers(),
             }
-        }
-        if self.work.transfers_dirty {
-            self.publish_transfers();
         }
         self.shutdown_work(&mut internal).await;
     }
@@ -540,11 +499,8 @@ impl Engine {
     }
 
     async fn shutdown_work(&mut self, internal: &mut UnboundedReceiver<Internal>) {
-        self.save_unfinished_transfers();
-        self.cancel_all_work();
         self.shutdown_features();
         self.tasks.cancel_all();
-        self.record_interrupted();
         let _ = tokio::time::timeout(self.grace.flush, self.writer.flush()).await;
         self.writer.close();
         self.keyring.close_queue();
@@ -679,23 +635,29 @@ impl Engine {
             Command::Measure { request_id, location, paths } => self.measure(request_id, location, paths),
             Command::Checksum { request_id, location, paths } => self.checksum(request_id, location, paths),
             Command::CancelProperties { request_id } => self.cancel_properties(request_id),
-            Command::Copy { from, entries, to, dest_dir } => self.copy(from, entries, to, dest_dir),
-            Command::Move { from, entries, to, dest_dir } => self.move_entries(from, entries, to, dest_dir),
+            Command::Copy { from, entries, to, dest_dir } => {
+                self.with_transfers(|t, cx| t.copy(cx, from, entries, to, dest_dir))
+            }
+            Command::Move { from, entries, to, dest_dir } => {
+                self.with_transfers(|t, cx| t.move_entries(cx, from, entries, to, dest_dir))
+            }
             Command::SetSpeedLimit { bytes_per_second } => self.set_speed_limit(bytes_per_second),
             Command::Preview { request_id, location, path } => self.preview_now(request_id, location, path),
             Command::PreviewHint { request_id, location, path } => self.hint_preview(request_id, location, path),
             Command::CancelPreview { slot } => self.cancel_preview(slot),
-            Command::ResolveConflicts { batch_id, answers } => self.resolve_conflicts(batch_id, answers),
+            Command::ResolveConflicts { batch_id, answers } => {
+                self.with_transfers(|t, cx| t.resolve_conflicts(cx, batch_id, answers))
+            }
             Command::CancelAllTransfers => {
                 self.cancel_edit_downloads();
-                self.cancel_all_copies();
+                self.with_transfers(|t, cx| t.cancel_all_copies(cx));
             }
-            Command::CancelRow { kind } => self.cancel_row(kind),
-            Command::PauseRow { kind } => self.pause_row(kind),
-            Command::ResumeRow { kind } => self.resume_row(kind),
-            Command::ReorderRow { kind, earlier } => self.reorder_row(kind, earlier),
-            Command::RetryRow { kind } => self.retry_row(kind),
-            Command::ClearFinished => self.clear_finished_rows(),
+            Command::CancelRow { kind } => self.with_transfers(|t, cx| t.cancel_row(cx, kind)),
+            Command::PauseRow { kind } => self.with_transfers(|t, cx| t.pause_row(cx, kind)),
+            Command::ResumeRow { kind } => self.with_transfers(|t, cx| t.resume_row(cx, kind)),
+            Command::ReorderRow { kind, earlier } => self.with_transfers(|t, cx| t.reorder_row(cx, kind, earlier)),
+            Command::RetryRow { kind } => self.with_transfers(|t, cx| t.retry_row(cx, kind)),
+            Command::ClearFinished => self.with_transfers(|t, cx| t.clear_finished_rows(cx)),
             Command::CheckForUpdate { manual } => self.check_for_update(manual),
             Command::Search { request_id, location, root, pattern } => self.search(request_id, location, root, pattern),
             Command::CancelSearch => self.cancel_search(),
@@ -723,18 +685,16 @@ impl Engine {
             Command::ResolveEdit { edit_id, choice } => self.resolve_edit(edit_id, choice),
             Command::ShowEditDiff { edit_id } => self.show_edit_diff(edit_id),
             Command::StartSync { session, local_dir, remote_dir, options } => {
-                self.start_sync(session, local_dir, remote_dir, options)
+                self.with_transfers(|t, cx| t.start_sync(cx, session, local_dir, remote_dir, options))
             }
-            Command::RunSync { sync_id, choices } => self.run_sync(sync_id, choices),
-            Command::CancelSync { sync_id } => self.cancel_sync(sync_id),
+            Command::RunSync { sync_id, choices } => self.with_transfers(|t, cx| t.run_sync(cx, sync_id, choices)),
+            Command::CancelSync { sync_id } => self.with_transfers(|t, cx| t.cancel_sync(cx, sync_id)),
             Command::ReadImport { import_id, source, path } => self.read_import(import_id, source, path),
             Command::RunImport { import_id, rows } => self.run_import(import_id, rows),
             Command::CancelImport { import_id } => self.cancel_import(import_id),
             Command::Shutdown => {}
         }
-        self.process_row_changes();
         self.publish_edit_busy();
-        self.request_publish();
         self.after_command();
     }
 
@@ -742,15 +702,6 @@ impl Engine {
         tracing::error!(target: "porthmos::tasks", task = name, "{message}");
         let failed = i18n::text_with("engine.task_failed", &[("name", name)]);
         match scope {
-            Scope::Transfer(id) if self.transfers.get(id).is_some_and(|job| job.status == JobStatus::InProgress) => {
-                self.handle_transfer_event(TransferEvent::Failed { id, message: Message::from(failed) });
-            }
-            Scope::Planning(batch_id) if self.sync.is_scanning(batch_id) => {
-                self.sync_failed(batch_id, Message::from(failed))
-            }
-            Scope::Planning(batch_id) if self.work.planning.iter().any(|scan| scan.batch_id == batch_id) => {
-                self.handle_transfer_event(TransferEvent::PlanFailed { batch_id, message: Message::from(failed) });
-            }
             Scope::Edit(edit_id) if self.edit_in_progress(edit_id) => self.fail_edit(edit_id, &failed),
             #[cfg(feature = "update")]
             _ if matches!(name, "update-check" | "update-stage") => self.update_task_panicked(),
@@ -792,6 +743,14 @@ impl Engine {
             Internal::KeyringProbed { available } => self.emit(Event::KeyringStatus { available }),
             Internal::AuditVerified(status) => self.emit(Event::AuditVerified(status)),
             Internal::AuditRead { records, status } => self.emit(Event::AuditRead { records, status }),
+            // progress is frequent and changes nothing the other features look at
+            Internal::Feature(envelope) if is_progress(&envelope) => {
+                self.with_transfers(|t, cx| {
+                    t.handle_command(cx, envelope);
+                    t.after_command(cx);
+                });
+                return;
+            }
             Internal::Feature(envelope) => self.route_to_feature(envelope),
             Internal::Desk(action) => self.desk_action(action),
             Internal::SnippetRan { run, connection, outcome } => self.snippet_ran(run, connection, outcome),
@@ -840,18 +799,8 @@ impl Engine {
             }
             #[cfg(feature = "update")]
             Internal::UpdateStaged { manual, version, result } => self.update_staged(manual, version, result),
-            Internal::Transfer(TransferEvent::Progress { id, transferred }) => {
-                if let Some(mut job) = self.transfers.get_mut(id) {
-                    job.transferred_bytes = transferred;
-                }
-                self.request_publish();
-                return;
-            }
-            Internal::Transfer(event) => self.handle_transfer_event(event),
         }
-        self.process_row_changes();
         self.publish_edit_busy();
-        self.request_publish();
         self.after_command();
     }
 
@@ -910,79 +859,10 @@ impl Engine {
             Location::Session(id) => self.book.sessions.get(&id).map(|session| session.fs.clone()),
         }
     }
-
-    fn scans(&self) -> Vec<ScanInfo<'_>> {
-        self.work
-            .planning
-            .iter()
-            .map(|scan| ScanInfo {
-                batch_id: scan.batch_id,
-                label: &scan.display_name,
-                direction: scan.direction,
-                state: RowState::Scanning,
-            })
-            .chain(self.work.reviews.iter().map(|review| ScanInfo {
-                batch_id: review.batch_id,
-                label: self.transfers.batch_label(review.batch_id).unwrap_or("copy"),
-                direction: review.direction,
-                state: RowState::AwaitingAnswer,
-            }))
-            .collect()
-    }
-
-    fn snapshot(&self) -> TransferSnapshot {
-        let mut snapshot = TransferSnapshot {
-            speed_limit: self.work.speed_limit.get(),
-            ..TransferSnapshot::of(&self.transfers, &self.scans())
-        };
-        snapshot.connections = snapshot
-            .rows
-            .iter()
-            .filter_map(|row| row.session_id)
-            .filter(|session_id| !self.book.sessions.contains_key(session_id))
-            .map(|session_id| (session_id, self.session_name(session_id)))
-            .collect();
-        snapshot
-    }
-
-    fn publish_transfers(&mut self) {
-        self.process_row_changes();
-        self.work.transfers_dirty = false;
-        self.work.last_progress_publish = Some(Instant::now());
-        let snapshot = self.snapshot();
-        if snapshot != self.work.published {
-            self.work.published = snapshot.clone();
-            self.emit(Event::TransfersChanged(snapshot));
-        }
-        self.save_unfinished_when_changed();
-    }
-
-    fn request_publish(&mut self) {
-        let due = self.work.publish_interval.is_zero()
-            || self
-                .work
-                .last_progress_publish
-                .is_none_or(|published_at| published_at.elapsed() >= self.work.publish_interval);
-        if due {
-            self.publish_transfers();
-        } else {
-            self.work.transfers_dirty = true;
-        }
-    }
-
-    fn flush_deadline(&self) -> Option<Instant> {
-        if !self.work.transfers_dirty {
-            return None;
-        }
-        self.work.last_progress_publish.map(|published_at| published_at + self.work.publish_interval)
-    }
 }
 
-async fn sleep_until_or_pending(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await,
-        None => std::future::pending().await,
-    }
+fn is_progress(envelope: &porthmos_kernel::Envelope) -> bool {
+    matches!(envelope.payload::<TransferEvent>(), Some(TransferEvent::Progress { .. }))
 }
 
 #[cfg(test)]
@@ -990,3 +870,6 @@ pub(crate) mod testing;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod transfer_tests;

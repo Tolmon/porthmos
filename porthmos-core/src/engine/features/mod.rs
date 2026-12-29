@@ -8,6 +8,7 @@ use std::{
 use porthmos_audit::Outcome;
 use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session, Trail};
 use porthmos_monitor::{Container, Privilege};
+use porthmos_transfers::feature::{self as transfers, Output, Transfers};
 use porthmos_vfs::{FileSystem, PortForwarder};
 
 use super::{Engine, Event, Internal, Location, SessionId};
@@ -16,6 +17,16 @@ use crate::{
     history::HistoryEntry,
     tasks::{Scope, Tasks},
 };
+
+fn transfer_event(output: Output) -> Event {
+    match output {
+        Output::TransfersChanged(snapshot) => Event::TransfersChanged(snapshot),
+        Output::ConflictsFound { batch_id, files } => Event::ConflictsFound { batch_id, files },
+        Output::ConflictsWithdrawn { batch_ids } => Event::ConflictsWithdrawn { batch_ids },
+        Output::SyncPlanReady(plan) => Event::SyncPlanReady(plan),
+        Output::SyncWithdrawn { sync_ids } => Event::SyncWithdrawn { sync_ids },
+    }
+}
 
 pub type ListedContainers = (Vec<Container>, Privilege);
 
@@ -49,7 +60,14 @@ impl Services for Engine {
     }
 
     fn emit(&self, event: Envelope) {
-        Engine::emit(self, Event::Feature(event));
+        let event = match event.to() {
+            transfers::ID => match event.take::<Output>() {
+                Ok(output) => transfer_event(output),
+                Err(event) => Event::Feature(event),
+            },
+            _ => Event::Feature(event),
+        };
+        Engine::emit(self, event);
     }
 
     fn outbox(&self) -> Outbox {
@@ -74,8 +92,7 @@ impl Services for Engine {
 
     fn session(&self, session: SessionId) -> Option<Session> {
         let live = self.book.sessions.get(&session);
-        let connection =
-            live.map(|live| live.name.clone()).or_else(|| self.history.session_names.get(&session).cloned())?;
+        let connection = live.map(|live| live.name.clone()).or_else(|| self.history.remembered(session))?;
         Some(Session {
             container: self.book.container_names.contains(&connection),
             open: live.map(|live| OpenSession {
@@ -84,6 +101,12 @@ impl Services for Engine {
             }),
             connection,
         })
+    }
+
+    fn reserve_session(&self, connection: &str) -> SessionId {
+        let id = self.book.allocate_id();
+        self.history.remember_session(id, connection.to_string());
+        id
     }
 
     fn capability(&self, session: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {
@@ -116,6 +139,15 @@ impl Engine {
         result
     }
 
+    /// Lends the transfers feature out for one call, the same way as the other features.
+    pub(crate) fn with_transfers<R>(&mut self, call: impl FnOnce(&mut Transfers, &Context<'_>) -> R) -> R {
+        let mut transfer = self.transfer.take().expect("the transfers feature is not already lent out");
+        let result = call(&mut transfer, &Context::new(&*self));
+        self.transfer = Some(transfer);
+        self.store_feature_history();
+        result
+    }
+
     /// `Services` only lends the engine, so what features record waits here until their call returns.
     fn store_feature_history(&mut self) {
         let recorded = std::mem::take(self.feature_history.get_mut().unwrap_or_else(PoisonError::into_inner));
@@ -133,6 +165,9 @@ impl Engine {
 
     pub(crate) fn route_to_feature(&mut self, envelope: Envelope) {
         let feature = envelope.to();
+        if feature == transfers::ID {
+            return self.with_transfers(|t, cx| t.handle_command(cx, envelope));
+        }
         if !self.with_features(|features, context| features.route(context, envelope)) {
             tracing::warn!(feature = feature.0, "a message names a feature that is not plugged in");
         }
@@ -181,6 +216,10 @@ impl Engine {
     }
 
     fn broadcast(&mut self, mut call: impl FnMut(&mut dyn Feature, &Context<'_>)) {
+        // a panic while the feature was lent out loses it; the engine's drop must not panic again
+        if self.transfer.is_some() {
+            self.with_transfers(|transfer, context| call(transfer, context));
+        }
         self.with_features(|features, context| features.each(|feature| call(feature, context)));
     }
 }
