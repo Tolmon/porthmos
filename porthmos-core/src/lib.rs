@@ -2,7 +2,6 @@ pub mod agent_policy;
 pub mod app_lock;
 pub mod config;
 mod connection_state;
-mod containerfs;
 pub mod conversations;
 pub mod copilot_runtime;
 mod engine;

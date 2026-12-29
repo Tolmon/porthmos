@@ -337,18 +337,30 @@ async fn a_lost_link_and_a_disconnect_stop_the_server_tools() {
     for session in [session, other] {
         t.engine.handle_command(Command::StartPorts { session });
         t.engine.handle_command(Command::StartServices { session });
+        t.engine.handle_command(Command::StartMonitor { session });
+        t.engine.handle_command(Command::StartContainers { session });
     }
     t.settle().await;
     let answers = |events: &[Event]| {
-        events.iter().filter(|event| matches!(event, Event::Ports { .. } | Event::Services { .. })).count()
+        events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    Event::Ports { .. } | Event::Services { .. } | Event::Monitor { .. } | Event::Containers { .. }
+                )
+            })
+            .count()
     };
-    assert_eq!(answers(&t.drain()), 4);
+    assert_eq!(answers(&t.drain()), 8);
 
     t.engine.session_health_changed(session, false);
     t.engine.disconnect(other);
     for session in [session, other] {
         t.engine.handle_command(Command::RefreshPorts { session });
         t.engine.handle_command(Command::RefreshServices { session });
+        t.engine.handle_command(Command::RefreshMonitor { session, pair: false });
+        t.engine.handle_command(Command::RefreshContainers { session });
     }
     t.settle().await;
 

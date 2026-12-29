@@ -5,11 +5,9 @@ use chrono::{DateTime, Utc};
 use crate::conversations::{ConversationInfo, SavedStep};
 use porthmos_audit::Record as AuditRecord;
 use porthmos_keys::{authorized::Entry as AuthorizedEntry, local::LocalKey};
-use porthmos_monitor::{
-    ContainerDetails, ContainerRef, ContainersSnapshot, ResourceDetails, ResourceKind, ResourceList, ResourceRef,
-};
+use porthmos_monitor::{ContainerDetails, ContainerRef, ResourceDetails, ResourceKind, ResourceList, ResourceRef};
 use porthmos_protocol::Question;
-pub use porthmos_server_tools::{PortsState, ServicesState};
+pub use porthmos_server_tools::{ContainersState, LogState, MonitorState, PortsState, ServicesState};
 use porthmos_vfs::{Entry, ShellInvocation, VfsPath};
 
 use porthmos_agent::AgentEvent;
@@ -79,28 +77,6 @@ pub struct ProviderStatus {
     pub has_key: bool,
     pub model: String,
     pub locality: Locality,
-}
-
-#[derive(Debug, Clone)]
-pub enum MonitorState {
-    Snapshot(Box<crate::HealthSnapshot>),
-    Unavailable(Message),
-    Failing(Message),
-}
-
-#[derive(Debug, Clone)]
-pub enum ContainersState {
-    Snapshot(Box<ContainersSnapshot>),
-    Unavailable(Message),
-    Failing(Message),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum LogState {
-    Started,
-    Lines { lines: Vec<porthmos_monitor::LogLine>, skipped: u64 },
-    Ended(Message),
-    Unavailable(Message),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

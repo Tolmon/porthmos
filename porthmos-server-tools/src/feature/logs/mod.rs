@@ -1,5 +1,3 @@
-use porthmos_exec::Command;
-use porthmos_protocol::exec_failure;
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -9,38 +7,37 @@ use std::{
     time::Duration,
 };
 
-use porthmos_exec::{CommandStream, Exec, StreamEnd};
+use porthmos_exec::{Command, CommandStream, Exec, StreamEnd};
+use porthmos_kernel::{Context, Message, Outbox, SessionId, tasks::Scope};
 use porthmos_monitor::{LineSplitter, LogLine, LogSource, LogSourceError, SHELL_COMMAND, log_script};
+use porthmos_protocol::exec_failure;
 use porthmos_vfs::ErrorKind;
 use tokio::{
     io::AsyncReadExt,
-    sync::{mpsc::UnboundedSender, oneshot::error::RecvError},
+    sync::oneshot::error::RecvError,
     time::{MissedTickBehavior, interval},
 };
 
-use super::{
-    super::{Engine, Event, Internal, LogId, LogState, SessionId},
-    first_line,
-};
-use crate::{Message, i18n, tasks::Scope};
+use super::{LogId, LogState, Output, ServerTools, TaskEvent, emit, is_open, runner, send};
+use crate::{fetch::first_line, i18n};
 
-pub(crate) const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
-pub(crate) const MAX_BATCH_LINES: usize = 2000;
-pub(crate) const MAX_PENDING_LINES: usize = 20_000;
-pub(crate) const MAX_OPEN_LOGS: usize = 6;
+pub(super) const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
+pub(super) const MAX_BATCH_LINES: usize = 2000;
+pub(super) const MAX_PENDING_LINES: usize = 20_000;
+pub(super) const MAX_OPEN_LOGS: usize = 6;
 
 const READ_CHUNK: usize = 16 * 1024;
 const COMMAND_NOT_FOUND: u32 = 127;
 
-struct LogRun {
+pub(super) struct LogRun {
     session: SessionId,
-    run: u64,
+    pub(super) run: u64,
     cancel: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
-pub(crate) struct LogsRun {
-    runs: HashMap<LogId, LogRun>,
+pub(super) struct LogsRun {
+    pub(super) runs: HashMap<LogId, LogRun>,
     next_run: u64,
 }
 
@@ -72,19 +69,19 @@ fn judge_end(source: &LogSource, ended: Result<StreamEnd, RecvError>) -> LogStat
     }
 }
 
-struct Outbox {
+struct LogOutbox {
     id: LogId,
     run: u64,
-    internal: UnboundedSender<Internal>,
+    deliver: Outbox,
 }
 
-impl Outbox {
+impl LogOutbox {
     fn send(&self, state: LogState) {
-        let _ = self.internal.send(Internal::Log { id: self.id, run: self.run, state });
+        send(&self.deliver, TaskEvent::Log { id: self.id, run: self.run, state });
     }
 
     fn end(&self, state: LogState) {
-        let _ = self.internal.send(Internal::LogEnded { id: self.id, run: self.run, state });
+        send(&self.deliver, TaskEvent::LogEnded { id: self.id, run: self.run, state });
     }
 }
 
@@ -102,7 +99,7 @@ impl Pending {
         self.skipped += excess as u64;
     }
 
-    fn flush(&mut self, outbox: &Outbox) {
+    fn flush(&mut self, outbox: &LogOutbox) {
         if self.lines.is_empty() && self.skipped == 0 {
             return;
         }
@@ -112,7 +109,7 @@ impl Pending {
     }
 }
 
-async fn read_until_end(stream: CommandStream, source: &LogSource, outbox: &Outbox) -> LogState {
+async fn read_until_end(stream: CommandStream, source: &LogSource, outbox: &LogOutbox) -> LogState {
     let CommandStream { mut output, mut ended } = stream;
     let mut splitter = LineSplitter::new();
     let mut pending = Pending::default();
@@ -153,7 +150,7 @@ async fn read_until_end(stream: CommandStream, source: &LogSource, outbox: &Outb
     }
 }
 
-async fn follow(runner: Arc<dyn Exec>, script: String, source: LogSource, outbox: Outbox) {
+async fn follow(runner: Arc<dyn Exec>, script: String, source: LogSource, outbox: LogOutbox) {
     let state = match runner.open_stream(&Command::shell(SHELL_COMMAND), script.as_bytes()).await.map_err(exec_failure)
     {
         Err(error) if error.kind() == ErrorKind::Unsupported => unavailable("logs.unavailable_no_runner"),
@@ -173,43 +170,45 @@ async fn cancelled(cancel: Arc<AtomicBool>) {
     }
 }
 
-impl Engine {
-    fn refuse_log(&self, id: LogId, state: LogState) {
-        self.emit(Event::Log { id, state });
+impl ServerTools {
+    fn refuse_log(&self, context: &Context<'_>, id: LogId, state: LogState) {
+        emit(context, Output::Log { id, state });
     }
 
-    pub(crate) fn start_log(&mut self, id: LogId, session: SessionId, source: &LogSource, initial_lines: u32) {
+    pub(super) fn start_log(
+        &mut self, context: &Context<'_>, id: LogId, session: SessionId, source: &LogSource, initial_lines: u32,
+    ) {
         self.stop_log(id);
-        let Some(live) = self.book.sessions.get(&session) else {
-            return self.refuse_log(id, unavailable("logs.unavailable_no_session"));
-        };
-        let Some(runner) = live.exec.clone() else {
-            return self.refuse_log(id, unavailable("logs.unavailable_no_runner"));
+        if !is_open(context, session) {
+            return self.refuse_log(context, id, unavailable("logs.unavailable_no_session"));
+        }
+        let Some(runner) = runner(context, session) else {
+            return self.refuse_log(context, id, unavailable("logs.unavailable_no_runner"));
         };
         if let LogSource::Container { container, .. } = source
             && !self.was_listed(session, container)
         {
-            return self.refuse_log(id, unavailable("containers.unknown"));
+            return self.refuse_log(context, id, unavailable("containers.unknown"));
         }
         if let LogSource::Project { project, .. } = source
             && !self.project_was_listed(session, project)
         {
-            return self.refuse_log(id, unavailable("containers.unknown_resource"));
+            return self.refuse_log(context, id, unavailable("containers.unknown_resource"));
         }
         let script = match log_script(source, initial_lines) {
             Ok(script) => script,
-            Err(error) => return self.refuse_log(id, source_problem(error)),
+            Err(error) => return self.refuse_log(context, id, source_problem(error)),
         };
         if self.logs_run.runs.len() >= MAX_OPEN_LOGS {
             let count = MAX_OPEN_LOGS.to_string();
             let message = Message::new(i18n::text_with("logs.too_many", &[("count", &count)]));
-            return self.refuse_log(id, LogState::Unavailable(message));
+            return self.refuse_log(context, id, LogState::Unavailable(message));
         }
         let run = self.logs_run.next_run;
         self.logs_run.next_run += 1;
-        let outbox = Outbox { id, run, internal: self.internal.clone() };
+        let outbox = LogOutbox { id, run, deliver: context.outbox() };
         let source = source.clone();
-        let cancel = self.tasks.spawn("log-follow", Scope::Background, move |cancel| async move {
+        let cancel = context.tasks().spawn("log-follow", Scope::Background, move |cancel| async move {
             tokio::select! {
                 biased;
                 () = cancelled(cancel) => {}
@@ -219,19 +218,19 @@ impl Engine {
         self.logs_run.runs.insert(id, LogRun { session, run, cancel });
     }
 
-    pub(crate) fn stop_log(&mut self, id: LogId) {
+    pub(super) fn stop_log(&mut self, id: LogId) {
         if let Some(log) = self.logs_run.runs.remove(&id) {
             log.cancel.store(true, Ordering::Relaxed);
         }
     }
 
-    pub(crate) fn lose_logs_of(&mut self, session: SessionId) {
+    pub(super) fn lose_logs_of(&mut self, context: &Context<'_>, session: SessionId) {
         let mut lost: Vec<LogId> =
             self.logs_run.runs.iter().filter(|(_, log)| log.session == session).map(|(id, _)| *id).collect();
         lost.sort_unstable();
         for id in lost {
             self.stop_log(id);
-            self.emit(Event::Log { id, state: LogState::Ended(Message::new(i18n::text("logs.connection_lost"))) });
+            emit(context, Output::Log { id, state: LogState::Ended(Message::new(i18n::text("logs.connection_lost"))) });
         }
     }
 
@@ -239,16 +238,16 @@ impl Engine {
         self.logs_run.runs.get(&id).is_some_and(|log| log.run == run)
     }
 
-    pub(crate) fn log_progressed(&mut self, id: LogId, run: u64, state: LogState) {
+    pub(super) fn log_progressed(&mut self, context: &Context<'_>, id: LogId, run: u64, state: LogState) {
         if self.current_log(id, run) {
-            self.emit(Event::Log { id, state });
+            emit(context, Output::Log { id, state });
         }
     }
 
-    pub(crate) fn log_ended(&mut self, id: LogId, run: u64, state: LogState) {
+    pub(super) fn log_ended(&mut self, context: &Context<'_>, id: LogId, run: u64, state: LogState) {
         if self.current_log(id, run) {
             self.logs_run.runs.remove(&id);
-            self.emit(Event::Log { id, state });
+            emit(context, Output::Log { id, state });
         }
     }
 }

@@ -24,7 +24,7 @@ use crate::{
 pub use porthmos_kernel::SessionId;
 pub type TerminalId = u64;
 pub type RequestId = u64;
-pub type LogId = u64;
+pub use porthmos_server_tools::LogId;
 pub type RunId = u64;
 pub type AgentId = u64;
 pub type CardId = u64;

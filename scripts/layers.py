@@ -26,7 +26,7 @@ ALLOWED = {
     "porthmos-provider": ["porthmos-error"],
     "porthmos-s3": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
     "porthmos-scp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
-    "porthmos-server-tools": ["porthmos-exec", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-protocol"],
+    "porthmos-server-tools": ["porthmos-exec", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-protocol", "porthmos-vfs"],
     "porthmos-sftp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-tls": ["porthmos-protocol", "porthmos-vfs"],
     "porthmos-transfers": ["porthmos-i18n", "porthmos-kernel", "porthmos-lfs", "porthmos-vfs"],

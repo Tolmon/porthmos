@@ -1,6 +1,5 @@
 use porthmos_audit::{Actor, AuditLog, MAX_TEXT_CHARS, Outcome, Verdict, read};
 use porthmos_broker::Details;
-use porthmos_exec::CommandOutput;
 use porthmos_monitor::hides_or_reorders_text;
 use porthmos_redact::{PathRules, redact_text};
 
@@ -41,11 +40,6 @@ impl OwnerTrail {
     pub(crate) fn result<T, E>(&self, action: &str, summary: &str, result: &Result<T, E>) {
         let outcome = if result.is_ok() { Outcome::Ok } else { Outcome::Failed };
         self.record(action, outcome, summary);
-    }
-
-    pub(crate) fn command(&self, action: &str, command: &str, result: &Result<CommandOutput, String>) {
-        let succeeded = matches!(result, Ok(output) if output.status == Some(0));
-        self.record(action, if succeeded { Outcome::Ok } else { Outcome::Failed }, command);
     }
 }
 

@@ -1,3 +1,4 @@
+use porthmos_kernel::SessionId;
 use porthmos_protocol::testing::{Recorded, exec_error};
 use std::{
     pin::Pin,
@@ -19,11 +20,11 @@ use tokio::{
 
 use super::{FLUSH_INTERVAL, MAX_BATCH_LINES, MAX_OPEN_LOGS, MAX_PENDING_LINES};
 use crate::{
-    engine::{
-        Command, Event, Internal, LogId, LogState, SessionId,
-        handlers::first_line,
-        testing::{TestEngine, test_engine},
+    feature::{
+        LogId, LogState, Request as Command, TaskEvent,
+        testing::{Event, TestEngine, test_engine},
     },
+    fetch::first_line,
     i18n,
 };
 
@@ -297,10 +298,10 @@ async fn disconnect_closes_the_channel_and_reports_the_lost_connection() {
     start(&mut t, 1, session, file("/var/log/syslog"));
     until(&mut t, 1, |state| matches!(state, LogState::Lines { .. })).await;
 
-    t.engine.handle_command(Command::Disconnect { session });
+    t.engine.disconnect(session);
     let seen = quiet(&mut t, FLUSH_INTERVAL * 3).await;
 
-    assert_eq!(seen, [(1, LogState::Ended(crate::Message::new(i18n::text("logs.connection_lost"))))]);
+    assert_eq!(seen, [(1, LogState::Ended(porthmos_kernel::Message::new(i18n::text("logs.connection_lost"))))]);
     assert!(closed.load(Ordering::SeqCst));
     assert!(nothing_follows(&t));
 }
@@ -318,11 +319,11 @@ async fn losing_the_session_closes_only_its_logs_and_reports_the_lost_connection
     start(&mut t, 2, other, file("/var/log/syslog"));
     until(&mut t, 1, |state| matches!(state, LogState::Lines { .. })).await;
 
-    t.engine.handle_internal(Internal::SessionHealth { session, healthy: false });
+    t.engine.lose(session);
     let seen = quiet(&mut t, FLUSH_INTERVAL * 3).await;
 
     let ended: Vec<&(LogId, LogState)> = seen.iter().filter(|(_, state)| is_last(state)).collect();
-    assert_eq!(ended, [&(1, LogState::Ended(crate::Message::new(i18n::text("logs.connection_lost"))))]);
+    assert_eq!(ended, [&(1, LogState::Ended(porthmos_kernel::Message::new(i18n::text("logs.connection_lost"))))]);
     assert!(lost.load(Ordering::SeqCst));
     assert!(!kept.load(Ordering::SeqCst));
     assert_eq!(t.engine.logs_run.runs.len(), 1);
@@ -337,12 +338,12 @@ async fn losing_the_session_then_disconnecting_reports_the_end_once() {
     start(&mut t, 1, session, file("/var/log/syslog"));
     until(&mut t, 1, |state| matches!(state, LogState::Lines { .. })).await;
 
-    t.engine.handle_internal(Internal::SessionHealth { session, healthy: false });
-    t.engine.handle_command(Command::Disconnect { session });
+    t.engine.lose(session);
+    t.engine.disconnect(session);
     let seen = quiet(&mut t, FLUSH_INTERVAL * 3).await;
 
     let ended: Vec<&(LogId, LogState)> = seen.iter().filter(|(_, state)| is_last(state)).collect();
-    assert_eq!(ended, [&(1, LogState::Ended(crate::Message::new(i18n::text("logs.connection_lost"))))]);
+    assert_eq!(ended, [&(1, LogState::Ended(porthmos_kernel::Message::new(i18n::text("logs.connection_lost"))))]);
     assert!(nothing_follows(&t));
 }
 
@@ -387,13 +388,13 @@ async fn engine_shutdown_closes_the_channel() {
 #[tokio::test(start_paused = true)]
 async fn a_connection_without_commands_is_unavailable_and_runs_nothing() {
     let mut t = test_engine();
-    let (session, _) = t.add_session("ftp");
+    let session = t.add_session("ftp");
 
     start(&mut t, 1, session, file("/var/log/syslog"));
 
     assert_eq!(
         logs_in(t.drain()),
-        [(1, LogState::Unavailable(crate::Message::new(i18n::text("logs.unavailable_no_runner"))))]
+        [(1, LogState::Unavailable(porthmos_kernel::Message::new(i18n::text("logs.unavailable_no_runner"))))]
     );
     assert!(nothing_follows(&t));
 }
@@ -406,7 +407,7 @@ async fn an_unknown_session_is_unavailable() {
 
     assert_eq!(
         logs_in(t.drain()),
-        [(1, LogState::Unavailable(crate::Message::new(i18n::text("logs.unavailable_no_session"))))]
+        [(1, LogState::Unavailable(porthmos_kernel::Message::new(i18n::text("logs.unavailable_no_session"))))]
     );
     assert!(nothing_follows(&t));
 }
@@ -421,7 +422,10 @@ async fn a_runner_that_cannot_follow_is_unavailable_once() {
     start(&mut t, 1, session, file("/var/log/syslog"));
     let seen = quiet(&mut t, Duration::from_secs(1)).await;
 
-    assert_eq!(seen, [(1, LogState::Unavailable(crate::Message::new(i18n::text("logs.unavailable_no_runner"))))]);
+    assert_eq!(
+        seen,
+        [(1, LogState::Unavailable(porthmos_kernel::Message::new(i18n::text("logs.unavailable_no_runner"))))]
+    );
     assert!(nothing_follows(&t));
 }
 
@@ -453,10 +457,13 @@ async fn a_missing_tail_or_journalctl_is_unavailable() {
     start(&mut t, 2, session, LogSource::Journal(None));
     let journal_states = until_end(&mut t, 2).await;
 
-    assert_eq!(file_states.last().unwrap().1, LogState::Unavailable(crate::Message::new(i18n::text("logs.no_tail"))));
+    assert_eq!(
+        file_states.last().unwrap().1,
+        LogState::Unavailable(porthmos_kernel::Message::new(i18n::text("logs.no_tail")))
+    );
     assert_eq!(
         journal_states.last().unwrap().1,
-        LogState::Unavailable(crate::Message::new(i18n::text("logs.no_journal")))
+        LogState::Unavailable(porthmos_kernel::Message::new(i18n::text("logs.no_journal")))
     );
 }
 
@@ -490,7 +497,7 @@ async fn a_killed_tail_without_stderr_ends_with_a_plain_reason() {
     start(&mut t, 1, session, file("/var/log/x"));
     let states = until_end(&mut t, 1).await;
 
-    assert_eq!(states.last().unwrap().1, LogState::Ended(crate::Message::new(i18n::text("logs.stopped"))));
+    assert_eq!(states.last().unwrap().1, LogState::Ended(porthmos_kernel::Message::new(i18n::text("logs.stopped"))));
 }
 
 struct Broken;
@@ -549,7 +556,7 @@ async fn the_seventh_open_log_is_refused_until_one_stops() {
     start(&mut t, 7, session, file("/var/log/syslog"));
 
     let count = MAX_OPEN_LOGS.to_string();
-    let refused = crate::Message::new(i18n::text_with("logs.too_many", &[("count", &count)]));
+    let refused = porthmos_kernel::Message::new(i18n::text_with("logs.too_many", &[("count", &count)]));
     assert_eq!(logs_in(t.drain()), [(7, LogState::Unavailable(refused))]);
     quiet(&mut t, Duration::from_secs(1)).await;
     assert_eq!(runner.calls().len(), MAX_OPEN_LOGS);
@@ -573,9 +580,9 @@ async fn an_invalid_source_is_unavailable_and_runs_nothing() {
     assert_eq!(
         logs_in(t.drain()),
         [
-            (1, LogState::Unavailable(crate::Message::new(i18n::text("logs.empty_path")))),
-            (2, LogState::Unavailable(crate::Message::new(i18n::text("logs.bad_character")))),
-            (3, LogState::Unavailable(crate::Message::new(i18n::text("logs.path_too_long")))),
+            (1, LogState::Unavailable(porthmos_kernel::Message::new(i18n::text("logs.empty_path")))),
+            (2, LogState::Unavailable(porthmos_kernel::Message::new(i18n::text("logs.bad_character")))),
+            (3, LogState::Unavailable(porthmos_kernel::Message::new(i18n::text("logs.path_too_long")))),
         ]
     );
     quiet(&mut t, Duration::from_secs(1)).await;
@@ -592,15 +599,15 @@ async fn a_late_event_from_a_replaced_run_is_ignored() {
     start(&mut t, 1, session, file("/var/log/syslog"));
     let run = t.engine.logs_run.runs[&1].run;
 
-    t.engine.handle_internal(Internal::Log {
+    t.engine.handle_internal(TaskEvent::Log {
         id: 1,
         run: run + 100,
         state: LogState::Lines { lines: vec![LogLine { text: "stale".into(), level: LogLevel::Unknown }], skipped: 0 },
     });
-    t.engine.handle_internal(Internal::LogEnded {
+    t.engine.handle_internal(TaskEvent::LogEnded {
         id: 1,
         run: run + 100,
-        state: LogState::Ended(crate::Message::new("stale")),
+        state: LogState::Ended(porthmos_kernel::Message::new("stale")),
     });
 
     assert_eq!(logs_in(t.drain()), []);
