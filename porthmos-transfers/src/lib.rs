@@ -18,8 +18,8 @@ pub mod session;
 pub mod snapshot;
 pub mod sync;
 
-pub use porthmos_copy::{Executed, TransferOutcome, execute, execute_preserving, limit, run};
 pub use job::{Direction, JobStatus, TransferJob};
+pub use porthmos_copy::{Executed, TransferOutcome, execute, execute_preserving, limit, run};
 use porthmos_kernel::Message;
 pub use queue::{RowChange, TransferQueue};
 pub use snapshot::{ActiveJob, TransferSnapshot};

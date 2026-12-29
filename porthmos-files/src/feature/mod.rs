@@ -1,10 +1,11 @@
-//! Browsing files in a session or on this computer, plugged into the engine as a feature.
+//! Browsing and editing files in a session or on this computer, plugged into the engine as a feature.
 //!
 //! The engine calls the methods for the user's commands. Results go out as [`Output`]s on the event channel the
 //! feature is built with; reads that must come back first arrive through [`Feature::handle_command`].
 
 mod bookmarks;
 mod count;
+mod edit;
 mod fs;
 mod preview;
 mod properties;
@@ -20,15 +21,19 @@ use std::{
 
 use porthmos_kernel::{
     Context, Envelope, Feature, FeatureId, Location, Message, Notice, PreviewSlot, Reporter, SessionId, Severity,
+    tasks::Scope,
 };
 use porthmos_vfs::{Entry, FileSystem, VfsPath};
 use tokio::sync::mpsc::UnboundedSender;
 
+pub use edit::{EditSetup, is_upload_result};
 pub use fs::StartFolder;
 
 use crate::{
     bookmarks::{Bookmark, Bookmarks},
     delete_prompt::count::Contents,
+    diff::DiffOutcome,
+    edit::{EditQuestionKind, EditorCommand},
     path_completion::Completion,
     preview::Preview,
     properties::{Digest, Measured},
@@ -61,6 +66,10 @@ pub enum Output {
     ChecksumProgress { request_id: RequestId, path: VfsPath, bytes_done: u64, bytes_total: u64 },
     Checksummed { request_id: RequestId, path: VfsPath, result: Result<Digest, Message> },
     Bookmarks(Vec<Bookmark>),
+    EditReady { edit_id: u64, file: PathBuf, editor: EditorCommand },
+    EditQuestion { edit_id: u64, name: String, kind: EditQuestionKind },
+    EditDiff { edit_id: u64, result: Result<Arc<DiffOutcome>, Message> },
+    EditsBusy(bool),
     Notice { severity: Severity, message: Message },
 }
 
@@ -77,6 +86,7 @@ impl<E: From<Output> + Notice + Send + Sync + 'static> FilesEvents for E {}
 
 /// What the feature's own tasks report back.
 enum Internal {
+    Edit(edit::EditEvent),
     Preview { slot: PreviewSlot, request_id: RequestId, name: String, result: Result<Preview, Message> },
     PreviewRested { request_id: RequestId, location: Location, path: VfsPath },
 }
@@ -96,6 +106,7 @@ pub struct Setup<E> {
     pub search_max_results: usize,
     pub bookmarks: Bookmarks,
     pub bookmarks_file: PathBuf,
+    pub edit: EditSetup,
 }
 
 pub struct Files<E> {
@@ -108,6 +119,7 @@ pub struct Files<E> {
     bookmarks_file: PathBuf,
     previews: preview::PreviewSlots,
     properties: properties::PropertiesState,
+    edit: edit::EditState,
 }
 
 impl<E: FilesEvents> Files<E> {
@@ -126,6 +138,7 @@ impl<E: FilesEvents> Files<E> {
             bookmarks_file: setup.bookmarks_file,
             previews: Default::default(),
             properties: Default::default(),
+            edit: edit::EditState::new(setup.edit),
         }
     }
 
@@ -148,6 +161,7 @@ impl<E: FilesEvents> Feature for Files<E> {
 
     fn handle_command(&mut self, cx: &Context<'_>, command: Envelope) {
         match command.take::<Internal>() {
+            Ok(Internal::Edit(event)) => self.handle_edit_event(cx, event),
             Ok(Internal::Preview { slot, request_id, name, result }) => {
                 self.finish_preview(cx, slot, request_id, name, result)
             }
@@ -156,6 +170,14 @@ impl<E: FilesEvents> Feature for Files<E> {
             }
             Err(other) => tracing::warn!("the files feature cannot read {other:?}"),
         }
+    }
+
+    fn after_command(&mut self, _cx: &Context<'_>) {
+        self.publish_edit_busy();
+    }
+
+    fn task_panicked(&mut self, cx: &Context<'_>, name: &'static str, scope: Scope) -> bool {
+        self.edit_task_panicked(cx, name, scope)
     }
 
     fn session_closed(&mut self, cx: &Context<'_>, session: SessionId) -> usize {

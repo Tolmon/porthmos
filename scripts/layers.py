@@ -17,7 +17,7 @@ ALLOWED = {
     "porthmos-feature-settings": ["porthmos-core", "porthmos-i18n", "porthmos-update"],
     "porthmos-feature-terminal": ["porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-ssh", "porthmos-term", "porthmos-vfs"],
     "porthmos-feature-tunnels": ["porthmos-broker", "porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-tunnel", "porthmos-vfs"],
-    "porthmos-files": ["porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-lfs", "porthmos-monitor", "porthmos-storage", "porthmos-vfs"],
+    "porthmos-files": ["porthmos-copy", "porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-lfs", "porthmos-monitor", "porthmos-storage", "porthmos-vfs"],
     "porthmos-ftp": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
     "porthmos-gui": ["porthmos-core", "porthmos-feature-settings", "porthmos-feature-terminal", "porthmos-feature-tunnels", "porthmos-ssh", "porthmos-term", "porthmos-ui"],
     "porthmos-highlight": [],

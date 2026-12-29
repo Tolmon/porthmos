@@ -15,7 +15,8 @@ use porthmos_kernel::{
 use porthmos_vfs::{FileSystem, VfsPath, testing::FakeFs};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use super::{Files, Output, RequestId, Setup};
+use super::{EditSetup, Files, Output, RequestId, Setup};
+use crate::edit::{EditChoice, EditorExit};
 
 pub(super) type Event = Output;
 
@@ -42,6 +43,11 @@ pub(super) enum Command {
     CancelProperties { request_id: RequestId },
     AddBookmark { label: String, location: Location, path: VfsPath },
     RemoveBookmark { index: usize },
+    EditFile { location: Location, path: VfsPath },
+    FinishEdit { edit_id: u64, exit: EditorExit },
+    ResolveEdit { edit_id: u64, choice: EditChoice },
+    ShowEditDiff { edit_id: u64 },
+    CancelEditDownloads,
     Disconnect { session: SessionId },
 }
 
@@ -175,15 +181,22 @@ impl StandIn {
             Command::CancelProperties { request_id } => files.cancel_properties(cx, request_id),
             Command::AddBookmark { label, location, path } => files.add_bookmark(cx, label, location, path),
             Command::RemoveBookmark { index } => files.remove_bookmark(cx, index),
+            Command::EditFile { location, path } => files.edit_file(cx, location, path),
+            Command::FinishEdit { edit_id, exit } => files.finish_edit(cx, edit_id, exit),
+            Command::ResolveEdit { edit_id, choice } => files.resolve_edit(cx, edit_id, choice),
+            Command::ShowEditDiff { edit_id } => files.show_edit_diff(cx, edit_id),
+            Command::CancelEditDownloads => files.cancel_edit_downloads(cx),
             Command::Disconnect { session } => {
                 self.host.sessions.remove(&session);
                 files.session_closed(&Context::new(&self.host), session);
             }
         }
+        self.call(|files, cx| files.after_command(cx));
     }
 
     pub(super) fn handle_internal(&mut self, envelope: Envelope) {
         self.files.handle_command(&Context::new(&self.host), envelope);
+        self.call(|files, cx| files.after_command(cx));
     }
 }
 
@@ -207,6 +220,13 @@ pub(super) fn test_engine() -> TestEngine {
         search_max_results: 1000,
         bookmarks: Default::default(),
         bookmarks_file: dir.path().join("config").join("bookmarks.toml"),
+        edit: EditSetup {
+            settings: Default::default(),
+            env: Default::default(),
+            dir: dir.path().join("state").join("edit"),
+            clock: chrono::Utc::now,
+            local_offset: || chrono::FixedOffset::east_opt(0).unwrap(),
+        },
     });
     let host = Host { sessions: HashMap::new(), tasks: tasks.clone(), events: events_tx, internal: internal_tx };
     TestEngine { engine: StandIn { files, host, tasks, next_session: 0 }, events, internal, dir }

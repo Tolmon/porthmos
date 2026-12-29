@@ -5253,6 +5253,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "libc",
+ "porthmos-copy",
  "porthmos-highlight",
  "porthmos-i18n",
  "porthmos-kernel",

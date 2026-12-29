@@ -75,7 +75,6 @@ pub(crate) enum Internal {
         name: String,
         attempt: u32,
     },
-    Edit(handlers::EditEvent),
     KeyringProbed {
         available: bool,
     },
@@ -220,7 +219,6 @@ pub(crate) struct Engine {
     /// What `porthmos-server-tools` last listed, kept to answer other features.
     listed_containers: porthmos_server_tools::Listing,
     history: handlers::HistoryLog,
-    edit: handlers::EditState,
     keyring: handlers::KeyringState,
     import: porthmos_connections::import::feature::Import,
     #[cfg_attr(not(feature = "update"), allow(dead_code))]
@@ -300,6 +298,13 @@ impl Engine {
             search_max_results: parts.search.max_results,
             bookmarks: parts.bookmarks,
             bookmarks_file: host.paths.bookmarks_file(),
+            edit: porthmos_files::feature::EditSetup {
+                settings: parts.edit,
+                env: host.env.clone(),
+                dir: host.paths.edit_dir(),
+                clock: host.clock,
+                local_offset: host.local_offset,
+            },
         });
         Self {
             host,
@@ -332,7 +337,6 @@ impl Engine {
             provider_settings: parts.providers,
             listed_containers,
             history: handlers::HistoryLog::new(parts.history),
-            edit: handlers::EditState::new(parts.edit),
             keyring: handlers::KeyringState::default(),
             import: Default::default(),
             update: handlers::UpdateEngine::new(
@@ -365,7 +369,9 @@ impl Engine {
     fn apply_late_result(&mut self, done: Internal) {
         match done {
             Internal::KeyringDone(done) => self.finish_keyring_job(done),
-            Internal::Edit(event @ handlers::EditEvent::Uploaded { .. }) => self.handle_edit_event(event),
+            Internal::Feature(envelope) if porthmos_files::feature::is_upload_result(&envelope) => {
+                self.route_to_feature(envelope)
+            }
             Internal::PersistFailed { path, message, tag } => self.persist_failed(path, message, tag),
             // a change that ends now is still reported
             Internal::Feature(envelope) if envelope.to() == porthmos_server_tools::ID => {
@@ -568,7 +574,7 @@ impl Engine {
                 self.with_transfers(|t, cx| t.resolve_conflicts(cx, batch_id, answers))
             }
             Command::CancelAllTransfers => {
-                self.cancel_edit_downloads();
+                self.with_files(|f, cx| f.cancel_edit_downloads(cx));
                 self.with_transfers(|t, cx| t.cancel_all_copies(cx));
             }
             Command::CancelRow { kind } => self.with_transfers(|t, cx| t.cancel_row(cx, kind)),
@@ -603,10 +609,10 @@ impl Engine {
             Command::RemoveBookmark { index } => self.with_files(|f, cx| f.remove_bookmark(cx, index)),
             Command::ListHistory => self.publish_history(),
             Command::ClearHistory => self.clear_history(),
-            Command::EditFile { location, path } => self.edit_file(location, path),
-            Command::FinishEdit { edit_id, exit } => self.finish_edit(edit_id, exit),
-            Command::ResolveEdit { edit_id, choice } => self.resolve_edit(edit_id, choice),
-            Command::ShowEditDiff { edit_id } => self.show_edit_diff(edit_id),
+            Command::EditFile { location, path } => self.with_files(|f, cx| f.edit_file(cx, location, path)),
+            Command::FinishEdit { edit_id, exit } => self.with_files(|f, cx| f.finish_edit(cx, edit_id, exit)),
+            Command::ResolveEdit { edit_id, choice } => self.with_files(|f, cx| f.resolve_edit(cx, edit_id, choice)),
+            Command::ShowEditDiff { edit_id } => self.with_files(|f, cx| f.show_edit_diff(cx, edit_id)),
             Command::StartSync { session, local_dir, remote_dir, options } => {
                 self.with_transfers(|t, cx| t.start_sync(cx, session, local_dir, remote_dir, options))
             }
@@ -617,7 +623,6 @@ impl Engine {
             Command::CancelImport { import_id } => self.cancel_import(import_id),
             Command::Shutdown => {}
         }
-        self.publish_edit_busy();
         self.after_command();
     }
 
@@ -625,7 +630,6 @@ impl Engine {
         tracing::error!(target: "porthmos::tasks", task = name, "{message}");
         let failed = i18n::text_with("engine.task_failed", &[("name", name)]);
         match scope {
-            Scope::Edit(edit_id) if self.edit_in_progress(edit_id) => self.fail_edit(edit_id, &failed),
             #[cfg(feature = "update")]
             _ if matches!(name, "update-check" | "update-stage") => self.update_task_panicked(),
             _ => {
@@ -649,7 +653,6 @@ impl Engine {
                 self.reconnect_failed(&name, retryable);
                 self.reopen_progressed(&name);
             }
-            Internal::Edit(event) => self.handle_edit_event(event),
             Internal::KeyringProbed { available } => self.emit(Event::KeyringStatus { available }),
             Internal::AuditVerified(status) => self.emit(Event::AuditVerified(status)),
             Internal::AuditRead { records, status } => self.emit(Event::AuditRead { records, status }),
@@ -689,7 +692,6 @@ impl Engine {
             #[cfg(feature = "update")]
             Internal::UpdateStaged { manual, version, result } => self.update_staged(manual, version, result),
         }
-        self.publish_edit_busy();
         self.after_command();
     }
 
@@ -741,13 +743,6 @@ impl Engine {
     pub(crate) fn info(&self, message: impl Into<Message>) {
         self.emit(Event::Notice { severity: Severity::Info, message: message.into() });
     }
-
-    fn fs_for(&self, location: Location) -> Option<Arc<dyn FileSystem>> {
-        match location {
-            Location::Local => Some(self.host.local_fs.clone()),
-            Location::Session(id) => self.book.sessions.get(&id).map(|session| session.fs.clone()),
-        }
-    }
 }
 
 fn is_progress(envelope: &porthmos_kernel::Envelope) -> bool {
@@ -759,6 +754,9 @@ pub(crate) mod testing;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod edit_tests;
 
 #[cfg(test)]
 mod transfer_tests;

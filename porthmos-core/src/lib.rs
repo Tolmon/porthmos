@@ -21,7 +21,6 @@ pub mod persist {
     pub use porthmos_storage::persist::{
         Loaded, next_version, read_or_set_aside, toml_problem, write_atomic, write_versioned, writer,
     };
-    pub(crate) use porthmos_storage::persist::{create_private_dir, restrict_to_owner};
 }
 mod port_use;
 pub mod profiles;

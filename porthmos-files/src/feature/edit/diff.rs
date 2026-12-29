@@ -1,4 +1,4 @@
-use crate::i18n;
+use porthmos_i18n as i18n;
 use std::{
     path::PathBuf,
     sync::{
@@ -7,17 +7,15 @@ use std::{
     },
 };
 
+use porthmos_kernel::{Context, Envelope, Message, tasks::Scope};
 use porthmos_vfs::{ErrorKind, FileSystem, Reader, VfsPath};
 use tokio::io::AsyncReadExt;
 
-use super::{EditEvent, Engine};
+use super::{EditEvent, Files, FilesEvents, ID, Internal, Output};
 use crate::{
-    Message,
     diff::{DiffOutcome, compute},
     edit::{EditQuestionKind, printable},
-    engine::{Event, Internal},
-    failure_report,
-    tasks::Scope,
+    feature::failure_report,
 };
 
 const READ_CHUNK: usize = 64 * 1024;
@@ -98,8 +96,8 @@ async fn compare(job: Comparison, cancel: Arc<AtomicBool>) -> Result<DiffOutcome
     }
 }
 
-impl Engine {
-    pub(crate) fn show_edit_diff(&mut self, edit_id: u64) {
+impl<E: FilesEvents> Files<E> {
+    pub fn show_edit_diff(&mut self, cx: &Context<'_>, edit_id: u64) {
         let Some(session) = self.edit.sessions.get(&edit_id) else {
             return;
         };
@@ -110,23 +108,23 @@ impl Engine {
             return;
         };
         let (location, remote, name) = (session.location, session.remote_path.clone(), session.name.clone());
-        let Some(fs) = self.fs_for(location) else {
+        let Some(fs) = self.fs_for(cx, location) else {
             let message = failure_report(
                 i18n::text_with("edit.compare_failed", &[("name", &printable(&name))]),
                 &i18n::text("common.session_disconnected"),
             );
-            self.emit(Event::EditDiff { edit_id, result: Err(message) });
+            self.emit(Output::EditDiff { edit_id, result: Err(message) });
             return;
         };
         if let Some(session) = self.edit.sessions.get_mut(&edit_id) {
             session.diffing = true;
         }
         let limit = self.edit.settings.compare_limit_bytes();
-        let internal = self.internal.clone();
+        let internal = cx.outbox();
         let job = Comparison { fs, remote, local_copy, name, limit };
-        let cancel = self.tasks.spawn("edit-diff", Scope::Edit(edit_id), move |cancel| async move {
+        let cancel = cx.tasks().spawn("edit-diff", Scope::Edit(edit_id), move |cancel| async move {
             let result = compare(job, cancel).await;
-            let _ = internal.send(Internal::Edit(EditEvent::Diffed { edit_id, result }));
+            internal(Envelope::new(ID, Internal::Edit(EditEvent::Diffed { edit_id, result })));
         });
         if let Some(session) = self.edit.sessions.get_mut(&edit_id) {
             session.diff_cancel = Some(cancel);
@@ -142,6 +140,6 @@ impl Engine {
         }
         session.diffing = false;
         session.diff_cancel = None;
-        self.emit(Event::EditDiff { edit_id, result: result.map(Arc::new) });
+        self.emit(Output::EditDiff { edit_id, result: result.map(Arc::new) });
     }
 }
