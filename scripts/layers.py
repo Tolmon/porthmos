@@ -11,7 +11,7 @@ import sys
 ALLOWED = {
     "porthmos-agent": ["porthmos-error", "porthmos-provider"],
     "porthmos-broker": ["porthmos-audit", "porthmos-error", "porthmos-exec", "porthmos-monitor", "porthmos-ops", "porthmos-redact", "porthmos-vfs"],
-    "porthmos-connections": ["porthmos-error", "porthmos-i18n", "porthmos-protocol", "porthmos-vfs"],
+    "porthmos-connections": ["porthmos-error", "porthmos-i18n", "porthmos-protocol", "porthmos-storage", "porthmos-vfs"],
     "porthmos-core": ["porthmos-agent", "porthmos-audit", "porthmos-broker", "porthmos-connections", "porthmos-error", "porthmos-exec", "porthmos-files", "porthmos-ftp", "porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-keys", "porthmos-lfs", "porthmos-monitor", "porthmos-protocol", "porthmos-provider", "porthmos-redact", "porthmos-s3", "porthmos-scp", "porthmos-server-tools", "porthmos-sftp", "porthmos-storage", "porthmos-transfers", "porthmos-update", "porthmos-vfs", "porthmos-webdav"],
     "porthmos-feature-settings": ["porthmos-core", "porthmos-i18n", "porthmos-update"],
     "porthmos-feature-terminal": ["porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-ssh", "porthmos-term", "porthmos-vfs"],

@@ -12,7 +12,7 @@ mod health;
 pub mod history;
 pub use porthmos_i18n as i18n;
 pub mod import;
-pub mod last_used;
+pub use porthmos_connections::last_used;
 pub mod logging;
 pub mod names;
 pub mod panel_memory;
