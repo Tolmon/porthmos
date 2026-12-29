@@ -3,12 +3,11 @@
 //! changes something and the second nothing, and a new SSH login still works.
 
 mod machine;
-mod remote;
 
 use std::process::ExitCode;
 
-use blueprint_exec::{Command, Exec};
 use porthmos_blueprint::{Blueprint, Checks, Outcome, Report, apply, plan};
+use porthmos_exec::{Command, Exec};
 
 const SAMPLE: &str = include_str!("../sample.toml");
 
@@ -79,7 +78,7 @@ async fn run(exec: &dyn Exec, blueprint: &Blueprint, name: &str) -> Result<Repor
 
 #[cfg(test)]
 mod tests {
-    use blueprint_exec::{CommandOutput, FakeExec, Invocation};
+    use porthmos_exec::{CommandOutput, FakeExec, Invocation};
 
     use super::*;
 

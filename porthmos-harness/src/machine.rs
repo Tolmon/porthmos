@@ -13,8 +13,6 @@ use async_trait::async_trait;
 use porthmos_ssh::{Answer, ConnectOptions, Prompter, Question, SshExec, Target, connect};
 use tempfile::TempDir;
 
-use crate::remote::Remote;
-
 const IMAGE: &str = "porthmos-harness:debian13";
 const USER: &str = "porthmos";
 
@@ -80,7 +78,7 @@ impl Machine {
         Ok(Machine { host: Host::Vm { qemu, port }, files })
     }
 
-    pub async fn connect(&self) -> Result<Remote, String> {
+    pub async fn connect(&self) -> Result<SshExec, String> {
         let (port, attempts) = match &self.host {
             Host::Container(container) => {
                 let published = docker(&["port", container, "22/tcp"], b"")?;
@@ -104,7 +102,7 @@ impl Machine {
         // sshd needs a moment.
         for _ in 0..attempts {
             match connect(&target, &mut TrustNewHost, &options).await {
-                Ok(session) => return Ok(Remote(SshExec::new(Arc::new(session)))),
+                Ok(session) => return Ok(SshExec::new(Arc::new(session))),
                 Err(error) => last = error.to_string(),
             }
             tokio::time::sleep(Duration::from_millis(250)).await;

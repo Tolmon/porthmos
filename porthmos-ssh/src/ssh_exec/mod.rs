@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use porthmos_error::Error;
-use porthmos_exec::{Command, CommandOutput, CommandStream, Exec, ExecError, Invocation, Privilege, StreamEnd};
+use porthmos_exec::{
+    Command, CommandOutput, CommandStream, Exec, ExecError, ExecErrorCode, Invocation, Privilege, StreamEnd,
+};
 use porthmos_vfs::{async_trait, shell_quote};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 
@@ -26,7 +28,10 @@ impl SshExec {
 
     async fn open(&self, command: &Command) -> Result<ExecChannel, ExecError> {
         open_exec(&self.session, &command_line(command)).await.map_err(|error| {
-            Error::new("exec.ssh_channel_failed").cause(error).affects(describe(command)).fix("exec.check_connection")
+            Error::new(ExecErrorCode::SshChannelFailed.as_str())
+                .cause(error)
+                .affects(describe(command))
+                .fix("exec.check_connection")
         })
     }
 
@@ -65,11 +70,11 @@ fn describe(command: &Command) -> String {
 }
 
 fn io_error(command: &Command, error: std::io::Error) -> ExecError {
-    Error::new("exec.io_failed").cause(error).affects(describe(command))
+    Error::new(ExecErrorCode::IoFailed.as_str()).cause(error).affects(describe(command))
 }
 
 fn not_run(command: &Command) -> ExecError {
-    Error::new("exec.not_run").affects(describe(command)).fix("exec.check_connection")
+    Error::new(ExecErrorCode::NotRun.as_str()).affects(describe(command)).fix("exec.check_connection")
 }
 
 #[async_trait]
@@ -84,7 +89,9 @@ impl Exec for SshExec {
             .await
             .map_err(|error| io_error(command, error))?;
         if stdout.len() as u64 > MAX_OUTPUT_BYTES {
-            return Err(Error::new("exec.output_too_large").affects(describe(command)).fix("exec.print_less"));
+            return Err(Error::new(ExecErrorCode::OutputTooLarge.as_str())
+                .affects(describe(command))
+                .fix("exec.print_less"));
         }
         let finished = channel.finish().await;
         let Some(status) = finished.status else { return Err(not_run(command)) };
