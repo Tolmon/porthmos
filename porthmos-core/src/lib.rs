@@ -386,7 +386,7 @@ impl CoreBuilder {
         #[cfg(not(feature = "update"))]
         let product_id = "gui";
         let (update_record, update_warning) = update::record::UpdateRecord::load(&paths, product_id);
-        let (bookmarks, bookmark_warnings) = config::bookmarks::load(&paths)?;
+        let (bookmarks, bookmark_warning) = config::bookmarks::load(&paths.bookmarks_file());
         let (snippets, snippet_warnings) = config::snippets::load(&paths)?;
         #[cfg(feature = "update")]
         let (updater, updater_warning) =
@@ -443,10 +443,10 @@ impl CoreBuilder {
         for warning in update_warning.into_iter().chain(updater_warning) {
             engine.report(Severity::Warning, warning);
         }
-        for warning in bookmark_warnings.into_iter().chain(snippet_warnings) {
-            engine.report(Severity::Warning, warning.0);
+        for warning in bookmark_warning.into_iter().chain(snippet_warnings.into_iter().map(|warning| warning.0)) {
+            engine.report(Severity::Warning, warning);
         }
-        engine.publish_bookmarks();
+        engine.with_files(|files, _| files.publish_bookmarks());
         engine.start_features();
         engine.publish_snippets();
         engine.publish_last_used();

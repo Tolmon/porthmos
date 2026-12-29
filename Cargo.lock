@@ -5247,11 +5247,14 @@ dependencies = [
  "porthmos-kernel",
  "porthmos-lfs",
  "porthmos-monitor",
+ "porthmos-storage",
  "porthmos-vfs",
+ "serde",
  "sha2 0.10.9",
  "similar",
  "tempfile",
  "tokio",
+ "toml 1.1.6+spec-1.1.0",
  "tracing",
 ]
 

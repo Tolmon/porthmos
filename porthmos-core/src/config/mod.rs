@@ -1,4 +1,4 @@
-pub mod bookmarks;
+pub use porthmos_files::bookmarks;
 pub mod file_edit;
 mod providers;
 pub mod settings;

@@ -2,6 +2,11 @@ use std::fs;
 
 use super::*;
 
+fn load_from(path: &Path) -> (Bookmarks, Vec<String>) {
+    let (bookmarks, warning) = load(path);
+    (bookmarks, warning.into_iter().collect())
+}
+
 fn sample() -> Bookmark {
     Bookmark { label: "projects".to_string(), path: VfsPath::from("/home/user/projects"), host: None }
 }
@@ -22,7 +27,7 @@ fn load_from_a_missing_file_returns_an_empty_list() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bookmarks.toml");
 
-    let (bookmarks, warnings) = load_from(&path).unwrap();
+    let (bookmarks, warnings) = load_from(&path);
 
     assert!(bookmarks.is_empty());
     assert!(warnings.is_empty());
@@ -41,7 +46,7 @@ fn save_then_load_round_trips_including_a_remote_bookmark() {
     });
 
     save_to(&path, &bookmarks).unwrap();
-    let (loaded, warnings) = load_from(&path).unwrap();
+    let (loaded, warnings) = load_from(&path);
 
     assert!(warnings.is_empty());
     assert_eq!(loaded.len(), 2);
@@ -73,7 +78,7 @@ fn save_to_leaves_the_original_file_untouched_if_the_write_fails() {
     fs::set_permissions(dir.path(), perms).unwrap();
 
     assert!(result.is_err());
-    let (loaded, _) = load_from(&path).unwrap();
+    let (loaded, _) = load_from(&path);
     assert_eq!(loaded.len(), 1);
 }
 
@@ -83,29 +88,29 @@ fn load_from_recovers_to_empty_on_malformed_toml() {
     let path = dir.path().join("bookmarks.toml");
     fs::write(&path, "not [ valid").unwrap();
 
-    let (bookmarks, warnings) = load_from(&path).unwrap();
+    let (bookmarks, warnings) = load_from(&path);
 
     assert!(bookmarks.is_empty());
     assert_eq!(warnings.len(), 1);
-    assert!(warnings[0].0.contains("bookmarks.toml.broken"), "{}", warnings[0].0);
-    assert!(warnings[0].0.contains("line 1"), "{}", warnings[0].0);
+    assert!(warnings[0].contains("bookmarks.toml.broken"), "{}", warnings[0]);
+    assert!(warnings[0].contains("line 1"), "{}", warnings[0]);
     assert_eq!(fs::read_to_string(dir.path().join("bookmarks.toml.broken")).unwrap(), "not [ valid");
 }
 
 #[test]
 fn saving_after_a_broken_file_was_set_aside_writes_a_fresh_file_and_keeps_the_old_one() {
     let dir = tempfile::tempdir().unwrap();
-    let paths = crate::Paths::in_dir(dir.path());
+    let paths = porthmos_storage::paths::Paths::in_dir(dir.path());
     std::fs::create_dir_all(&paths.config_dir).unwrap();
     std::fs::write(paths.bookmarks_file(), "garbage [").unwrap();
 
-    let (mut bookmarks, warnings) = load(&paths).unwrap();
+    let (mut bookmarks, warnings) = load_from(&paths.bookmarks_file());
     bookmarks.add(Bookmark { label: "home".into(), path: "/home/me".into(), host: None });
     save_to(&paths.bookmarks_file(), &bookmarks).unwrap();
 
     assert_eq!(warnings.len(), 1);
     assert_eq!(std::fs::read_to_string(paths.bookmarks_file().with_extension("toml.broken")).unwrap(), "garbage [");
-    assert_eq!(load(&paths).unwrap().0.len(), 1);
+    assert_eq!(load_from(&paths.bookmarks_file()).0.len(), 1);
 }
 
 #[cfg(unix)]
@@ -114,7 +119,7 @@ fn a_protected_bookmarks_file_is_never_overwritten() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir().unwrap();
-    let paths = crate::Paths::in_dir(dir.path());
+    let paths = porthmos_storage::paths::Paths::in_dir(dir.path());
     std::fs::create_dir_all(&paths.config_dir).unwrap();
     std::fs::write(paths.bookmarks_file(), "garbage [").unwrap();
     std::fs::set_permissions(&paths.config_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
@@ -123,7 +128,7 @@ fn a_protected_bookmarks_file_is_never_overwritten() {
         return;
     }
 
-    let (mut bookmarks, _) = load(&paths).unwrap();
+    let (mut bookmarks, _) = load_from(&paths.bookmarks_file());
     std::fs::set_permissions(&paths.config_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     bookmarks.add(Bookmark { label: "home".into(), path: "/home/me".into(), host: None });
 
@@ -152,7 +157,7 @@ fn a_bookmarks_file_written_before_the_change_still_loads_and_saves_unchanged() 
     let written_before = "[[bookmark]]\nlabel = \"projects\"\npath = \"/home/user/projects\"\n\n[[bookmark]]\nlabel = \"nginx conf\"\npath = \"/etc/nginx\"\nhost = \"production\"\n";
     fs::write(&path, written_before).unwrap();
 
-    let (loaded, warnings) = load_from(&path).unwrap();
+    let (loaded, warnings) = load_from(&path);
     save_to(&path, &loaded).unwrap();
 
     assert!(warnings.is_empty());
@@ -167,7 +172,7 @@ fn a_bookmark_path_with_a_trailing_slash_loads_as_the_same_folder() {
     let path = dir.path().join("bookmarks.toml");
     fs::write(&path, "[[bookmark]]\nlabel = \"logs\"\npath = \"/var/log/\"\n").unwrap();
 
-    let (loaded, _) = load_from(&path).unwrap();
+    let (loaded, _) = load_from(&path);
 
     assert_eq!(loaded.get(0).unwrap().path, VfsPath::new("/var/log"));
 }

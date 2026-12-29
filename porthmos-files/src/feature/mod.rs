@@ -3,6 +3,7 @@
 //! The engine calls the methods for the user's commands. Results go out as [`Output`]s on the event channel the
 //! feature is built with; reads that must come back first arrive through [`Feature::handle_command`].
 
+mod bookmarks;
 mod count;
 mod fs;
 mod preview;
@@ -13,6 +14,7 @@ mod testing;
 
 use std::{
     fmt::Display,
+    path::PathBuf,
     sync::{Arc, atomic::AtomicU64},
 };
 
@@ -25,6 +27,7 @@ use tokio::sync::mpsc::UnboundedSender;
 pub use fs::StartFolder;
 
 use crate::{
+    bookmarks::{Bookmark, Bookmarks},
     delete_prompt::count::Contents,
     path_completion::Completion,
     preview::Preview,
@@ -57,6 +60,7 @@ pub enum Output {
     Measured { request_id: RequestId, result: Result<Measured, Message> },
     ChecksumProgress { request_id: RequestId, path: VfsPath, bytes_done: u64, bytes_total: u64 },
     Checksummed { request_id: RequestId, path: VfsPath, result: Result<Digest, Message> },
+    Bookmarks(Vec<Bookmark>),
     Notice { severity: Severity, message: Message },
 }
 
@@ -90,6 +94,8 @@ pub struct Setup<E> {
     pub folder_shown: FolderShownSink,
     pub search_max_depth: usize,
     pub search_max_results: usize,
+    pub bookmarks: Bookmarks,
+    pub bookmarks_file: PathBuf,
 }
 
 pub struct Files<E> {
@@ -98,6 +104,8 @@ pub struct Files<E> {
     reporter: Reporter<E>,
     folder_shown: FolderShownSink,
     search: SearchState,
+    bookmarks: Bookmarks,
+    bookmarks_file: PathBuf,
     previews: preview::PreviewSlots,
     properties: properties::PropertiesState,
 }
@@ -114,6 +122,8 @@ impl<E: FilesEvents> Files<E> {
                 max_depth: setup.search_max_depth,
                 max_results: setup.search_max_results,
             },
+            bookmarks: setup.bookmarks,
+            bookmarks_file: setup.bookmarks_file,
             previews: Default::default(),
             properties: Default::default(),
         }
