@@ -20,6 +20,9 @@ pub enum ConfigMigration {
     Failed { from: PathBuf, error: String },
 }
 
+// the module paths these lines had in porthmos-core, so RUST_LOG filters still match
+#[cfg(unix)]
+const LOG_TARGET: &str = "porthmos_core::paths";
 const APP_DIR: &str = "porthmos";
 #[cfg(unix)]
 const LEGACY_APP_DIR: &str = "termconnect";
@@ -150,16 +153,16 @@ impl Paths {
             return ConfigMigration::NothingToMigrate;
         }
         if self.config_dir.exists() {
-            tracing::info!(legacy = %legacy.display(), "both the old and the new config folder exist; using the new one");
+            tracing::info!(target: LOG_TARGET, legacy = %legacy.display(), "both the old and the new config folder exist; using the new one");
             return ConfigMigration::KeptBoth { legacy };
         }
         match std::fs::rename(&legacy, &self.config_dir) {
             Ok(()) => {
-                tracing::info!(from = %legacy.display(), to = %self.config_dir.display(), "moved the old config folder");
+                tracing::info!(target: LOG_TARGET, from = %legacy.display(), to = %self.config_dir.display(), "moved the old config folder");
                 ConfigMigration::Moved { from: legacy, to: self.config_dir.clone() }
             }
             Err(err) => {
-                tracing::warn!(from = %legacy.display(), to = %self.config_dir.display(), "could not move the old config folder, starting with an empty config: {err}");
+                tracing::warn!(target: LOG_TARGET, from = %legacy.display(), to = %self.config_dir.display(), "could not move the old config folder, starting with an empty config: {err}");
                 ConfigMigration::Failed { from: legacy, error: err.to_string() }
             }
         }

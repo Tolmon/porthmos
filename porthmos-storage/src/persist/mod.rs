@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 mod private;
 pub mod writer;
 
-pub(crate) use private::{create_private_dir, private_file_options, restrict_to_owner};
+pub use private::{create_private_dir, private_file_options, restrict_to_owner};
 
 pub enum Loaded<T> {
     Missing,

@@ -53,3 +53,6 @@ fn load_from(path: &Path) -> Result<(Settings, Vec<StartupWarning>)> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, unix))]
+mod migration_tests;

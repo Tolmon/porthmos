@@ -134,30 +134,6 @@ fn without_an_old_folder_nothing_happens() {
     assert_eq!(paths.migrate_legacy_config(), ConfigMigration::NothingToMigrate);
 }
 
-#[cfg(unix)]
-#[test]
-fn a_failed_move_is_reported_and_leaves_an_empty_new_config() {
-    let home = tempfile::tempdir().unwrap();
-    let config_home = home.path().join("config");
-    let paths = paths_with_config_home(&config_home);
-    let old = config_home.join("termconnect");
-    let old_file = saved_connections(&old);
-    fs::set_permissions(&config_home, fs::Permissions::from_mode(0o500)).unwrap();
-    if fs::create_dir(config_home.join("probe")).is_ok() {
-        return;
-    }
-
-    let outcome = paths.migrate_legacy_config();
-    fs::set_permissions(&config_home, fs::Permissions::from_mode(0o700)).unwrap();
-
-    assert!(matches!(&outcome, ConfigMigration::Failed { from, .. } if *from == old));
-    assert!(old_file.exists());
-    assert!(!paths.config_dir.exists());
-    let (settings, warnings) = crate::config::load(&paths).unwrap();
-    assert_eq!(settings, crate::config::Settings::default());
-    assert!(warnings.is_empty());
-}
-
 #[test]
 fn the_state_file_lives_in_the_state_folder() {
     let root = Path::new("/r");
