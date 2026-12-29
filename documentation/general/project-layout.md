@@ -36,6 +36,9 @@ The repository is a Cargo workspace:
   queue, the speed limit and the copy loop. It depends only on the kernel,
   `porthmos-vfs` and `porthmos-i18n`; `porthmos-core` re-exports it as
   `porthmos_core::transfer`.
+- `porthmos-files` — file browsing without the engine or a UI: listing and
+  sorting, previews, comparisons, the external editor rules, delete and
+  properties wording and permission modes. `porthmos-core` re-exports it.
 - `porthmos-feature-settings`, `porthmos-feature-terminal`,
   `porthmos-feature-tunnels` — the engine half of one feature each, used by
   `porthmos-gui`, which plugs the terminal and tunnels ones into the engine.
