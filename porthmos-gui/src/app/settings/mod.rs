@@ -74,7 +74,7 @@ fn no_config_text() -> String {
 }
 
 fn plain_title(action: Action) -> String {
-    action.title().trim_end_matches('\u{2026}').to_string()
+    action.title(&crate::features::Features::actions()).trim_end_matches('\u{2026}').to_string()
 }
 
 fn rules_in(rules: &mut CommandRules, list: RuleList) -> &mut Vec<String> {
@@ -1116,7 +1116,9 @@ impl App {
                 }
             }
             Message::SettingsResetAllPressed => {
-                let changed: Vec<Action> = Action::all().filter(|action| self.shortcuts.is_modified(*action)).collect();
+                let changed: Vec<Action> = Action::all(&crate::features::Features::actions())
+                    .filter(|action| self.shortcuts.is_modified(*action))
+                    .collect();
                 for action in changed {
                     self.reset_shortcut(action);
                 }

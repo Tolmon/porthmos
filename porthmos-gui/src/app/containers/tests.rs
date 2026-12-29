@@ -160,7 +160,7 @@ fn the_show_containers_action_selects_containers() {
     harness.press(Message::ActionRequested(Action::ShowContainers));
 
     assert_eq!(harness.app.workspace(), Workspace::Health(HealthSection::Containers));
-    assert_eq!(Action::ShowContainers.title(), "Show containers");
+    assert_eq!(Action::ShowContainers.title(&crate::features::Features::actions()), "Show containers");
 }
 
 fn log_starts(sent: &[Command]) -> Vec<(u64, LogSource)> {

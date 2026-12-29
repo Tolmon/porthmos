@@ -420,7 +420,7 @@ fn the_show_logs_action_selects_logs() {
 #[test]
 fn show_logs_is_named_titled_and_has_no_default_chord() {
     assert_eq!(Action::ShowLogs.name(), "show_logs");
-    assert_eq!(Action::ShowLogs.title(), "Show logs");
+    assert_eq!(Action::ShowLogs.title(&crate::features::Features::actions()), "Show logs");
     let shortcuts = crate::shortcuts::Shortcuts::default();
     assert!(shortcuts.label_for(Action::ShowLogs).is_none());
 }

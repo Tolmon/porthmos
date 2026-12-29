@@ -129,7 +129,7 @@ impl App {
             if available(self) && (self.workspace.shows_files() || !action.needs_files()) {
                 entries.push(Entry {
                     group: Group::Commands,
-                    label: action.title().to_string(),
+                    label: action.title(&crate::features::Features::actions()),
                     hint: self.shortcuts.label_for(*action).map(|hint| printable(&hint)),
                     target: Target::Command(*action),
                 });
@@ -140,7 +140,7 @@ impl App {
             if self.features.action_available(feature, registered.name) && !action.needs_files() {
                 entries.push(Entry {
                     group: Group::Commands,
-                    label: action.title(),
+                    label: (registered.title)(),
                     hint: self.shortcuts.label_for(action).map(|hint| printable(&hint)),
                     target: Target::Command(action),
                 });
