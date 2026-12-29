@@ -5105,6 +5105,7 @@ dependencies = [
  "keyring-core",
  "porthmos-error",
  "porthmos-i18n",
+ "porthmos-kernel",
  "porthmos-protocol",
  "porthmos-storage",
  "porthmos-vfs",

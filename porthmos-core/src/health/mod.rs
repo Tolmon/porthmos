@@ -1,6 +1,5 @@
-use std::time::Duration;
-
-pub(crate) const PROBE_INTERVAL: Duration = Duration::from_secs(10);
+#[cfg(test)]
+pub(crate) use porthmos_connections::health::PROBE_INTERVAL;
 pub(crate) use porthmos_kernel::tasks::wait_unless_cancelled;
 
 #[cfg(test)]

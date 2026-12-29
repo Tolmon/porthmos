@@ -30,7 +30,7 @@ mod protocol_info;
 pub mod reopen;
 pub mod state;
 pub mod sync;
-mod test_connection;
+use porthmos_connections::test_connection;
 pub mod theme;
 pub mod transfer;
 pub mod update;
