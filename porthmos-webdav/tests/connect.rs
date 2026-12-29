@@ -1,6 +1,7 @@
 mod support;
 
-use porthmos_vfs::{Answer, ErrorKind, Protocol, Question, VfsPath};
+use porthmos_protocol::{Answer, Protocol, Question};
+use porthmos_vfs::{ErrorKind, VfsPath};
 use porthmos_webdav::WebDav;
 use support::{Auth, Options, Quirk, USER};
 
@@ -8,7 +9,7 @@ fn webdav(dir: &tempfile::TempDir) -> WebDav {
     WebDav::new(dir.path().join("known_certificates.toml"))
 }
 
-async fn connect_error(target: porthmos_vfs::Target, answers: Vec<Option<Answer>>) -> (ErrorKind, String) {
+async fn connect_error(target: porthmos_protocol::Target, answers: Vec<Option<Answer>>) -> (ErrorKind, String) {
     let dir = tempfile::tempdir().unwrap();
     let error = webdav(&dir).connect(&target, &mut support::answers(answers)).await.err().unwrap();
     (error.kind(), error.to_string())
@@ -21,7 +22,7 @@ async fn an_open_share_connects_anonymously_and_lists() {
     let dir = tempfile::tempdir().unwrap();
     let mut prompter = support::answers(vec![]);
 
-    let fs = webdav(&dir).connect(&support::target(server.port, "", None), &mut prompter).await.unwrap();
+    let fs = webdav(&dir).connect(&support::target(server.port, "", None), &mut prompter).await.unwrap().fs;
 
     assert!(prompter.asked.is_empty());
     assert_eq!(fs.home().await.unwrap(), VfsPath::new("/"));
@@ -36,7 +37,7 @@ async fn basic_and_digest_accept_the_saved_password_silently() {
         let dir = tempfile::tempdir().unwrap();
         let mut prompter = support::answers(vec![]);
 
-        let fs = webdav(&dir).connect(&support::target(server.port, USER, Some("pw")), &mut prompter).await.unwrap();
+        let fs = webdav(&dir).connect(&support::target(server.port, USER, Some("pw")), &mut prompter).await.unwrap().fs;
 
         assert!(prompter.asked.is_empty(), "{auth:?}");
         fs.read_dir(&VfsPath::new("/")).await.unwrap();
@@ -159,7 +160,7 @@ async fn a_share_that_only_protects_writes_uses_the_saved_password() {
     let dir = tempfile::tempdir().unwrap();
     let mut prompter = support::answers(vec![]);
 
-    let fs = webdav(&dir).connect(&support::target(server.port, USER, Some("pw")), &mut prompter).await.unwrap();
+    let fs = webdav(&dir).connect(&support::target(server.port, USER, Some("pw")), &mut prompter).await.unwrap().fs;
     fs.read_dir(&VfsPath::new("/")).await.unwrap();
     fs.create_dir(&VfsPath::new("/made")).await.unwrap();
 
@@ -173,7 +174,7 @@ async fn the_filesystem_reports_what_the_server_announces() {
     let dir = tempfile::tempdir().unwrap();
 
     let fs =
-        webdav(&dir).connect(&support::target(server.port, "", None), &mut support::answers(vec![])).await.unwrap();
+        webdav(&dir).connect(&support::target(server.port, "", None), &mut support::answers(vec![])).await.unwrap().fs;
 
     let info = fs.server_info().expect("the test server sends a DAV header");
     assert!(info.chars().count() <= 40, "{info}");

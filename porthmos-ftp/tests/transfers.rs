@@ -5,7 +5,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 use porthmos_ftp::Ftp;
-use porthmos_vfs::{FileSystem, Protocol, VfsPath};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::{FileSystem, VfsPath};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 async fn connect_to(server: &support::Server) -> Arc<dyn FileSystem> {
@@ -14,6 +15,7 @@ async fn connect_to(server: &support::Server) -> Arc<dyn FileSystem> {
         .connect(&support::target(server.port, support::USER, Some("pw"), "plain"), &mut support::answers(vec![]))
         .await
         .unwrap()
+        .fs
 }
 
 async fn read_all(fs: &Arc<dyn FileSystem>, path: &str, offset: u64) -> Vec<u8> {

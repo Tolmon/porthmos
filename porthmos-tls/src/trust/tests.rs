@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
-use porthmos_vfs::{Answer, ErrorKind, Prompter, Question, async_trait};
+use porthmos_protocol::{Answer, Prompter, Question};
+use porthmos_vfs::{ErrorKind, async_trait};
 
 use super::*;
 use crate::{CertificateDetails, details};

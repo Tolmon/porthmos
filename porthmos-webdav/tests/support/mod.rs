@@ -21,7 +21,8 @@ use hyper::{
 };
 use hyper_util::rt::TokioIo;
 use md5::{Digest, Md5};
-use porthmos_vfs::{Answer, Prompter, Question, Target, async_trait};
+use porthmos_protocol::{Answer, Prompter, Question, Target};
+use porthmos_vfs::async_trait;
 use tokio::net::TcpListener;
 
 pub const USER: &str = "u";

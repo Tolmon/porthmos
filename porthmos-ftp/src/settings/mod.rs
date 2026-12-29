@@ -1,4 +1,4 @@
-use porthmos_vfs::Target;
+use porthmos_protocol::Target;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Security {
