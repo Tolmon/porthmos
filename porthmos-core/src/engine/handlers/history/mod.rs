@@ -11,7 +11,7 @@ use crate::{
 };
 
 pub(crate) struct HistoryLog {
-    pub(super) store: History,
+    pub(crate) store: History,
     write_warned: bool,
     write_seq: u64,
     clear_tag: Option<u64>,
@@ -20,13 +20,7 @@ pub(crate) struct HistoryLog {
 
 impl HistoryLog {
     pub(crate) fn new(store: History) -> Self {
-        Self {
-            store,
-            write_warned: false,
-            write_seq: 0,
-            clear_tag: None,
-            session_names: Mutex::default(),
-        }
+        Self { store, write_warned: false, write_seq: 0, clear_tag: None, session_names: Mutex::default() }
     }
 
     pub(crate) fn remember_session(&self, session_id: u64, name: String) {

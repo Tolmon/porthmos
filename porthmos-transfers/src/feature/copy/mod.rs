@@ -50,7 +50,8 @@ impl Transfers {
     }
 
     fn start_copy_plan(
-        &mut self, cx: &Context<'_>, session_id: u64, direction: Direction, entries: Vec<Entry>, dest_dir: VfsPath, moving: bool,
+        &mut self, cx: &Context<'_>, session_id: u64, direction: Direction, entries: Vec<Entry>, dest_dir: VfsPath,
+        moving: bool,
     ) {
         let kind = if moving { "move" } else { "copy" };
         let Some((source, destination)) = self.filesystems_for(cx, session_id, direction) else {
@@ -85,8 +86,7 @@ impl Transfers {
                 let (entries, skipped_selected) =
                     if moving { without_symlinks(source.as_ref(), entries).await? } else { (entries, 0) };
                 let outcome =
-                    crate::plan::plan_copy(source.as_ref(), destination.as_ref(), entries, &dest_dir, &cancel)
-                        .await?;
+                    crate::plan::plan_copy(source.as_ref(), destination.as_ref(), entries, &dest_dir, &cancel).await?;
                 Ok::<_, ProtocolError>((outcome, skipped_selected))
             }
             .await;
@@ -341,7 +341,9 @@ impl Transfers {
                     );
                 }
             }
-            TransferEvent::PartialsRemoved { session_id } => self.refresh_destination(cx, session_id, Direction::Upload),
+            TransferEvent::PartialsRemoved { session_id } => {
+                self.refresh_destination(cx, session_id, Direction::Upload)
+            }
             TransferEvent::PlanCancelled { batch_id, session_id, direction } => {
                 self.clear_planning(cx, batch_id);
                 let verb = self.verb_of(batch_id);
@@ -381,7 +383,8 @@ impl Transfers {
             return;
         };
         match answers {
-            Some(answers) => self.apply_plan_ready(cx, 
+            Some(answers) => self.apply_plan_ready(
+                cx,
                 review.batch_id,
                 review.session_id,
                 review.direction,

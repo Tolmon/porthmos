@@ -282,7 +282,7 @@ fn a_profile_whose_protocol_is_missing_fails_with_a_clear_message() {
 }
 
 fn enqueue(t: &mut TestEngine, session: u64, name: &str) -> u64 {
-    t.engine.transfers.enqueue(
+    t.engine.tx_mut().transfers.enqueue(
         session,
         Direction::Upload,
         VfsPath::from(format!("/local/{name}")),
@@ -332,9 +332,9 @@ fn disconnecting_a_session_fails_its_queued_jobs_with_one_aggregated_notificatio
 
     t.engine.disconnect(session);
 
-    assert!(matches!(t.engine.transfers.get(job_a).unwrap().status, JobStatus::Failed(_)));
-    assert!(matches!(t.engine.transfers.get(job_b).unwrap().status, JobStatus::Failed(_)));
-    assert_eq!(t.engine.transfers.get(other_session_job).unwrap().status, JobStatus::Queued);
+    assert!(matches!(t.engine.tx().transfers.get(job_a).unwrap().status, JobStatus::Failed(_)));
+    assert!(matches!(t.engine.tx().transfers.get(job_b).unwrap().status, JobStatus::Failed(_)));
+    assert_eq!(t.engine.tx().transfers.get(other_session_job).unwrap().status, JobStatus::Queued);
     let messages = messages(&mut t);
     let transfer_messages: Vec<&String> =
         messages.iter().filter(|m| m.contains("transfer") && m.contains("disconnected")).collect();
@@ -347,7 +347,7 @@ fn disconnecting_a_session_counts_its_active_jobs_in_the_aggregated_notification
     let mut t = test_engine();
     let (session, _) = t.add_session("test");
     let active = enqueue(&mut t, session, "a.txt");
-    t.engine.transfers.get_mut(active).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().transfers.get_mut(active).unwrap().status = JobStatus::InProgress;
     enqueue(&mut t, session, "b.txt");
 
     t.engine.disconnect(session);
@@ -361,7 +361,7 @@ fn disconnecting_a_session_counts_its_active_jobs_in_the_aggregated_notification
 fn disconnecting_a_session_counts_its_scans_in_the_aggregated_notification() {
     let mut t = test_engine();
     let (session, _) = t.add_session("test");
-    t.engine.work.planning.push(PlanningScan {
+    t.engine.tx_mut().work.planning.push(PlanningScan {
         batch_id: 0,
         session_id: session,
         direction: Direction::Upload,
@@ -380,7 +380,7 @@ fn disconnecting_a_session_counts_its_scans_in_the_aggregated_notification() {
 fn disconnecting_drops_that_sessions_waiting_copies_and_counts_them() {
     let mut t = test_engine();
     let (session, _) = t.add_session("test");
-    let batch_id = t.engine.transfers.start_batch("copy".to_string());
+    let batch_id = t.engine.tx_mut().transfers.start_batch("copy".to_string());
     let mut conflicting = crate::transfer::plan::PlannedFile {
         source: VfsPath::from("/local/a.txt"),
         destination: VfsPath::from("/remote/a.txt"),
@@ -408,7 +408,7 @@ fn disconnecting_drops_that_sessions_waiting_copies_and_counts_them() {
 
     t.engine.disconnect(session);
 
-    assert!(t.engine.work.reviews.is_empty());
+    assert!(t.engine.tx_mut().work.reviews.is_empty());
     let events = t.drain();
     assert!(
         events
@@ -452,8 +452,8 @@ async fn disconnecting_during_a_copy_cancels_it_and_late_results_do_not_bring_it
     let messages = messages(&mut t);
     assert!(messages.iter().any(|m| m == "1 transfer cancelled \u{2014} session disconnected"), "{messages:?}");
     assert!(t.engine.book.sessions.is_empty());
-    assert_eq!(t.engine.transfers.jobs().count(), 0);
-    assert!(t.engine.work.planning.is_empty());
+    assert_eq!(t.engine.tx().transfers.jobs().count(), 0);
+    assert!(t.engine.tx().work.planning.is_empty());
     assert!(t.engine.snapshot().active.is_empty());
 }
 

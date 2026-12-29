@@ -16,8 +16,8 @@ use crate::{
     sync::{
         OptionsConflict, SyncAction, SyncDirection, SyncOptions, SyncPlan, SyncReason,
         run::{
-            DeletionReport, PendingDeletion, create_folders, delete_mirrored, deleted_summary, empty_folder_destination,
-            missing_folders, planned_file, scan_plan, unreadable_folders_notice,
+            DeletionReport, PendingDeletion, create_folders, delete_mirrored, deleted_summary,
+            empty_folder_destination, missing_folders, planned_file, scan_plan, unreadable_folders_notice,
         },
     },
 };
@@ -87,7 +87,10 @@ impl Transfers {
                 Ok(None) => TransferEvent::SyncCancelled { batch_id },
                 Err(err) => {
                     tracing::debug!("{err:?}");
-                    TransferEvent::SyncFailed { batch_id, message: Message::with_cause(i18n::text("sync.failed"), &err) }
+                    TransferEvent::SyncFailed {
+                        batch_id,
+                        message: Message::with_cause(i18n::text("sync.failed"), &err),
+                    }
                 }
             };
             send(&internal, event);
@@ -222,7 +225,9 @@ impl Transfers {
         }
     }
 
-    fn pending_deletion(&self, cx: &Context<'_>, plan: &SyncPlan, files: Vec<VfsPath>, folders: Vec<VfsPath>) -> Option<PendingDeletion> {
+    fn pending_deletion(
+        &self, cx: &Context<'_>, plan: &SyncPlan, files: Vec<VfsPath>, folders: Vec<VfsPath>,
+    ) -> Option<PendingDeletion> {
         if files.is_empty() && folders.is_empty() {
             return None;
         }
@@ -258,7 +263,11 @@ impl Transfers {
             let report = delete_mirrored(&pending).await;
             let (files, folders, root) = (report.files, report.folders, &pending.target_root);
             if let Some(trail) = &trail {
-                trail("sync_delete", report.failure.is_none(), &format!("{files} files and {folders} folders under {root}"));
+                trail(
+                    "sync_delete",
+                    report.failure.is_none(),
+                    &format!("{files} files and {folders} folders under {root}"),
+                );
             }
             // the only trace when the engine is stopping and the result below is lost
             tracing::info!("mirror delete removed {files} files and {folders} folders under {root}");
@@ -273,10 +282,9 @@ impl Transfers {
             Some((path, err)) => {
                 let message = match location {
                     Location::Local => Message::new(format!("{path}: {err}")),
-                    Location::Session(_) => Message::with_cause(
-                        i18n::text_with("sync.unable_delete", &[("path", &path.to_string())]),
-                        err,
-                    ),
+                    Location::Session(_) => {
+                        Message::with_cause(i18n::text_with("sync.unable_delete", &[("path", &path.to_string())]), err)
+                    }
                 };
                 tracing::debug!("{err:?}");
                 cx.report(Severity::Error, message);
@@ -309,7 +317,8 @@ impl Transfers {
     }
 
     fn start_sync_batch(
-        &mut self, cx: &Context<'_>, plan: &SyncPlan, direction: Direction, files: Vec<PlannedFile>, empty_folders: &BTreeSet<VfsPath>,
+        &mut self, cx: &Context<'_>, plan: &SyncPlan, direction: Direction, files: Vec<PlannedFile>,
+        empty_folders: &BTreeSet<VfsPath>,
     ) -> Option<u64> {
         let remote = Self::file_system(cx, plan.session)?;
         let (target_fs, target_root, arrow) = match direction {
@@ -342,7 +351,10 @@ impl Transfers {
                 Ok(false) => TransferEvent::SyncCancelled { batch_id },
                 Err(err) => {
                     tracing::debug!("{err:?}");
-                    TransferEvent::SyncFailed { batch_id, message: Message::with_cause(i18n::text("sync.failed"), &err) }
+                    TransferEvent::SyncFailed {
+                        batch_id,
+                        message: Message::with_cause(i18n::text("sync.failed"), &err),
+                    }
                 }
             };
             send(&internal, event);

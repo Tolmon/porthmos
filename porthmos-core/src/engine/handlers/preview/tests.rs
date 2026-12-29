@@ -233,7 +233,7 @@ async fn previewing_does_not_touch_the_transfer_queue_or_publish_notices() {
 
     let events = t.drain();
     assert!(events.iter().all(|event| matches!(event, Event::PreviewReady { .. })), "{events:?}");
-    assert_eq!(t.engine.transfers.jobs().count(), 0);
+    assert_eq!(t.engine.tx().transfers.jobs().count(), 0);
 }
 
 #[tokio::test]

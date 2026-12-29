@@ -10,6 +10,8 @@ mod publish;
 mod record;
 mod reorder;
 mod syncing;
+#[cfg(test)]
+mod testing;
 mod unfinished;
 
 use std::{
@@ -24,7 +26,7 @@ use porthmos_vfs::FileSystem;
 
 pub use moves::{MoveBatch, REMOVE_MOVED_FOLDERS};
 pub use syncing::SyncState;
-pub use unfinished::{SavedLoad, SavedStore, UnfinishedSaves, interrupted_reason};
+pub use unfinished::{SavedLoad, SavedStore, UNFINISHED_PROGRESS_SAVE, UnfinishedSaves, interrupted_reason};
 
 use crate::{
     Direction, JobStatus, Message, TransferOutcome, TransferQueue, TransferSnapshot,
@@ -48,23 +50,74 @@ pub enum Output {
 
 /// What the feature's own tasks report back.
 pub enum TransferEvent {
-    Progress { id: u64, transferred: u64 },
-    Finished { id: u64, outcome: TransferOutcome },
-    Failed { id: u64, message: Message },
-    PlanReady { batch_id: u64, session_id: u64, direction: Direction, plan: DirectoryPlan },
-    PlanFailed { batch_id: u64, message: Message },
-    PlanCancelled { batch_id: u64, session_id: u64, direction: Direction },
-    PartialsRemoved { session_id: u64 },
-    TimesNotKept { id: u64 },
-    PermissionsNotKept { id: u64 },
-    SourceRemoved { id: u64 },
-    SourceRemovalFailed { id: u64, message: Message },
-    SourceRemovalCancelled { id: u64 },
-    MovedFoldersRemoved { session_id: u64, direction: Direction, removed: usize },
-    SyncPlanReady { batch_id: u64, plan: SyncPlan },
-    SyncCancelled { batch_id: u64 },
-    SyncFailed { batch_id: u64, message: Message },
-    SyncFoldersReady { batch_id: u64, session_id: u64, direction: Direction, plan: DirectoryPlan },
+    Progress {
+        id: u64,
+        transferred: u64,
+    },
+    Finished {
+        id: u64,
+        outcome: TransferOutcome,
+    },
+    Failed {
+        id: u64,
+        message: Message,
+    },
+    PlanReady {
+        batch_id: u64,
+        session_id: u64,
+        direction: Direction,
+        plan: DirectoryPlan,
+    },
+    PlanFailed {
+        batch_id: u64,
+        message: Message,
+    },
+    PlanCancelled {
+        batch_id: u64,
+        session_id: u64,
+        direction: Direction,
+    },
+    PartialsRemoved {
+        session_id: u64,
+    },
+    TimesNotKept {
+        id: u64,
+    },
+    PermissionsNotKept {
+        id: u64,
+    },
+    SourceRemoved {
+        id: u64,
+    },
+    SourceRemovalFailed {
+        id: u64,
+        message: Message,
+    },
+    SourceRemovalCancelled {
+        id: u64,
+    },
+    MovedFoldersRemoved {
+        session_id: u64,
+        direction: Direction,
+        removed: usize,
+    },
+    SyncPlanReady {
+        batch_id: u64,
+        plan: SyncPlan,
+    },
+    SyncCancelled {
+        batch_id: u64,
+    },
+    SyncFailed {
+        batch_id: u64,
+        message: Message,
+    },
+    SyncFoldersReady {
+        batch_id: u64,
+        session_id: u64,
+        direction: Direction,
+        plan: DirectoryPlan,
+    },
     SyncDeleted(syncing::Deleted),
     /// The pause between two published snapshots is over.
     PublishDue,

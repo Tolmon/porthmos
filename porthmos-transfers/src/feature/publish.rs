@@ -67,13 +67,21 @@ impl Transfers {
         self.work.transfers_dirty = true;
         if !self.work.flush_pending {
             self.work.flush_pending = true;
-            let wait = interval.saturating_sub(since.unwrap_or_default());
+            let wait = self.flush_deadline().map_or(interval, |due| due.saturating_duration_since(Instant::now()));
             let outbox = cx.outbox();
             cx.tasks().spawn("publish-transfers", Scope::Background, move |_| async move {
                 tokio::time::sleep(wait).await;
                 send(&outbox, TransferEvent::PublishDue);
             });
         }
+    }
+
+    /// When the throttled snapshot is due, if one is waiting.
+    pub fn flush_deadline(&self) -> Option<Instant> {
+        if !self.work.transfers_dirty {
+            return None;
+        }
+        self.work.last_progress_publish.map(|published_at| published_at + self.work.publish_interval)
     }
 
     pub(super) fn publish_due(&mut self, cx: &Context<'_>) {

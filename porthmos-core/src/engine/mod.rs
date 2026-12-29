@@ -31,6 +31,8 @@ pub use features::ListedContainers;
 use host::Host;
 use porthmos_kernel::Feature;
 use porthmos_protocol::Protocol;
+#[cfg(test)]
+pub(crate) use porthmos_transfers::feature::{ConflictReview, PlanningScan};
 use porthmos_transfers::feature::{TransferEvent, Transfers};
 use porthmos_vfs::{Environment, FileSystem, VfsPath};
 use prompter::PendingQuestions;
@@ -386,17 +388,18 @@ impl Engine {
             });
         });
         let reporter = Reporter::new(events.clone());
-        let agent_run = handlers::AgentRun::new(parts.secrets.clone(), reporter.clone(), &parts.paths.state_dir);
+        let host = Host::new(parts.paths, parts.env, parts.protocols, parts.local_fs);
+        let agent_run = handlers::AgentRun::new(parts.secrets.clone(), reporter.clone(), &host.paths.state_dir);
         let transfer = Transfers::new(porthmos_transfers::feature::Setup {
-            local_fs: parts.local_fs.clone(),
-            store: Box::new(crate::transfer::saved::FileStore::new(parts.paths.clone())),
-            clock: chrono::Utc::now,
+            local_fs: host.local_fs.clone(),
+            store: Box::new(crate::transfer::saved::FileStore::new(host.paths.clone())),
+            clock: host.clock,
             publish_interval: parts.publish_interval,
             max_parallel: parts.transfers.max_parallel,
             on_conflict: parts.transfers.on_conflict,
         });
         Self {
-            host: Host::new(parts.paths, parts.env, parts.protocols, parts.local_fs),
+            host,
             events,
             internal,
             tasks,
@@ -632,13 +635,19 @@ impl Engine {
             Command::Measure { request_id, location, paths } => self.measure(request_id, location, paths),
             Command::Checksum { request_id, location, paths } => self.checksum(request_id, location, paths),
             Command::CancelProperties { request_id } => self.cancel_properties(request_id),
-            Command::Copy { from, entries, to, dest_dir } => self.with_transfers(|t, cx| t.copy(cx, from, entries, to, dest_dir)),
-            Command::Move { from, entries, to, dest_dir } => self.with_transfers(|t, cx| t.move_entries(cx, from, entries, to, dest_dir)),
+            Command::Copy { from, entries, to, dest_dir } => {
+                self.with_transfers(|t, cx| t.copy(cx, from, entries, to, dest_dir))
+            }
+            Command::Move { from, entries, to, dest_dir } => {
+                self.with_transfers(|t, cx| t.move_entries(cx, from, entries, to, dest_dir))
+            }
             Command::SetSpeedLimit { bytes_per_second } => self.set_speed_limit(bytes_per_second),
             Command::Preview { request_id, location, path } => self.preview_now(request_id, location, path),
             Command::PreviewHint { request_id, location, path } => self.hint_preview(request_id, location, path),
             Command::CancelPreview { slot } => self.cancel_preview(slot),
-            Command::ResolveConflicts { batch_id, answers } => self.with_transfers(|t, cx| t.resolve_conflicts(cx, batch_id, answers)),
+            Command::ResolveConflicts { batch_id, answers } => {
+                self.with_transfers(|t, cx| t.resolve_conflicts(cx, batch_id, answers))
+            }
             Command::CancelAllTransfers => {
                 self.cancel_edit_downloads();
                 self.with_transfers(|t, cx| t.cancel_all_copies(cx));
@@ -850,7 +859,6 @@ impl Engine {
             Location::Session(id) => self.book.sessions.get(&id).map(|session| session.fs.clone()),
         }
     }
-
 }
 
 fn is_progress(envelope: &porthmos_kernel::Envelope) -> bool {
@@ -862,3 +870,6 @@ pub(crate) mod testing;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod transfer_tests;

@@ -22,11 +22,15 @@ pub struct MoveBatch {
 }
 
 impl Transfers {
-    pub fn move_entries(&mut self, cx: &Context<'_>, from: Location, entries: Vec<Entry>, to: Location, dest_dir: VfsPath) {
+    pub fn move_entries(
+        &mut self, cx: &Context<'_>, from: Location, entries: Vec<Entry>, to: Location, dest_dir: VfsPath,
+    ) {
         self.copy_or_move(cx, from, entries, to, dest_dir, true);
     }
 
-    pub fn vet_move(&self, cx: &Context<'_>, session_id: u64, files: Vec<PlannedFile>) -> (Vec<PlannedFile>, HashSet<VfsPath>) {
+    pub fn vet_move(
+        &self, cx: &Context<'_>, session_id: u64, files: Vec<PlannedFile>,
+    ) -> (Vec<PlannedFile>, HashSet<VfsPath>) {
         let on_this_computer =
             cx.session(session_id).and_then(|found| found.open).is_some_and(|open| is_loopback(&open.host));
         let (onto_themselves, files): (Vec<PlannedFile>, Vec<PlannedFile>) = if on_this_computer {
@@ -183,11 +187,7 @@ impl Transfers {
         let internal = cx.outbox();
         cx.tasks().spawn(REMOVE_MOVED_FOLDERS, Scope::Background, move |_| async move {
             let removed = remove_emptied_directories(source.as_ref(), &roots).await;
-            send(&internal, TransferEvent::MovedFoldersRemoved {
-                session_id,
-                direction,
-                removed,
-            });
+            send(&internal, TransferEvent::MovedFoldersRemoved { session_id, direction, removed });
         });
     }
 

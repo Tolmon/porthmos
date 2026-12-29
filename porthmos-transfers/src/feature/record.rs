@@ -18,6 +18,11 @@ pub(super) struct Recorded {
 }
 
 impl Transfers {
+    /// No row is remembered as recorded.
+    pub fn records_nothing(&self) -> bool {
+        self.recorded.recorded.is_empty() && self.recorded.counted.is_empty()
+    }
+
     pub(super) fn skip_recording(&mut self, kind: RowKind) {
         self.recorded.recorded.insert(kind);
     }

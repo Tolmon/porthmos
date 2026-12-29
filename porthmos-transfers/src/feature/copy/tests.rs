@@ -1,3 +1,4 @@
+use porthmos_kernel::{Location, Severity, tasks::Scope};
 use std::{collections::HashMap, sync::Arc};
 
 use porthmos_lfs::from_os_path;
@@ -7,9 +8,8 @@ use porthmos_vfs::testing::FakeFs;
 
 use super::*;
 use crate::{
-    engine::testing::{TestEngine, test_engine},
-    tasks::Scope,
-    transfer::{
+    feature::testing::{Event, TestEngine, test_engine},
+    {
         conflicts::ConflictPolicy,
         plan::{ExistingFile, PlannedFile},
         rows::RowState,
@@ -93,6 +93,98 @@ fn local_entry(t: &TestEngine, name: &str, is_dir: bool) -> Entry {
         permissions: None,
         ..Default::default()
     }
+}
+
+fn conflict_file(name: &str, existing: bool) -> PlannedFile {
+    let mut file = planned(&format!("/local/{name}"), &format!("/remote/{name}"), 1);
+    file.existing = existing.then_some(ExistingFile { size: 2, modified: None, is_dir: false });
+    file
+}
+
+fn queued_remote_paths(t: &TestEngine) -> Vec<String> {
+    t.engine.transfers.jobs().map(|job| job.remote_path.clone()).collect()
+}
+
+fn review(t: &mut TestEngine, files: Vec<PlannedFile>) -> u64 {
+    let batch_id = t.engine.transfers.start_batch("copy".to_string());
+    t.engine.review_or_apply_plan(batch_id, 1, Direction::Upload, plan(files));
+    batch_id
+}
+
+fn add_job(t: &mut TestEngine, name: &str, batch_id: Option<u64>, status: JobStatus) -> u64 {
+    let id = enqueue_job(t, 999, name, batch_id);
+    t.engine.transfers.get_mut(id).unwrap().status = status;
+    id
+}
+
+fn batch_error_after_failing_two_files(cause: crate::Message) -> String {
+    let mut t = test_engine();
+    let batch = t.engine.transfers.start_batch("pair".to_string());
+    let ids: Vec<u64> = (0..2).map(|n| enqueue_job(&mut t, 999, &format!("f{n}.txt"), Some(batch))).collect();
+    for id in &ids {
+        mark_active(&mut t, *id);
+        t.engine.transfers.get_mut(*id).unwrap().attempts = 3;
+    }
+    t.drain();
+    for id in &ids {
+        t.engine.handle_transfer_event(TransferEvent::Failed { id: *id, message: cause.clone() });
+    }
+    let errors: Vec<String> = t
+        .notices()
+        .into_iter()
+        .filter(|(severity, _)| *severity == Severity::Error)
+        .map(|(_, message)| message)
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    errors.into_iter().next().unwrap()
+}
+
+fn kept_times(t: &TestEngine, batch_id: u64) -> Vec<Option<u64>> {
+    t.engine.transfers.jobs_of(RowKind::Batch(batch_id)).into_iter().map(|job| job.modified).collect()
+}
+
+fn upload_two_files_preserving_times(t: &mut TestEngine, remote: &FakeFs, session: u64) {
+    remote.dir("/upload");
+    std::fs::write(t.dir.path().join("a.txt"), b"alpha").unwrap();
+    std::fs::write(t.dir.path().join("b.txt"), b"bravo").unwrap();
+    let batch_id = t.engine.transfers.start_batch("sync".to_string());
+    let mut first = planned("/local/a.txt", "/upload/a.txt", 5);
+    first.source = from_os_path(&t.dir.path().join("a.txt"));
+    first.source_modified = Some(1_000);
+    let mut second = planned("/local/b.txt", "/upload/b.txt", 5);
+    second.source = from_os_path(&t.dir.path().join("b.txt"));
+    second.source_modified = Some(2_000);
+
+    t.engine.apply_plan_ready(batch_id, session, Direction::Upload, plan(vec![first, second]), &[], true);
+}
+
+async fn finish_every_job(t: &mut TestEngine) {
+    while t.engine.transfers.jobs().any(|job| job.status != JobStatus::Completed) {
+        assert!(t.engine.transfers.jobs().all(|job| !matches!(job.status, JobStatus::Failed(_))));
+        t.run_internal().await;
+    }
+}
+
+fn time_warnings(t: &mut TestEngine) -> Vec<String> {
+    t.notices()
+        .into_iter()
+        .filter(|(severity, message)| *severity == Severity::Warning && message.contains("modification times"))
+        .map(|(_, message)| message)
+        .collect()
+}
+
+fn permission_warnings(t: &mut TestEngine) -> Vec<String> {
+    t.notices()
+        .into_iter()
+        .filter(|(severity, message)| *severity == Severity::Warning && message.contains("permissions"))
+        .map(|(_, message)| message)
+        .collect()
+}
+
+#[cfg(unix)]
+fn set_local_mode(t: &TestEngine, name: &str, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(t.dir.path().join(name), std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
 #[test]
@@ -329,7 +421,7 @@ fn cancel_all_copies_sets_every_scans_flag_and_leaves_them_tracked() {
     t.engine.cancel_all_copies();
 
     let batches: Vec<u64> = t.engine.work.planning.iter().map(|scan| scan.batch_id).collect();
-    assert!(batches.into_iter().all(|batch| t.engine.tasks.take_cancelled(Scope::Planning(batch))));
+    assert!(batches.into_iter().all(|batch| t.engine.world.tasks.take_cancelled(Scope::Planning(batch))));
     assert_eq!(t.engine.work.planning.len(), 2);
 }
 
@@ -344,8 +436,8 @@ fn cancel_all_copies_stops_scans_and_the_active_batch_together() {
 
     t.engine.cancel_all_copies();
 
-    assert!(t.engine.tasks.take_cancelled(Scope::Planning(100)));
-    assert!(t.engine.tasks.take_cancelled(Scope::Transfer(active)));
+    assert!(t.engine.world.tasks.take_cancelled(Scope::Planning(100)));
+    assert!(t.engine.world.tasks.take_cancelled(Scope::Transfer(active)));
     assert_eq!(t.engine.transfers.get(queued).unwrap().status, JobStatus::Cancelled);
 }
 
@@ -367,7 +459,7 @@ fn fill_transfer_slots_fails_every_job_whose_session_is_gone_without_starting_an
     t.engine.fill_transfer_slots();
 
     assert!(jobs.iter().all(|id| matches!(t.engine.transfers.get(*id).unwrap().status, JobStatus::Failed(_))));
-    assert!(!t.engine.tasks.take_cancelled(Scope::Transfer(jobs[0])));
+    assert!(!t.engine.world.tasks.take_cancelled(Scope::Transfer(jobs[0])));
     assert_eq!(t.engine.transfers.active_count(), 0);
 }
 
@@ -384,8 +476,8 @@ fn cancel_all_copies_flags_every_active_job_and_cancels_every_queued_job() {
 
     t.engine.cancel_all_copies();
 
-    assert!(t.engine.tasks.take_cancelled(Scope::Transfer(first_active)));
-    assert!(t.engine.tasks.take_cancelled(Scope::Transfer(second_active)));
+    assert!(t.engine.world.tasks.take_cancelled(Scope::Transfer(first_active)));
+    assert!(t.engine.world.tasks.take_cancelled(Scope::Transfer(second_active)));
     assert_eq!(t.engine.transfers.get(queued_in_batch).unwrap().status, JobStatus::Cancelled);
     assert_eq!(t.engine.transfers.get(queued_loose).unwrap().status, JobStatus::Cancelled);
     assert_eq!(t.engine.transfers.get(first_active).unwrap().status, JobStatus::InProgress);
@@ -415,8 +507,8 @@ fn cancel_session_transfers_flags_only_that_sessions_jobs_and_scans() {
     let flagged = t.engine.cancel_session_transfers(1);
 
     assert_eq!(flagged, 2);
-    assert!(t.engine.tasks.take_cancelled(Scope::Transfer(mine)));
-    assert!(t.engine.tasks.take_cancelled(Scope::Planning(7)));
+    assert!(t.engine.world.tasks.take_cancelled(Scope::Transfer(mine)));
+    assert!(t.engine.world.tasks.take_cancelled(Scope::Planning(7)));
 }
 
 #[test]
@@ -429,8 +521,8 @@ fn cancel_session_transfers_leaves_other_sessions_alone() {
     let flagged = t.engine.cancel_session_transfers(1);
 
     assert_eq!(flagged, 0);
-    assert!(!t.engine.tasks.take_cancelled(Scope::Transfer(theirs)));
-    assert!(!t.engine.tasks.take_cancelled(Scope::Planning(7)));
+    assert!(!t.engine.world.tasks.take_cancelled(Scope::Transfer(theirs)));
+    assert!(!t.engine.world.tasks.take_cancelled(Scope::Planning(7)));
 }
 
 #[test]
@@ -440,13 +532,13 @@ fn a_finished_event_forgets_only_its_own_cancel_mark() {
     let second = enqueue_job(&mut t, 1, "b.txt", None);
     mark_active(&mut t, first);
     mark_active(&mut t, second);
-    t.engine.tasks.cancel(Scope::Transfer(first));
-    t.engine.tasks.cancel(Scope::Transfer(second));
+    t.engine.world.tasks.cancel(Scope::Transfer(first));
+    t.engine.world.tasks.cancel(Scope::Transfer(second));
 
     t.engine.handle_transfer_event(TransferEvent::Finished { id: first, outcome: TransferOutcome::Completed });
 
-    assert!(!t.engine.tasks.take_cancelled(Scope::Transfer(first)));
-    assert!(t.engine.tasks.take_cancelled(Scope::Transfer(second)));
+    assert!(!t.engine.world.tasks.take_cancelled(Scope::Transfer(first)));
+    assert!(t.engine.world.tasks.take_cancelled(Scope::Transfer(second)));
 }
 
 #[test]
@@ -458,7 +550,7 @@ fn a_failed_event_consumes_its_cancel_mark_and_requeues_within_the_retry_limit()
 
     t.engine.handle_transfer_event(TransferEvent::Failed { id: job, message: "Transfer failed: a.txt".into() });
 
-    assert!(!t.engine.tasks.take_cancelled(Scope::Transfer(job)));
+    assert!(!t.engine.world.tasks.take_cancelled(Scope::Transfer(job)));
     assert!(
         matches!(t.engine.transfers.get(job).unwrap().status, JobStatus::Failed(ref reason) if reason == "session disconnected")
     );
@@ -469,7 +561,7 @@ fn a_cancelled_job_that_ends_in_an_error_is_not_retried() {
     let mut t = test_engine();
     let job = enqueue_job(&mut t, 999, "a.txt", None);
     mark_active(&mut t, job);
-    t.engine.tasks.cancel(Scope::Transfer(job));
+    t.engine.world.tasks.cancel(Scope::Transfer(job));
 
     t.engine.handle_transfer_event(TransferEvent::Failed { id: job, message: "Transfer failed: a.txt".into() });
 
@@ -596,46 +688,6 @@ fn a_ready_plan_keeps_its_label_only_when_it_has_files() {
 }
 
 #[test]
-fn progress_events_update_the_job_and_are_published_at_most_every_interval() {
-    let mut t = test_engine();
-    t.engine.work.publish_interval = std::time::Duration::from_secs(30);
-    let job = enqueue_job(&mut t, 1, "a.txt", None);
-    mark_active(&mut t, job);
-    t.engine.publish_transfers();
-    t.drain();
-
-    t.engine.handle_internal(Internal::Transfer(TransferEvent::Progress { id: job, transferred: 5 }));
-    t.engine.handle_internal(Internal::Transfer(TransferEvent::Progress { id: job, transferred: 10 }));
-
-    assert_eq!(t.engine.transfers.get(job).unwrap().transferred_bytes, 10);
-    let snapshots = t.drain().into_iter().filter(|event| matches!(event, Event::TransfersChanged(_))).count();
-    assert_eq!(snapshots, 0, "progress right after a publish is held back");
-    t.engine
-        .handle_internal(Internal::Transfer(TransferEvent::Finished { id: job, outcome: TransferOutcome::Completed }));
-    assert!(t.engine.flush_deadline().is_some(), "the finish is published by the trailing flush");
-    t.engine.publish_transfers();
-    assert!(
-        t.drain().iter().any(|event| matches!(event, Event::TransfersChanged(snapshot) if snapshot.active.is_empty()))
-    );
-}
-
-fn conflict_file(name: &str, existing: bool) -> PlannedFile {
-    let mut file = planned(&format!("/local/{name}"), &format!("/remote/{name}"), 1);
-    file.existing = existing.then_some(ExistingFile { size: 2, modified: None, is_dir: false });
-    file
-}
-
-fn queued_remote_paths(t: &TestEngine) -> Vec<String> {
-    t.engine.transfers.jobs().map(|job| job.remote_path.clone()).collect()
-}
-
-fn review(t: &mut TestEngine, files: Vec<PlannedFile>) -> u64 {
-    let batch_id = t.engine.transfers.start_batch("copy".to_string());
-    t.engine.review_or_apply_plan(batch_id, 1, Direction::Upload, plan(files));
-    batch_id
-}
-
-#[test]
 fn a_plan_without_conflicts_is_queued_without_a_prompt() {
     let mut t = test_engine();
 
@@ -751,12 +803,6 @@ fn a_waiting_copy_shows_on_the_transfers_screen() {
     assert_eq!(rows[0].label, "copy");
 }
 
-fn add_job(t: &mut TestEngine, name: &str, batch_id: Option<u64>, status: JobStatus) -> u64 {
-    let id = enqueue_job(t, 999, name, batch_id);
-    t.engine.transfers.get_mut(id).unwrap().status = status;
-    id
-}
-
 #[test]
 fn cancel_on_a_batch_row_cancels_only_that_batch() {
     let mut t = test_engine();
@@ -770,7 +816,7 @@ fn cancel_on_a_batch_row_cancels_only_that_batch() {
     t.engine.cancel_row(RowKind::Batch(batch));
 
     assert_eq!(t.engine.transfers.get(queued).unwrap().status, JobStatus::Cancelled);
-    assert!(t.engine.tasks.take_cancelled(Scope::Transfer(running)));
+    assert!(t.engine.world.tasks.take_cancelled(Scope::Transfer(running)));
     assert_eq!(t.engine.transfers.get(running).unwrap().status, JobStatus::InProgress);
     assert_eq!(t.engine.transfers.get(completed).unwrap().status, JobStatus::Completed);
     assert_eq!(t.engine.transfers.get(other).unwrap().status, JobStatus::Queued);
@@ -784,8 +830,8 @@ fn cancel_on_a_scan_row_flags_only_that_scan() {
 
     t.engine.cancel_row(RowKind::Scan(2));
 
-    assert!(!t.engine.tasks.take_cancelled(Scope::Planning(1)));
-    assert!(t.engine.tasks.take_cancelled(Scope::Planning(2)));
+    assert!(!t.engine.world.tasks.take_cancelled(Scope::Planning(1)));
+    assert!(t.engine.world.tasks.take_cancelled(Scope::Planning(2)));
 }
 
 #[test]
@@ -831,52 +877,6 @@ fn retry_on_a_disconnected_session_shows_one_warning_and_leaves_the_files() {
     assert_eq!(t.notices(), vec![(Severity::Warning, "Can't retry: reconnect to unknown first".to_string())]);
 }
 
-fn failed_partial_upload(t: &mut TestEngine, session_id: u64, name: &str) -> u64 {
-    let id = enqueue_job(t, session_id, name, None);
-    let mut job = t.engine.transfers.get_mut(id).unwrap();
-    job.status = JobStatus::Failed("session closed".into());
-    job.transferred_bytes = 5;
-    id
-}
-
-#[tokio::test]
-async fn retry_moves_a_failed_job_onto_the_reconnected_session_and_resumes_it() {
-    let mut t = test_engine();
-    let (old_session, _) = t.add_session("alpha");
-    let failed = failed_partial_upload(&mut t, old_session, "big.bin");
-    t.engine.disconnect(old_session);
-    let (new_session, _) = t.add_session("alpha");
-    assert_ne!(old_session, new_session);
-
-    t.engine.retry_row(RowKind::Single(failed));
-
-    let job = t.engine.transfers.get(failed).unwrap();
-    assert_eq!(job.session_id, new_session);
-    assert!(job.resume);
-    assert!(matches!(job.status, JobStatus::Queued | JobStatus::InProgress), "{:?}", job.status);
-}
-
-#[test]
-fn retry_names_the_connection_to_reconnect_when_none_is_live() {
-    let mut t = test_engine();
-    let (old_session, _) = t.add_session("alpha");
-    let failed = failed_partial_upload(&mut t, old_session, "big.bin");
-    t.engine.disconnect(old_session);
-    t.drain();
-
-    t.engine.retry_row(RowKind::Single(failed));
-
-    assert_eq!(t.engine.transfers.get(failed).unwrap().status, JobStatus::Failed("session closed".into()));
-    let warnings: Vec<String> = t
-        .notices()
-        .into_iter()
-        .filter(|(severity, _)| *severity == Severity::Warning)
-        .map(|(_, message)| message)
-        .collect();
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("alpha"), "{}", warnings[0]);
-}
-
 #[test]
 fn a_batch_where_every_file_fails_raises_one_error_not_one_per_file() {
     let mut t = test_engine();
@@ -906,32 +906,12 @@ fn a_batch_where_every_file_fails_raises_one_error_not_one_per_file() {
     assert!(errors[0].contains("Permission denied"), "{}", errors[0]);
 }
 
-fn batch_error_after_failing_two_files(cause: crate::Message) -> String {
-    let mut t = test_engine();
-    let batch = t.engine.transfers.start_batch("pair".to_string());
-    let ids: Vec<u64> = (0..2).map(|n| enqueue_job(&mut t, 999, &format!("f{n}.txt"), Some(batch))).collect();
-    for id in &ids {
-        mark_active(&mut t, *id);
-        t.engine.transfers.get_mut(*id).unwrap().attempts = 3;
-    }
-    t.drain();
-    for id in &ids {
-        t.engine.handle_transfer_event(TransferEvent::Failed { id: *id, message: cause.clone() });
-    }
-    let errors: Vec<String> = t
-        .notices()
-        .into_iter()
-        .filter(|(severity, _)| *severity == Severity::Error)
-        .map(|(_, message)| message)
-        .collect();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    errors.into_iter().next().unwrap()
-}
-
 #[test]
 fn a_failed_batch_notice_names_only_the_last_line_of_a_long_cause() {
-    let notice =
-        batch_error_after_failing_two_files(crate::error::failure_report("Transfer failed: f0.txt", &"alpha\nomega"));
+    let notice = batch_error_after_failing_two_files(porthmos_kernel::Message::with_cause(
+        "Transfer failed: f0.txt",
+        &"alpha\nomega",
+    ));
 
     assert!(notice.contains("omega"), "{notice}");
     assert!(!notice.contains("alpha"), "{notice}");
@@ -942,54 +922,6 @@ fn a_failure_with_no_cause_names_its_summary_in_the_batch_notice() {
     let notice = batch_error_after_failing_two_files(crate::Message::new("Session disconnected"));
 
     assert!(notice.contains("Session disconnected"), "{notice}");
-}
-
-#[test]
-fn retry_does_not_reuse_a_session_that_is_still_listed_but_lost() {
-    let mut t = test_engine();
-    let (lost, _) = t.add_session("alpha");
-    let failed = failed_partial_upload(&mut t, lost, "big.bin");
-    t.engine.book.lost_sessions.insert(lost);
-    t.drain();
-
-    t.engine.retry_row(RowKind::Single(failed));
-
-    assert_eq!(t.engine.transfers.get(failed).unwrap().session_id, lost);
-    assert_eq!(t.engine.transfers.get(failed).unwrap().status, JobStatus::Failed("session closed".into()));
-    assert_eq!(t.notices(), vec![(Severity::Warning, "Can't retry: reconnect to alpha first".to_string())]);
-}
-
-#[tokio::test]
-async fn retry_moves_a_job_off_a_lost_session_onto_a_healthy_one_with_the_same_name() {
-    let mut t = test_engine();
-    let (lost, _) = t.add_session("alpha");
-    let failed = failed_partial_upload(&mut t, lost, "big.bin");
-    t.engine.book.lost_sessions.insert(lost);
-    let (healthy, _) = t.add_session("alpha");
-
-    t.engine.retry_row(RowKind::Single(failed));
-
-    assert_eq!(t.engine.transfers.get(failed).unwrap().session_id, healthy);
-}
-
-#[tokio::test]
-async fn retry_leaves_the_queue_and_the_row_route_consistent_after_moving_sessions() {
-    let mut t = test_engine();
-    let (old_session, _) = t.add_session("alpha");
-    let batch = t.engine.transfers.start_batch("photos".to_string());
-    let first = enqueue_job(&mut t, old_session, "a", Some(batch));
-    let second = enqueue_job(&mut t, old_session, "b", Some(batch));
-    for id in [first, second] {
-        t.engine.transfers.get_mut(id).unwrap().status = JobStatus::Failed("session closed".into());
-    }
-    t.engine.disconnect(old_session);
-    let (new_session, _) = t.add_session("alpha");
-
-    t.engine.retry_row(RowKind::Batch(batch));
-
-    t.engine.transfers.assert_consistent();
-    let row = t.engine.transfers.row(RowKind::Batch(batch)).unwrap();
-    assert_eq!(row.session_id, Some(new_session));
 }
 
 #[test]
@@ -1012,25 +944,6 @@ fn a_batch_that_was_a_move_says_so_in_its_failure_summary() {
     let notices = t.notices();
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert_eq!(notices[0].1, "Move of photos failed: 2 of 2 files \u{2014} Disk full (see Ctrl+T)");
-}
-
-#[tokio::test]
-async fn retry_points_a_move_batch_at_the_reconnected_session() {
-    let mut t = test_engine();
-    let (old_session, _) = t.add_session("alpha");
-    let batch = t.engine.transfers.start_batch("photos".to_string());
-    t.engine
-        .work
-        .moves
-        .insert(batch, MoveBatch { session_id: old_session, direction: Direction::Upload, roots: Vec::new() });
-    let failed = enqueue_job(&mut t, old_session, "a", Some(batch));
-    t.engine.transfers.get_mut(failed).unwrap().status = JobStatus::Failed("session closed".into());
-    t.engine.disconnect(old_session);
-    let (new_session, _) = t.add_session("alpha");
-
-    t.engine.retry_row(RowKind::Batch(batch));
-
-    assert_eq!(t.engine.work.moves[&batch].session_id, new_session);
 }
 
 #[test]
@@ -1161,11 +1074,11 @@ async fn clearing_removes_a_cancelled_uploads_remote_partial_and_refreshes_that_
 fn clearing_a_scan_forgets_its_cancel_mark() {
     let mut t = test_engine();
     t.engine.work.planning.push(planning_scan(3, 1, "scan"));
-    t.engine.tasks.cancel(Scope::Planning(3));
+    t.engine.world.tasks.cancel(Scope::Planning(3));
 
     t.engine.clear_planning(3);
 
-    assert!(!t.engine.tasks.take_cancelled(Scope::Planning(3)));
+    assert!(!t.engine.world.tasks.take_cancelled(Scope::Planning(3)));
 }
 
 #[test]
@@ -1175,7 +1088,7 @@ fn cancelling_a_copy_that_is_only_waiting_for_conflict_answers_leaves_no_cancel_
 
     t.engine.cancel_row(RowKind::Scan(batch_id));
 
-    assert!(!t.engine.tasks.take_cancelled(Scope::Planning(batch_id)));
+    assert!(!t.engine.world.tasks.take_cancelled(Scope::Planning(batch_id)));
 }
 
 #[test]
@@ -1190,10 +1103,6 @@ fn preserving_times_marks_every_job_with_its_source_time() {
     let jobs: Vec<_> =
         t.engine.transfers.jobs_of(RowKind::Batch(batch_id)).into_iter().map(|job| job.modified).collect();
     assert_eq!(jobs, vec![Some(77)]);
-}
-
-fn kept_times(t: &TestEngine, batch_id: u64) -> Vec<Option<u64>> {
-    t.engine.transfers.jobs_of(RowKind::Batch(batch_id)).into_iter().map(|job| job.modified).collect()
 }
 
 #[tokio::test]
@@ -1309,36 +1218,6 @@ fn clearing_a_finished_batch_forgets_that_it_was_warned_about_times() {
     assert!(!t.engine.transfers.has_unkept_times_flag(batch));
 }
 
-fn upload_two_files_preserving_times(t: &mut TestEngine, remote: &FakeFs, session: u64) {
-    remote.dir("/upload");
-    std::fs::write(t.dir.path().join("a.txt"), b"alpha").unwrap();
-    std::fs::write(t.dir.path().join("b.txt"), b"bravo").unwrap();
-    let batch_id = t.engine.transfers.start_batch("sync".to_string());
-    let mut first = planned("/local/a.txt", "/upload/a.txt", 5);
-    first.source = from_os_path(&t.dir.path().join("a.txt"));
-    first.source_modified = Some(1_000);
-    let mut second = planned("/local/b.txt", "/upload/b.txt", 5);
-    second.source = from_os_path(&t.dir.path().join("b.txt"));
-    second.source_modified = Some(2_000);
-
-    t.engine.apply_plan_ready(batch_id, session, Direction::Upload, plan(vec![first, second]), &[], true);
-}
-
-async fn finish_every_job(t: &mut TestEngine) {
-    while t.engine.transfers.jobs().any(|job| job.status != JobStatus::Completed) {
-        assert!(t.engine.transfers.jobs().all(|job| !matches!(job.status, JobStatus::Failed(_))));
-        t.run_internal().await;
-    }
-}
-
-fn time_warnings(t: &mut TestEngine) -> Vec<String> {
-    t.notices()
-        .into_iter()
-        .filter(|(severity, message)| *severity == Severity::Warning && message.contains("modification times"))
-        .map(|(_, message)| message)
-        .collect()
-}
-
 #[tokio::test]
 async fn uploads_to_a_connection_that_cannot_keep_times_complete_with_one_warning() {
     let mut t = test_engine();
@@ -1353,14 +1232,6 @@ async fn uploads_to_a_connection_that_cannot_keep_times_complete_with_one_warnin
     let warnings = time_warnings(&mut t);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("on flat"), "{warnings:?}");
-}
-
-fn permission_warnings(t: &mut TestEngine) -> Vec<String> {
-    t.notices()
-        .into_iter()
-        .filter(|(severity, message)| *severity == Severity::Warning && message.contains("permissions"))
-        .map(|(_, message)| message)
-        .collect()
 }
 
 #[test]
@@ -1415,12 +1286,6 @@ fn a_permission_warning_for_a_download_blames_this_computer_not_the_connection()
     let (severity, message) = t.first_notice().unwrap();
     assert_eq!(severity, Severity::Warning);
     assert!(message.contains("on this computer") && !message.contains("prod"), "{message}");
-}
-
-#[cfg(unix)]
-fn set_local_mode(t: &TestEngine, name: &str, mode: u32) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(t.dir.path().join(name), std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
 #[cfg(unix)]

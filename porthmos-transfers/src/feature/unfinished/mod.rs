@@ -23,7 +23,10 @@ pub enum SavedLoad {
     Missing,
     Ready(Vec<SavedJob>),
     /// The file could not be read; `protected` means it is still there and must not be overwritten.
-    SetAside { warning: String, protected: bool },
+    SetAside {
+        warning: String,
+        protected: bool,
+    },
 }
 
 /// Where the unfinished transfers are kept.
@@ -106,8 +109,7 @@ impl Transfers {
             return;
         }
         let moves = self.saved_moves(cx, &jobs);
-        let written =
-            render_with_moves(&jobs, &moves).and_then(|text| self.host.store.save(&text));
+        let written = render_with_moves(&jobs, &moves).and_then(|text| self.host.store.save(&text));
         if let Err(err) = written {
             cx.report(Severity::Warning, i18n::text_with("transfers.save_failed", &[("cause", &format!("{err:#}"))]));
         }
@@ -202,13 +204,8 @@ impl Transfers {
         let Some(mut job) = self.transfers.get_mut(id) else {
             return;
         };
-        job.status = JobStatus::Failed(
-            saved
-                .failure
-                .as_deref()
-                .map(Message::from_display)
-                .unwrap_or_else(interrupted_reason),
-        );
+        job.status =
+            JobStatus::Failed(saved.failure.as_deref().map(Message::from_display).unwrap_or_else(interrupted_reason));
         job.attempts = 1;
         job.resume = true;
         job.transferred_bytes = saved.transferred_bytes;
@@ -216,6 +213,3 @@ impl Transfers {
         job.modified = saved.modified;
     }
 }
-
-#[cfg(test)]
-mod tests;

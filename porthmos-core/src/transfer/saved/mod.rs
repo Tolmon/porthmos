@@ -1,10 +1,10 @@
 pub use porthmos_transfers::saved::{SavedJob, SavedMove, render, render_with_moves, unfinished};
 
+pub use porthmos_transfers::feature::interrupted_reason;
 use porthmos_transfers::{
     feature::{SavedLoad, SavedStore},
     saved::SavedFile,
 };
-pub use porthmos_transfers::feature::interrupted_reason;
 
 const SAVED_FILE_MODE: u32 = 0o600;
 

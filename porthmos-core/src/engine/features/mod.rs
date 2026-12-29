@@ -92,8 +92,7 @@ impl Services for Engine {
 
     fn session(&self, session: SessionId) -> Option<Session> {
         let live = self.book.sessions.get(&session);
-        let connection =
-            live.map(|live| live.name.clone()).or_else(|| self.history.remembered(session))?;
+        let connection = live.map(|live| live.name.clone()).or_else(|| self.history.remembered(session))?;
         Some(Session {
             container: self.book.container_names.contains(&connection),
             open: live.map(|live| OpenSession {
@@ -217,7 +216,10 @@ impl Engine {
     }
 
     fn broadcast(&mut self, mut call: impl FnMut(&mut dyn Feature, &Context<'_>)) {
-        self.with_transfers(|transfer, context| call(transfer, context));
+        // a panic while the feature was lent out loses it; the engine's drop must not panic again
+        if self.transfer.is_some() {
+            self.with_transfers(|transfer, context| call(transfer, context));
+        }
         self.with_features(|features, context| features.each(|feature| call(feature, context)));
     }
 }

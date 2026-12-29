@@ -1,9 +1,6 @@
 use crate::{
-    engine::{
-        Command, Event,
-        testing::{TestEngine, test_engine},
-    },
-    transfer::{
+    feature::testing::{Command, Event, TestEngine, test_engine},
+    {
         Direction, JobStatus,
         rows::{RowKind, RowState},
     },

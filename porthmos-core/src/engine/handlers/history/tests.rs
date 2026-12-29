@@ -79,7 +79,7 @@ fn a_failed_clear_tells_the_user() {
 }
 
 fn job(t: &mut TestEngine, session_id: u64, name: &str, batch_id: Option<u64>, status: JobStatus) -> u64 {
-    let id = t.engine.transfers.enqueue(
+    let id = t.engine.tx_mut().transfers.enqueue(
         session_id,
         Direction::Upload,
         VfsPath::from(format!("/local/{name}")),
@@ -88,7 +88,7 @@ fn job(t: &mut TestEngine, session_id: u64, name: &str, batch_id: Option<u64>, s
         100,
         batch_id,
     );
-    t.engine.transfers.get_mut(id).unwrap().status = status;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = status;
     id
 }
 
@@ -122,7 +122,7 @@ fn a_finished_single_upload_is_recorded_once() {
 fn a_finished_batch_records_the_common_directory_of_its_files() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("up".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("up".to_string());
     job(&mut t, session, "up/a", Some(batch), JobStatus::Completed);
     job(&mut t, session, "up/sub/b", Some(batch), JobStatus::Completed);
 
@@ -140,7 +140,7 @@ fn a_finished_batch_records_the_common_directory_of_its_files() {
 fn a_batch_with_failures_lists_them() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("docs".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("docs".to_string());
     job(&mut t, session, "a", Some(batch), JobStatus::Completed);
     job(&mut t, session, "b", Some(batch), JobStatus::Failed("boom".into()));
     job(&mut t, session, "c", Some(batch), JobStatus::Failed("bang".into()));
@@ -189,11 +189,11 @@ fn a_retry_that_finishes_again_is_a_second_entry() {
     t.engine.publish_transfers();
     assert_eq!(recorded(&t).len(), 1);
 
-    t.engine.transfers.retry_jobs(&[id]);
+    t.engine.tx_mut().transfers.retry_jobs(&[id]);
     t.engine.publish_transfers();
     assert_eq!(recorded(&t).len(), 1);
 
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::Completed;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::Completed;
     t.engine.publish_transfers();
 
     let entries = recorded(&t);
@@ -259,7 +259,7 @@ fn a_file_name_that_is_not_utf8_is_recorded_lossily() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = job(&mut t, session, "a", None, JobStatus::Completed);
-    t.engine.transfers.get_mut(id).unwrap().local_path =
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().local_path =
         from_os_path(Path::new(OsStr::from_bytes(b"/local/caf\xe9.txt")));
 
     t.engine.publish_transfers();
@@ -275,7 +275,7 @@ fn a_file_name_that_is_not_utf8_is_recorded_lossily() {
 fn a_huge_failure_list_is_capped_but_counted() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("many".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("many".to_string());
     for index in 0..250 {
         job(&mut t, session, &format!("f{index}"), Some(batch), JobStatus::Failed("gone".into()));
     }
@@ -314,7 +314,7 @@ fn a_failed_write_warns_once_and_keeps_the_entries_in_memory() {
 fn each_failed_job_logs_one_error_line_with_its_reason() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("docs".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("docs".to_string());
     job(&mut t, session, "a", Some(batch), JobStatus::Completed);
     job(&mut t, session, "b", Some(batch), JobStatus::Failed("Transfer failed: b \u{2014} disk full".into()));
     job(&mut t, session, "c", Some(batch), JobStatus::Failed("Transfer failed: c \u{2014} timed out".into()));
@@ -362,8 +362,8 @@ fn scan(batch_id: u64, session_id: u64, label: &str) -> PlanningScan {
 fn a_copy_whose_scan_failed_is_recorded_as_failed_and_logged() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("photos".to_string());
-    t.engine.work.planning.push(scan(batch, session, "photos"));
+    let batch = t.engine.tx_mut().transfers.start_batch("photos".to_string());
+    t.engine.tx_mut().work.planning.push(scan(batch, session, "photos"));
 
     let logs = capture_logs(|| {
         t.engine.handle_transfer_event(TransferEvent::PlanFailed {
@@ -389,8 +389,8 @@ fn a_copy_whose_scan_failed_is_recorded_as_failed_and_logged() {
 fn a_scan_the_user_cancelled_is_not_recorded() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("photos".to_string());
-    t.engine.work.planning.push(scan(batch, session, "photos"));
+    let batch = t.engine.tx_mut().transfers.start_batch("photos".to_string());
+    t.engine.tx_mut().work.planning.push(scan(batch, session, "photos"));
 
     t.engine.handle_transfer_event(TransferEvent::PlanCancelled {
         batch_id: batch,
@@ -405,13 +405,13 @@ fn a_scan_the_user_cancelled_is_not_recorded() {
 fn unfinished_rows_are_recorded_as_interrupted_with_the_progress_they_had() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("docs".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("docs".to_string());
     job(&mut t, session, "a", Some(batch), JobStatus::Completed);
     let running = job(&mut t, session, "b", Some(batch), JobStatus::InProgress);
-    t.engine.transfers.get_mut(running).unwrap().transferred_bytes = 40;
+    t.engine.tx_mut().transfers.get_mut(running).unwrap().transferred_bytes = 40;
     job(&mut t, session, "queued.txt", None, JobStatus::Queued);
-    let scanning = t.engine.transfers.start_batch("photos".to_string());
-    t.engine.work.planning.push(scan(scanning, session, "photos"));
+    let scanning = t.engine.tx_mut().transfers.start_batch("photos".to_string());
+    t.engine.tx_mut().work.planning.push(scan(scanning, session, "photos"));
     job(&mut t, session, "done.txt", None, JobStatus::Completed);
     t.engine.publish_transfers();
     assert_eq!(recorded(&t).len(), 1);
@@ -486,7 +486,7 @@ fn a_row_that_finishes_after_the_disconnect_still_has_the_name() {
     t.engine.handle_command(Command::Disconnect { session });
     assert!(recorded(&t).is_empty());
 
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::Cancelled;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::Cancelled;
     t.engine.publish_transfers();
 
     let entries = recorded(&t);
@@ -531,7 +531,7 @@ fn recording_the_interrupted_rows_twice_records_each_once() {
 fn interrupted_rows_log_the_reasons_of_files_that_had_already_failed() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("docs".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("docs".to_string());
     job(&mut t, session, "a", Some(batch), JobStatus::Failed("Transfer failed: a \u{2014} disk full".into()));
     job(&mut t, session, "b", Some(batch), JobStatus::InProgress);
 
@@ -546,7 +546,7 @@ fn interrupted_rows_log_the_reasons_of_files_that_had_already_failed() {
 fn a_one_file_copy_records_the_file_paths() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("a.txt".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("a.txt".to_string());
     job(&mut t, session, "a.txt", Some(batch), JobStatus::Completed);
 
     t.engine.publish_transfers();
@@ -560,7 +560,7 @@ fn a_one_file_copy_records_the_file_paths() {
 fn a_folder_holding_one_file_still_records_the_folder() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("up".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("up".to_string());
     job(&mut t, session, "up/a", Some(batch), JobStatus::Completed);
 
     t.engine.publish_transfers();
@@ -574,14 +574,14 @@ fn a_folder_holding_one_file_still_records_the_folder() {
 fn a_retry_entry_counts_only_what_that_attempt_did() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("docs".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("docs".to_string());
     job(&mut t, session, "a", Some(batch), JobStatus::Completed);
     let failed = job(&mut t, session, "b", Some(batch), JobStatus::Failed("boom".into()));
     t.engine.publish_transfers();
-    t.engine.transfers.retry_jobs(&[failed]);
+    t.engine.tx_mut().transfers.retry_jobs(&[failed]);
     t.engine.publish_transfers();
 
-    t.engine.transfers.get_mut(failed).unwrap().status = JobStatus::Completed;
+    t.engine.tx_mut().transfers.get_mut(failed).unwrap().status = JobStatus::Completed;
     t.engine.publish_transfers();
 
     let entries = recorded(&t);
@@ -620,7 +620,7 @@ fn processing_twice_records_a_row_once() {
 fn a_finish_reopen_finish_burst_inside_one_drain_is_recorded_once() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("docs".to_string());
+    let batch = t.engine.tx_mut().transfers.start_batch("docs".to_string());
     job(&mut t, session, "a", Some(batch), JobStatus::Completed);
     job(&mut t, session, "b", Some(batch), JobStatus::Failed("boom".into()));
 
@@ -636,12 +636,12 @@ fn a_row_that_reopens_before_the_drain_is_not_recorded_until_it_finishes() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = job(&mut t, session, "a", None, JobStatus::Failed("boom".into()));
-    t.engine.transfers.retry_jobs(&[id]);
+    t.engine.tx_mut().transfers.retry_jobs(&[id]);
 
     t.engine.process_row_changes();
 
     assert!(recorded(&t).is_empty());
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::Completed;
+    t.engine.tx_mut().transfers.get_mut(id).unwrap().status = JobStatus::Completed;
     t.engine.process_row_changes();
     assert_eq!(recorded(&t).len(), 1);
 }
@@ -651,13 +651,12 @@ fn a_row_cleared_before_the_drain_leaves_no_entry_and_no_stale_marks() {
     let mut t = test_engine();
     let (session, _fs) = t.add_session("prod");
     let id = job(&mut t, session, "a", None, JobStatus::Completed);
-    t.engine.transfers.remove_jobs(&[id]);
+    t.engine.tx_mut().transfers.remove_jobs(&[id]);
 
     t.engine.process_row_changes();
 
     assert!(recorded(&t).is_empty());
-    assert!(t.engine.history.recorded.is_empty());
-    assert!(t.engine.history.counted.is_empty());
+    assert!(t.engine.tx().records_nothing());
 }
 
 #[test]
@@ -682,10 +681,10 @@ fn finishing_a_huge_batch_costs_the_same_per_event_as_a_small_one() {
     fn total_time(jobs: usize) -> f64 {
         let mut t = test_engine();
         let (session, _fs) = t.add_session("prod");
-        let batch = t.engine.transfers.start_batch("big".to_string());
+        let batch = t.engine.tx_mut().transfers.start_batch("big".to_string());
         let ids: Vec<u64> = (0..jobs)
             .map(|index| {
-                t.engine.transfers.enqueue(
+                t.engine.tx_mut().transfers.enqueue(
                     session,
                     Direction::Upload,
                     VfsPath::from(format!("/local/f{index}")),
@@ -698,7 +697,7 @@ fn finishing_a_huge_batch_costs_the_same_per_event_as_a_small_one() {
             .collect();
         let start = std::time::Instant::now();
         for id in &ids {
-            t.engine.transfers.get_mut(*id).unwrap().status = JobStatus::Completed;
+            t.engine.tx_mut().transfers.get_mut(*id).unwrap().status = JobStatus::Completed;
             t.engine.process_row_changes();
         }
         start.elapsed().as_secs_f64() / jobs as f64
@@ -929,7 +928,7 @@ fn fixed_clock() -> chrono::DateTime<chrono::Utc> {
 #[test]
 fn recorded_entries_carry_the_engine_clock() {
     let mut t = test_engine();
-    t.engine.host.clock = fixed_clock;
+    t.engine.tx_mut().host.clock = fixed_clock;
     let (session, _fs) = t.add_session("prod");
     job(&mut t, session, "a", None, JobStatus::Completed);
 
@@ -941,10 +940,10 @@ fn recorded_entries_carry_the_engine_clock() {
 #[test]
 fn failed_scans_and_interrupted_rows_use_the_engine_clock_too() {
     let mut t = test_engine();
-    t.engine.host.clock = fixed_clock;
+    t.engine.tx_mut().host.clock = fixed_clock;
     let (session, _fs) = t.add_session("prod");
-    let batch = t.engine.transfers.start_batch("photos".to_string());
-    t.engine.work.planning.push(scan(batch, session, "photos"));
+    let batch = t.engine.tx_mut().transfers.start_batch("photos".to_string());
+    t.engine.tx_mut().work.planning.push(scan(batch, session, "photos"));
     t.engine.handle_transfer_event(TransferEvent::PlanFailed { batch_id: batch, message: "no".into() });
     job(&mut t, session, "running.txt", None, JobStatus::InProgress);
 

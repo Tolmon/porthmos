@@ -6,9 +6,18 @@ use std::sync::Arc;
 use porthmos_vfs::{Environment, FileSystem, testing::FakeFs};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-use super::{Engine, EngineParts, Event, Internal, LiveSession, SessionId};
+use porthmos_transfers::{
+    Direction, TransferSnapshot,
+    conflicts::Resolution,
+    feature::{TransferEvent, Transfers},
+    plan::DirectoryPlan,
+    rows::RowKind,
+};
+use porthmos_vfs::{Entry, VfsPath};
+
+use super::{Engine, EngineParts, Event, Internal, LiveSession, Location, SessionId};
 use crate::{
-    Paths, Severity,
+    Message, Paths, Severity,
     config::{bookmarks::Bookmarks, settings::TransferSettings},
     profiles::{ConnectionEntry, ConnectionSource},
     secrets::{SecretBackend, Secrets, TestBackend},
@@ -182,9 +191,10 @@ impl TestEngine {
     fn transfers_in_flight(&self) -> bool {
         use crate::transfer::rows::RowState;
         // a planning scan has no queue row yet, so the rows alone look idle while the scan is still running
-        !self.engine.work.planning.is_empty()
+        !self.engine.tx().work.planning.is_empty()
             || self
                 .engine
+                .tx()
                 .transfers
                 .rows()
                 .iter()
@@ -215,6 +225,124 @@ impl TestEngine {
             .expect("an internal event within two seconds")
             .expect("the internal channel is open");
         self.engine.handle_internal(done);
+    }
+}
+
+/// The transfer calls of the engine's commands, for tests that drive one step, and access to the queue.
+impl Engine {
+    pub(crate) fn tx(&self) -> &Transfers {
+        self.transfer.as_ref().expect("not lent out")
+    }
+
+    pub(crate) fn tx_mut(&mut self) -> &mut Transfers {
+        self.transfer.as_mut().expect("not lent out")
+    }
+
+    pub(crate) fn request_publish(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.request_publish(cx))
+    }
+
+    pub(crate) fn flush_deadline(&self) -> Option<std::time::Instant> {
+        self.tx().flush_deadline()
+    }
+
+    pub(crate) fn cancel_all_work(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.cancel_all_work(cx))
+    }
+
+    pub(crate) fn record_interrupted(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.record_interrupted(cx))
+    }
+
+    pub(crate) fn snapshot(&mut self) -> TransferSnapshot {
+        self.with_transfers(|transfers, cx| transfers.snapshot(cx))
+    }
+
+    pub(crate) fn publish_transfers(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.publish_transfers(cx))
+    }
+
+    pub(crate) fn process_row_changes(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.process_row_changes(cx))
+    }
+
+    pub(crate) fn save_unfinished_transfers(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.save_unfinished_transfers(cx))
+    }
+
+    pub(crate) fn restore_unfinished_transfers(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.restore_unfinished_transfers(cx))
+    }
+
+    pub(crate) fn copy(&mut self, from: Location, entries: Vec<Entry>, to: Location, dest_dir: VfsPath) {
+        self.with_transfers(|transfers, cx| transfers.copy(cx, from, entries, to, dest_dir))
+    }
+
+    pub(crate) fn move_entries(&mut self, from: Location, entries: Vec<Entry>, to: Location, dest_dir: VfsPath) {
+        self.with_transfers(|transfers, cx| transfers.move_entries(cx, from, entries, to, dest_dir))
+    }
+
+    pub(crate) fn fill_transfer_slots(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.fill_transfer_slots(cx))
+    }
+
+    pub(crate) fn handle_transfer_event(&mut self, event: TransferEvent) {
+        self.with_transfers(|transfers, cx| transfers.handle_transfer_event(cx, event))
+    }
+
+    pub(crate) fn review_or_apply_plan(
+        &mut self, batch_id: u64, session_id: u64, direction: Direction, plan: DirectoryPlan,
+    ) {
+        self.with_transfers(|transfers, cx| transfers.review_or_apply_plan(cx, batch_id, session_id, direction, plan))
+    }
+
+    pub(crate) fn apply_plan_ready(
+        &mut self, batch_id: u64, session_id: u64, direction: Direction, plan: DirectoryPlan, answers: &[Resolution],
+        preserve_times: bool,
+    ) {
+        self.with_transfers(|transfers, cx| {
+            transfers.apply_plan_ready(cx, batch_id, session_id, direction, plan, answers, preserve_times)
+        })
+    }
+
+    pub(crate) fn resolve_conflicts(&mut self, batch_id: u64, answers: Option<Vec<Resolution>>) {
+        self.with_transfers(|transfers, cx| transfers.resolve_conflicts(cx, batch_id, answers))
+    }
+
+    pub(crate) fn clear_planning(&mut self, batch_id: u64) {
+        self.with_transfers(|transfers, cx| transfers.clear_planning(cx, batch_id))
+    }
+
+    pub(crate) fn cancel_all_copies(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.cancel_all_copies(cx))
+    }
+
+    pub(crate) fn cancel_session_transfers(&mut self, session_id: u64) -> usize {
+        self.with_transfers(|transfers, cx| transfers.cancel_session_transfers(cx, session_id))
+    }
+
+    pub(crate) fn cancel_row(&mut self, kind: RowKind) {
+        self.with_transfers(|transfers, cx| transfers.cancel_row(cx, kind))
+    }
+
+    pub(crate) fn retry_row(&mut self, kind: RowKind) {
+        self.with_transfers(|transfers, cx| transfers.retry_row(cx, kind))
+    }
+
+    pub(crate) fn clear_finished_rows(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.clear_finished_rows(cx))
+    }
+
+    pub(crate) fn remove_moved_source(&mut self, id: u64) {
+        self.with_transfers(|transfers, cx| transfers.remove_moved_source(cx, id))
+    }
+
+    pub(crate) fn finish_move_batch(&mut self, batch_id: u64) {
+        self.with_transfers(|transfers, cx| transfers.finish_move_batch(cx, batch_id))
+    }
+
+    pub(crate) fn sync_failed(&mut self, batch_id: u64, message: Message) {
+        self.with_transfers(|transfers, cx| transfers.sync_failed(cx, batch_id, message))
     }
 }
 

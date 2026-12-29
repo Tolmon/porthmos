@@ -1,3 +1,4 @@
+use porthmos_kernel::{Location, Severity};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -8,12 +9,11 @@ use porthmos_vfs::{FileSystem, NameRules, VfsPath, testing::FakeFs};
 
 use super::*;
 use crate::{
-    Severity,
-    engine::{
-        Event, TransferEvent,
-        testing::{TestEngine, test_engine},
+    feature::{
+        TransferEvent,
+        testing::{Command, Event, TestEngine, test_engine},
     },
-    transfer::{JobStatus, conflicts::ConflictPolicy, rows::RowState},
+    {JobStatus, conflicts::ConflictPolicy, rows::RowState},
 };
 
 fn local_entry(t: &TestEngine, name: &str) -> Entry {
@@ -67,7 +67,7 @@ fn changed(events: &[Event], location: Location) -> bool {
     events.iter().any(|event| matches!(event, Event::LocationChanged { location: seen } if *seen == location))
 }
 
-fn only_row(t: &TestEngine) -> crate::transfer::rows::QueueRow {
+fn only_row(t: &TestEngine) -> crate::rows::QueueRow {
     let rows = t.engine.transfers.rows();
     assert_eq!(rows.len(), 1, "{rows:?}");
     rows.into_iter().next().unwrap()
@@ -83,6 +83,44 @@ fn is_root() -> bool {
     let removable = std::fs::remove_file(locked.join("f")).is_ok();
     let _ = std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o700));
     removable
+}
+
+fn set_modified(path: &Path, seconds_ago: u64) {
+    let when = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds_ago);
+    std::fs::OpenOptions::new().write(true).open(path).unwrap().set_modified(when).unwrap();
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
+fn planned(source: &Path, destination: &str, size: u64) -> crate::plan::PlannedFile {
+    crate::plan::PlannedFile {
+        source: from_os_path(source),
+        destination: VfsPath::from(destination),
+        display_name: VfsPath::from(destination).file_name().unwrap().to_string_lossy().into_owned(),
+        size,
+        existing: None,
+        source_modified: None,
+        partial: None,
+        resume: false,
+    }
+}
+
+fn plan_of(files: Vec<crate::plan::PlannedFile>) -> crate::plan::DirectoryPlan {
+    crate::plan::DirectoryPlan {
+        files,
+        skipped_symlinks: 0,
+        taken_names: std::collections::HashMap::new(),
+        renamed: Vec::new(),
+        name_rules: porthmos_vfs::NameRules::Permissive,
+    }
+}
+
+fn move_batch(t: &mut TestEngine, session: u64, roots: Vec<VfsPath>) -> u64 {
+    let batch_id = t.engine.transfers.start_batch("batch (move)".to_string());
+    t.engine.work.moves.insert(batch_id, MoveBatch { session_id: session, direction: Direction::Upload, roots });
+    batch_id
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -310,7 +348,7 @@ async fn the_row_is_labelled_as_a_move() {
     upload(&mut t, session, &["a.txt"], "/up").await;
     assert_eq!(only_row(&t).label, "a.txt (move)");
 
-    t.engine.handle_command(crate::Command::ClearFinished);
+    t.engine.handle_command(Command::ClearFinished);
     upload(&mut t, session, &["b.txt", "c.txt"], "/up").await;
     assert_eq!(only_row(&t).label, "b.txt, c.txt (move)");
 }
@@ -389,7 +427,7 @@ async fn clearing_finished_rows_forgets_the_move() {
     upload(&mut t, session, &["a.txt"], "/up").await;
     assert_eq!(t.engine.work.moves.len(), 1);
 
-    t.engine.handle_command(crate::Command::ClearFinished);
+    t.engine.handle_command(Command::ClearFinished);
 
     assert!(t.engine.work.moves.is_empty());
 }
@@ -429,58 +467,6 @@ fn a_cancelled_copy_scan_still_says_the_copy_was_cancelled() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_history_remembers_a_move_under_its_move_label() {
-    let mut t = test_engine();
-    let (session, remote) = t.add_session("srv");
-    remote.dir("/up");
-    std::fs::write(local(&t, "a.txt"), b"a").unwrap();
-    upload(&mut t, session, &["a.txt"], "/up").await;
-
-    t.engine.publish_transfers();
-
-    let labels: Vec<&str> = t.engine.history.store.entries().iter().map(|entry| entry.label.as_str()).collect();
-    assert_eq!(labels, ["a.txt (move)"]);
-}
-
-fn set_modified(path: &Path, seconds_ago: u64) {
-    let when = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds_ago);
-    std::fs::OpenOptions::new().write(true).open(path).unwrap().set_modified(when).unwrap();
-}
-
-fn now_seconds() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
-}
-
-fn planned(source: &Path, destination: &str, size: u64) -> crate::transfer::plan::PlannedFile {
-    crate::transfer::plan::PlannedFile {
-        source: from_os_path(source),
-        destination: VfsPath::from(destination),
-        display_name: VfsPath::from(destination).file_name().unwrap().to_string_lossy().into_owned(),
-        size,
-        existing: None,
-        source_modified: None,
-        partial: None,
-        resume: false,
-    }
-}
-
-fn plan_of(files: Vec<crate::transfer::plan::PlannedFile>) -> crate::transfer::plan::DirectoryPlan {
-    crate::transfer::plan::DirectoryPlan {
-        files,
-        skipped_symlinks: 0,
-        taken_names: std::collections::HashMap::new(),
-        renamed: Vec::new(),
-        name_rules: porthmos_vfs::NameRules::Permissive,
-    }
-}
-
-fn move_batch(t: &mut TestEngine, session: u64, roots: Vec<VfsPath>) -> u64 {
-    let batch_id = t.engine.transfers.start_batch("batch (move)".to_string());
-    t.engine.work.moves.insert(batch_id, MoveBatch { session_id: session, direction: Direction::Upload, roots });
-    batch_id
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_stale_partial_copy_is_never_resumed_so_the_original_is_never_lost_to_a_spliced_copy() {
     let mut t = test_engine();
     t.engine.work.on_conflict = ConflictPolicy::Skip;
@@ -503,10 +489,11 @@ async fn a_retried_move_starts_the_copy_again_from_the_beginning() {
     std::fs::write(local(&t, "a.txt"), b"hello").unwrap();
     set_modified(&local(&t, "a.txt"), 3600);
     let batch_id = move_batch(&mut t, session, Vec::new());
+    let source = from_os_path(&local(&t, "a.txt"));
     let id = t.engine.transfers.enqueue(
         session,
         Direction::Upload,
-        from_os_path(&local(&t, "a.txt")),
+        source,
         "/up/a.txt".to_string(),
         "a.txt".to_string(),
         5,
@@ -522,42 +509,6 @@ async fn a_retried_move_starts_the_copy_again_from_the_beginning() {
     t.settle().await;
 
     assert_eq!(remote.contents("/up/a.txt").unwrap(), b"hello");
-    assert!(!local(&t, "a.txt").exists());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_file_is_never_moved_onto_itself_through_a_loopback_session() {
-    let mut t = test_engine();
-    t.engine.work.on_conflict = ConflictPolicy::Overwrite;
-    let same_place = Arc::new(porthmos_lfs::LocalFs::new(t.dir.path().to_path_buf()));
-    let session = t.add_session_with("self", same_place);
-    t.engine.book.sessions.get_mut(&session).unwrap().entry.host = "localhost".to_string();
-    std::fs::write(local(&t, "a.txt"), b"precious").unwrap();
-
-    let dest = from_os_path(t.dir.path()).to_string_lossy().into_owned();
-    upload(&mut t, session, &["a.txt"], &dest).await;
-
-    assert_eq!(std::fs::read(local(&t, "a.txt")).unwrap(), b"precious");
-    assert_eq!(t.engine.transfers.jobs().count(), 0);
-    let notices = t.notices();
-    assert!(
-        notices.iter().any(|(severity, message)| *severity == Severity::Warning && message.contains("onto itself")),
-        "{notices:?}"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_loopback_session_still_moves_files_to_a_different_place() {
-    let mut t = test_engine();
-    let elsewhere = tempfile::tempdir().unwrap();
-    let place = Arc::new(porthmos_lfs::LocalFs::new(elsewhere.path().to_path_buf()));
-    let session = t.add_session_with("self", place);
-    t.engine.book.sessions.get_mut(&session).unwrap().entry.host = "127.0.0.1".to_string();
-    std::fs::write(local(&t, "a.txt"), b"hello").unwrap();
-
-    upload(&mut t, session, &["a.txt"], &from_os_path(elsewhere.path()).to_string_lossy()).await;
-
-    assert_eq!(std::fs::read(elsewhere.path().join("a.txt")).unwrap(), b"hello");
     assert!(!local(&t, "a.txt").exists());
 }
 
@@ -658,27 +609,12 @@ async fn cancelling_the_only_queued_files_still_cleans_up_what_was_emptied() {
     t.engine.apply_plan_ready(batch_id, session, Direction::Upload, plan, &[], false);
     t.drain();
 
-    t.engine.cancel_row(crate::transfer::rows::RowKind::Batch(batch_id));
+    t.engine.cancel_row(crate::rows::RowKind::Batch(batch_id));
     t.settle().await;
 
     assert!(!local(&t, "tree/hollow").exists());
     assert!(local(&t, "tree/big.bin").exists());
     assert!(changed(&t.drain(), Location::Local));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn an_upload_batch_is_cleaned_up_even_after_its_session_is_gone() {
-    let mut t = test_engine();
-    let (session, _remote) = t.add_session("srv");
-    std::fs::create_dir_all(local(&t, "tree/hollow")).unwrap();
-    let root = local(&t, "tree");
-    let batch_id = move_batch(&mut t, session, vec![from_os_path(&root)]);
-    t.engine.book.sessions.clear();
-
-    t.engine.finish_move_batch(batch_id);
-    t.settle().await;
-
-    assert!(!local(&t, "tree").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -731,35 +667,6 @@ async fn retrying_after_the_original_could_not_be_removed_moves_it_once_it_can_b
     assert_eq!(t.engine.transfers.jobs().next().unwrap().status, JobStatus::Completed);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_session_lost_before_the_original_is_removed_fails_the_job_and_keeps_both() {
-    let mut t = test_engine();
-    let (session, _remote) = t.add_session("srv");
-    let batch_id = move_batch(&mut t, session, Vec::new());
-    std::fs::write(local(&t, "a.txt"), b"hello").unwrap();
-    let id = t.engine.transfers.enqueue(
-        session,
-        Direction::Upload,
-        from_os_path(&local(&t, "a.txt")),
-        "/up/a.txt".to_string(),
-        "a.txt".to_string(),
-        5,
-        Some(batch_id),
-    );
-    t.engine.transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
-    t.engine.book.sessions.clear();
-
-    t.engine.remove_moved_source(id);
-
-    let job = t.engine.transfers.get(id).unwrap();
-    assert!(
-        matches!(&job.status, JobStatus::Failed(message) if message.to_string().contains("session disconnected")),
-        "{:?}",
-        job.status
-    );
-    assert!(local(&t, "a.txt").exists());
-}
-
 #[tokio::test]
 async fn cancelling_while_the_original_is_about_to_be_removed_keeps_it_and_marks_the_job_cancelled() {
     let mut t = test_engine();
@@ -767,10 +674,11 @@ async fn cancelling_while_the_original_is_about_to_be_removed_keeps_it_and_marks
     remote.file("/up/a.txt", b"hello", None);
     let batch_id = move_batch(&mut t, session, Vec::new());
     std::fs::write(local(&t, "a.txt"), b"hello").unwrap();
+    let source = from_os_path(&local(&t, "a.txt"));
     let id = t.engine.transfers.enqueue(
         session,
         Direction::Upload,
-        from_os_path(&local(&t, "a.txt")),
+        source,
         "/up/a.txt".to_string(),
         "a.txt".to_string(),
         5,
@@ -779,7 +687,7 @@ async fn cancelling_while_the_original_is_about_to_be_removed_keeps_it_and_marks
     t.engine.transfers.get_mut(id).unwrap().status = JobStatus::InProgress;
 
     t.engine.remove_moved_source(id);
-    t.engine.tasks.cancel(crate::tasks::Scope::Transfer(id));
+    t.engine.world.tasks.cancel(porthmos_kernel::tasks::Scope::Transfer(id));
     t.settle().await;
 
     assert!(local(&t, "a.txt").exists());
@@ -817,7 +725,7 @@ fn a_failed_source_removal_keeps_the_original_and_shows_the_cause() {
     let mut t = test_engine();
     let id = t.engine.transfers.enqueue(
         1,
-        crate::transfer::Direction::Upload,
+        crate::Direction::Upload,
         VfsPath::from("/local/a.txt"),
         "/remote/a.txt".to_string(),
         "a.txt".to_string(),
@@ -845,7 +753,7 @@ fn a_multi_line_server_error_is_shown_unchanged_in_the_failed_removal_status() {
     let mut t = test_engine();
     let id = t.engine.transfers.enqueue(
         1,
-        crate::transfer::Direction::Upload,
+        crate::Direction::Upload,
         VfsPath::from("/local/a.txt"),
         "/remote/a.txt".to_string(),
         "a.txt".to_string(),
@@ -867,7 +775,7 @@ async fn settle_waits_for_a_folder_cleanup_that_outlasts_the_quiet_period() {
     let mut t = test_engine();
     let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = finished.clone();
-    t.engine.tasks.spawn(REMOVE_MOVED_FOLDERS, porthmos_kernel::tasks::Scope::Background, move |_| async move {
+    t.engine.world.tasks.spawn(REMOVE_MOVED_FOLDERS, porthmos_kernel::tasks::Scope::Background, move |_| async move {
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         flag.store(true, std::sync::atomic::Ordering::SeqCst);
     });

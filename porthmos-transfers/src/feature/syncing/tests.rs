@@ -1,3 +1,4 @@
+use porthmos_kernel::Severity;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -10,12 +11,9 @@ use porthmos_vfs::testing::FakeFs;
 
 use super::*;
 use crate::{
-    engine::{
-        Command, Event,
-        testing::{TestEngine, test_engine},
-    },
+    feature::testing::{Command, Event, TestEngine, test_engine},
+    rows::RowKind,
     sync::{SyncBy, SyncDirection, SyncReason},
-    transfer::rows::RowKind,
 };
 
 const REMOTE_ROOT: &str = "/srv";
@@ -79,6 +77,99 @@ async fn scan(t: &mut TestEngine, session: u64, options: SyncOptions) -> Arc<Syn
     start(t, session, options);
     t.run_internal().await;
     plan_of(t.drain()).expect("a sync plan")
+}
+
+fn cancelled_notice(events: &[Event]) -> bool {
+    events.iter().any(|event| matches!(event, Event::Notice { message, .. } if message == "Sync cancelled"))
+}
+
+async fn finished_scan(t: &mut TestEngine) -> porthmos_kernel::Envelope {
+    tokio::time::timeout(Duration::from_secs(2), t.internal.recv())
+        .await
+        .expect("an internal event within two seconds")
+        .expect("the internal channel is open")
+}
+
+fn assert_ended_cancelled(t: &mut TestEngine) {
+    let events = t.drain();
+    assert!(plan_of(events.clone()).is_none());
+    assert!(cancelled_notice(&events), "{events:?}");
+    assert!(t.engine.sync.plans.is_empty());
+    assert!(t.engine.work.planning.is_empty() && t.engine.sync.scanning.is_empty());
+}
+
+fn time_less_local_with(name: &str, data: &[u8], seconds: u64) -> FakeFs {
+    let local = FakeFs::new().with_time_support(false);
+    local.dir("/work");
+    local.file(VfsPath::new("/work").join(name), data, Some(seconds));
+    local
+}
+
+fn ticked(plan: &SyncPlan) -> Vec<(u32, SyncAction)> {
+    plan.items.iter().filter(|item| item.ticked).map(|item| (item.id, item.action)).collect()
+}
+
+async fn finish_transfers(t: &mut TestEngine) {
+    for _ in 0..200 {
+        let busy = t.engine.transfers.active_count() > 0
+            || t.engine.transfers.queued_count() > 0
+            || !t.engine.work.planning.is_empty();
+        if !busy {
+            return;
+        }
+        t.run_internal().await;
+    }
+    panic!("the transfers did not finish");
+}
+
+fn refusal_warnings(t: &mut TestEngine) -> Vec<String> {
+    t.notices().into_iter().filter(|(severity, _)| *severity == Severity::Warning).map(|(_, message)| message).collect()
+}
+
+async fn run(t: &mut TestEngine, plan: &SyncPlan, choices: Vec<(u32, SyncAction)>) {
+    t.engine.handle_command(Command::RunSync { sync_id: plan.sync_id, choices });
+    finish_transfers(t).await;
+}
+
+fn planning_batch(t: &TestEngine, direction: Direction) -> u64 {
+    t.engine.work.planning.iter().find(|scan| scan.direction == direction).expect("a planning row").batch_id
+}
+
+fn assert_symlink_in_the_way_is_listed_but_untickable(plan: &SyncPlan) {
+    assert_eq!(plan.items.len(), 1, "{:?}", plan.items);
+    let item = &plan.items[0];
+    assert_eq!(
+        (item.reason, item.ticked, item.flippable, item.action),
+        (SyncReason::KindMismatch, false, false, SyncAction::Skip)
+    );
+}
+
+fn nothing_was_queued(t: &TestEngine) -> bool {
+    t.engine.transfers.active_count() == 0
+        && t.engine.transfers.queued_count() == 0
+        && t.engine.work.planning.is_empty()
+        && t.engine.sync.scanning.is_empty()
+}
+
+fn make_local_dir(t: &TestEngine, name: &str) {
+    std::fs::create_dir_all(work_dir(t).join(name)).unwrap();
+}
+
+fn mirror(direction: SyncDirection) -> SyncOptions {
+    SyncOptions { mirror: true, ..options(direction, SyncBy::Time) }
+}
+
+fn item_id(plan: &SyncPlan, path: &str) -> u32 {
+    plan.items.iter().find(|item| item.path.to_string() == path).unwrap().id
+}
+
+async fn run_and_settle(t: &mut TestEngine, plan: &SyncPlan, choices: Vec<(u32, SyncAction)>) {
+    run(t, plan, choices).await;
+    t.settle().await;
+}
+
+fn messages(t: &mut TestEngine) -> Vec<String> {
+    t.notices().into_iter().map(|(_, message)| message).collect()
 }
 
 #[tokio::test]
@@ -157,7 +248,7 @@ async fn both_is_refused_when_the_remote_cannot_keep_times() {
     assert!(t.engine.work.planning.is_empty());
     let notices = t.notices();
     assert!(
-        notices.iter().any(|(severity, message)| *severity == crate::Severity::Warning && message.contains("flat")),
+        notices.iter().any(|(severity, message)| *severity == Severity::Warning && message.contains("flat")),
         "{notices:?}"
     );
 }
@@ -194,7 +285,7 @@ async fn an_unknown_session_is_a_warning() {
 
     assert!(t.engine.work.planning.is_empty());
     assert!(
-        t.notices().iter().any(|(severity, message)| *severity == crate::Severity::Warning
+        t.notices().iter().any(|(severity, message)| *severity == Severity::Warning
             && message == "Sync failed: session disconnected")
     );
 }
@@ -217,7 +308,7 @@ async fn an_unreadable_folder_fails_the_scan_with_an_error_and_no_plan() {
 
     let events = t.drain();
     assert!(plan_of(events.clone()).is_none());
-    assert!(events.iter().any(|event| matches!(event, Event::Notice { severity: crate::Severity::Error, message } if message.to_string().contains("Sync failed"))));
+    assert!(events.iter().any(|event| matches!(event, Event::Notice { severity: Severity::Error, message } if message.to_string().contains("Sync failed"))));
     assert!(t.engine.work.planning.is_empty() && t.engine.sync.scanning.is_empty());
 }
 
@@ -254,7 +345,7 @@ async fn cancel_sync_ignores_a_batch_that_is_not_a_sync_scan() {
 
     t.engine.handle_command(Command::CancelSync { sync_id: batch });
 
-    assert!(!t.engine.tasks.take_cancelled(crate::tasks::Scope::Planning(batch)));
+    assert!(!t.engine.world.tasks.take_cancelled(porthmos_kernel::tasks::Scope::Planning(batch)));
 }
 
 #[tokio::test]
@@ -268,29 +359,6 @@ async fn cancelling_a_stored_plan_drops_it() {
 
     assert!(t.engine.sync.plans.is_empty());
     assert!(!t.drain().iter().any(|event| matches!(event, Event::SyncWithdrawn { .. })));
-}
-
-#[tokio::test]
-async fn disconnecting_withdraws_the_sessions_plans_and_only_those() {
-    let mut t = test_engine();
-    let (first, _a) = connect(&mut t, "one");
-    let (second, _b) = connect(&mut t, "two");
-    write_local(&t, "a.txt", b"x", 5);
-    let plan_one = scan(&mut t, first, options(SyncDirection::LocalToRemote, SyncBy::Time)).await;
-    let plan_two = scan(&mut t, second, options(SyncDirection::LocalToRemote, SyncBy::Time)).await;
-
-    t.engine.disconnect(first);
-
-    let withdrawn: Vec<Vec<u64>> = t
-        .drain()
-        .into_iter()
-        .filter_map(|event| match event {
-            Event::SyncWithdrawn { sync_ids } => Some(sync_ids),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(withdrawn, vec![vec![plan_one.sync_id]]);
-    assert!(t.engine.sync.plans.contains_key(&plan_two.sync_id));
 }
 
 #[tokio::test]
@@ -310,23 +378,6 @@ async fn cancelling_all_transfers_withdraws_every_plan() {
     );
 }
 
-#[tokio::test]
-async fn disconnecting_during_a_scan_cancels_it_quietly() {
-    let mut t = test_engine();
-    let (session, _remote) = connect(&mut t, "prod");
-    write_local(&t, "a.txt", b"x", 5);
-    start(&mut t, session, options(SyncDirection::LocalToRemote, SyncBy::Time));
-    t.engine.disconnect(session);
-    t.drain();
-
-    t.run_internal().await;
-
-    let events = t.drain();
-    assert!(plan_of(events.clone()).is_none());
-    assert!(!events.iter().any(|event| matches!(event, Event::Notice { message, .. } if message == "Sync cancelled")));
-    assert!(t.engine.work.planning.is_empty() && t.engine.sync.scanning.is_empty());
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn symlinks_are_skipped_with_a_warning() {
@@ -339,7 +390,7 @@ async fn symlinks_are_skipped_with_a_warning() {
     t.run_internal().await;
 
     let events = t.drain();
-    assert!(events.iter().any(|event| matches!(event, Event::Notice { severity: crate::Severity::Warning, message } if message.to_string().starts_with("Skipped 1 symlink"))));
+    assert!(events.iter().any(|event| matches!(event, Event::Notice { severity: Severity::Warning, message } if message.to_string().starts_with("Skipped 1 symlink"))));
     assert_eq!(plan_of(events).unwrap().skipped_symlinks, 1);
 }
 
@@ -355,74 +406,11 @@ async fn an_unreadable_remote_folder_is_skipped_on_both_sides_with_a_warning() {
     t.run_internal().await;
 
     let events = t.drain();
-    assert!(events.iter().any(|event| matches!(event, Event::Notice { severity: crate::Severity::Warning, message } if message == "Skipped 1 unreadable folder: locked")));
+    assert!(events.iter().any(|event| matches!(event, Event::Notice { severity: Severity::Warning, message } if message == "Skipped 1 unreadable folder: locked")));
     let plan = plan_of(events).unwrap();
     let paths: Vec<_> = plan.items.iter().map(|item| item.path.to_string()).collect();
     assert_eq!(paths, ["open.txt"]);
     assert_eq!(plan.unreadable_folders, vec![VfsPath::from("locked")]);
-}
-
-fn cancelled_notice(events: &[Event]) -> bool {
-    events.iter().any(|event| matches!(event, Event::Notice { message, .. } if message == "Sync cancelled"))
-}
-
-async fn finished_scan(t: &mut TestEngine) -> Internal {
-    tokio::time::timeout(Duration::from_secs(2), t.internal.recv())
-        .await
-        .expect("an internal event within two seconds")
-        .expect("the internal channel is open")
-}
-
-fn assert_ended_cancelled(t: &mut TestEngine) {
-    let events = t.drain();
-    assert!(plan_of(events.clone()).is_none());
-    assert!(cancelled_notice(&events), "{events:?}");
-    assert!(t.engine.sync.plans.is_empty());
-    assert!(t.engine.work.planning.is_empty() && t.engine.sync.scanning.is_empty());
-}
-
-#[tokio::test]
-async fn a_panicking_scan_is_a_sync_failure_not_a_failed_copy() {
-    let mut t = test_engine();
-    let (session, _remote) = connect(&mut t, "prod");
-    start(&mut t, session, options(SyncDirection::LocalToRemote, SyncBy::Time));
-    let sync_id = t.engine.work.planning[0].batch_id;
-    t.drain();
-
-    t.engine.handle_internal(Internal::TaskPanicked {
-        name: "sync-scan",
-        scope: Scope::Planning(sync_id),
-        message: "boom".to_string(),
-    });
-
-    assert!(t.engine.work.planning.is_empty() && t.engine.sync.scanning.is_empty());
-    assert!(t.engine.history.store.entries().is_empty());
-    assert!(t.engine.transfers.batch_label(sync_id).is_none());
-    let notices = t.notices();
-    assert!(
-        notices.iter().any(|(severity, message)| *severity == crate::Severity::Error
-            && message == "A background task failed: sync-scan"),
-        "{notices:?}"
-    );
-}
-
-#[tokio::test]
-async fn a_plan_that_arrives_after_its_session_disconnected_is_dropped_with_an_error() {
-    let mut t = test_engine();
-    let (session, _remote) = connect(&mut t, "prod");
-    write_local(&t, "a.txt", b"x", 5);
-    start(&mut t, session, options(SyncDirection::LocalToRemote, SyncBy::Time));
-    let done = finished_scan(&mut t).await;
-    t.engine.book.sessions.remove(&session);
-    t.drain();
-
-    t.engine.handle_internal(done);
-
-    let events = t.drain();
-    assert!(plan_of(events.clone()).is_none());
-    assert!(events.iter().any(|event| matches!(event, Event::Notice { severity: crate::Severity::Error, message } if message == "Sync failed: session disconnected")));
-    assert!(t.engine.sync.plans.is_empty());
-    assert!(t.engine.work.planning.is_empty() && t.engine.sync.scanning.is_empty());
 }
 
 #[tokio::test]
@@ -457,25 +445,6 @@ async fn cancelling_all_transfers_after_the_scan_finished_still_cancels_it() {
 }
 
 #[tokio::test]
-async fn a_disconnect_after_the_scan_finished_cancels_it_quietly() {
-    let mut t = test_engine();
-    let (session, _remote) = connect(&mut t, "prod");
-    write_local(&t, "a.txt", b"x", 5);
-    start(&mut t, session, options(SyncDirection::LocalToRemote, SyncBy::Time));
-    let done = finished_scan(&mut t).await;
-    t.engine.disconnect(session);
-    t.drain();
-
-    t.engine.handle_internal(done);
-
-    let events = t.drain();
-    assert!(plan_of(events.clone()).is_none());
-    assert!(!cancelled_notice(&events));
-    assert!(!events.iter().any(|event| matches!(event, Event::Notice { severity: crate::Severity::Error, .. })));
-    assert!(t.engine.work.planning.is_empty() && t.engine.sync.scanning.is_empty());
-}
-
-#[tokio::test]
 async fn a_running_scan_is_cancelled_from_its_row() {
     let mut t = test_engine();
     let (session, _remote) = connect(&mut t, "prod");
@@ -504,47 +473,6 @@ async fn a_running_scan_is_cancelled_by_cancel_all() {
     assert_ended_cancelled(&mut t);
 }
 
-#[tokio::test]
-async fn shutting_down_during_a_scan_writes_no_history_entry() {
-    let mut t = test_engine();
-    let (session, _remote) = connect(&mut t, "prod");
-    write_local(&t, "a.txt", b"x", 5);
-    start(&mut t, session, options(SyncDirection::LocalToRemote, SyncBy::Time));
-
-    t.engine.record_interrupted();
-
-    assert!(t.engine.history.store.entries().is_empty());
-}
-
-#[tokio::test]
-async fn a_copy_scan_is_still_recorded_as_interrupted_at_shutdown() {
-    let mut t = test_engine();
-    let (session, _remote) = connect(&mut t, "prod");
-    let batch = t.engine.transfers.start_batch("copy".to_string());
-    t.engine.work.planning.push(PlanningScan {
-        batch_id: batch,
-        session_id: session,
-        direction: Direction::Upload,
-        display_name: "copy".to_string(),
-    });
-
-    t.engine.record_interrupted();
-
-    assert_eq!(t.engine.history.store.entries().len(), 1);
-}
-
-#[tokio::test]
-async fn withdrawing_nothing_emits_nothing() {
-    let mut t = test_engine();
-    let (session, _remote) = connect(&mut t, "prod");
-    t.drain();
-
-    t.engine.disconnect(session);
-    t.engine.handle_command(Command::CancelAllTransfers);
-
-    assert!(!t.drain().iter().any(|event| matches!(event, Event::SyncWithdrawn { .. })));
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn several_symlinks_are_counted_in_the_plural() {
@@ -558,14 +486,7 @@ async fn several_symlinks_are_counted_in_the_plural() {
     t.run_internal().await;
 
     let events = t.drain();
-    assert!(events.iter().any(|event| matches!(event, Event::Notice { severity: crate::Severity::Warning, message } if message == "Skipped 2 symlinks")), "{events:?}");
-}
-
-fn time_less_local_with(name: &str, data: &[u8], seconds: u64) -> FakeFs {
-    let local = FakeFs::new().with_time_support(false);
-    local.dir("/work");
-    local.file(VfsPath::new("/work").join(name), data, Some(seconds));
-    local
+    assert!(events.iter().any(|event| matches!(event, Event::Notice { severity: Severity::Warning, message } if message == "Skipped 2 symlinks")), "{events:?}");
 }
 
 #[tokio::test]
@@ -635,36 +556,6 @@ async fn a_same_size_target_stamped_newer_is_listed_when_the_local_target_keeps_
     assert_eq!(plan.items[0].reason, SyncReason::TargetNewer);
 }
 
-fn ticked(plan: &SyncPlan) -> Vec<(u32, SyncAction)> {
-    plan.items.iter().filter(|item| item.ticked).map(|item| (item.id, item.action)).collect()
-}
-
-async fn finish_transfers(t: &mut TestEngine) {
-    for _ in 0..200 {
-        let busy = t.engine.transfers.active_count() > 0
-            || t.engine.transfers.queued_count() > 0
-            || !t.engine.work.planning.is_empty();
-        if !busy {
-            return;
-        }
-        t.run_internal().await;
-    }
-    panic!("the transfers did not finish");
-}
-
-fn refusal_warnings(t: &mut TestEngine) -> Vec<String> {
-    t.notices()
-        .into_iter()
-        .filter(|(severity, _)| *severity == crate::Severity::Warning)
-        .map(|(_, message)| message)
-        .collect()
-}
-
-async fn run(t: &mut TestEngine, plan: &SyncPlan, choices: Vec<(u32, SyncAction)>) {
-    t.engine.handle_command(Command::RunSync { sync_id: plan.sync_id, choices });
-    finish_transfers(t).await;
-}
-
 #[tokio::test]
 async fn uploading_copies_the_files_and_keeps_their_times() {
     let mut t = test_engine();
@@ -714,7 +605,7 @@ async fn a_sync_skips_a_download_the_local_side_cannot_store_and_touches_nothing
     let warnings: Vec<String> = events
         .into_iter()
         .filter_map(|event| match event {
-            Event::Notice { severity: crate::Severity::Warning, message } => Some(message.to_string()),
+            Event::Notice { severity: Severity::Warning, message } => Some(message.to_string()),
             _ => None,
         })
         .collect();
@@ -867,27 +758,6 @@ async fn running_with_nothing_chosen_says_so() {
     assert!(t.engine.work.planning.is_empty() && t.engine.sync.plans.is_empty());
 }
 
-#[tokio::test]
-async fn a_session_that_vanished_before_running_is_an_error() {
-    let mut t = test_engine();
-    let (session, _remote) = connect(&mut t, "prod");
-    write_local(&t, "a.txt", b"1", 10);
-    let plan = scan(&mut t, session, options(SyncDirection::LocalToRemote, SyncBy::Time)).await;
-    t.engine.book.sessions.remove(&session);
-    t.drain();
-
-    t.engine.handle_command(Command::RunSync { sync_id: plan.sync_id, choices: ticked(&plan) });
-
-    assert!(
-        t.notices()
-            .iter()
-            .any(|(severity, message)| *severity == crate::Severity::Error && message.contains("disconnected"))
-    );
-    assert!(t.engine.work.planning.is_empty() && t.engine.sync.scanning.is_empty() && t.engine.sync.plans.is_empty());
-    assert!(t.engine.transfers.active_count() == 0 && t.engine.transfers.queued_count() == 0);
-    assert!(t.engine.snapshot().rows.is_empty());
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn a_folder_that_cannot_be_created_fails_only_its_own_direction() {
@@ -910,9 +780,7 @@ async fn a_folder_that_cannot_be_created_fails_only_its_own_direction() {
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     assert!(
-        t.notices()
-            .iter()
-            .any(|(severity, message)| *severity == crate::Severity::Error && message.contains("Sync failed"))
+        t.notices().iter().any(|(severity, message)| *severity == Severity::Error && message.contains("Sync failed"))
     );
     assert_eq!(remote.contents("/srv/up.txt").unwrap(), b"u");
     assert!(!t.dir.path().join("work/sub/down.txt").exists());
@@ -955,10 +823,6 @@ async fn a_second_sync_right_after_the_first_finds_nothing_to_do() {
     );
 }
 
-fn planning_batch(t: &TestEngine, direction: Direction) -> u64 {
-    t.engine.work.planning.iter().find(|scan| scan.direction == direction).expect("a planning row").batch_id
-}
-
 #[tokio::test]
 async fn a_crafted_download_of_a_local_newer_file_is_refused_in_both() {
     let mut t = test_engine();
@@ -995,74 +859,6 @@ async fn folder_creation_is_a_sync_row_until_it_is_ready() {
 }
 
 #[tokio::test]
-async fn a_panicking_folder_creation_fails_only_its_own_direction_and_writes_no_history() {
-    let mut t = test_engine();
-    let (session, remote) = connect(&mut t, "prod");
-    write_local(&t, "up.txt", b"u", 10);
-    remote.file("/srv/down.txt", b"d", Some(20));
-    let plan = scan(&mut t, session, options(SyncDirection::Both, SyncBy::Time)).await;
-    t.drain();
-    t.engine.handle_command(Command::RunSync { sync_id: plan.sync_id, choices: ticked(&plan) });
-    let upload = planning_batch(&t, Direction::Upload);
-
-    t.engine.handle_internal(Internal::TaskPanicked {
-        name: "sync-folders",
-        scope: Scope::Planning(upload),
-        message: "boom".to_string(),
-    });
-
-    assert_eq!(t.engine.work.planning.len(), 1);
-    assert!(!t.engine.sync.scanning.contains(&upload));
-    assert!(t.engine.history.store.entries().is_empty());
-    assert!(t.engine.transfers.batch_label(upload).is_none());
-    let notices = t.notices();
-    assert!(
-        notices.iter().any(|(severity, message)| *severity == crate::Severity::Error
-            && message == "A background task failed: sync-folders"),
-        "{notices:?}"
-    );
-
-    finish_transfers(&mut t).await;
-
-    assert_eq!(std::fs::read(t.dir.path().join("work/down.txt")).unwrap(), b"d");
-    assert!(!remote.exists("/srv/up.txt"));
-    assert!(t.engine.sync.scanning.is_empty() && t.engine.work.planning.is_empty());
-}
-
-#[tokio::test]
-async fn shutting_down_during_folder_creation_writes_no_history_for_that_row() {
-    let mut t = test_engine();
-    let (session, remote) = connect(&mut t, "prod");
-    write_local(&t, "up.txt", b"u", 10);
-    remote.file("/srv/down.txt", b"d", Some(20));
-    let plan = scan(&mut t, session, options(SyncDirection::Both, SyncBy::Time)).await;
-    t.engine.handle_command(Command::RunSync { sync_id: plan.sync_id, choices: ticked(&plan) });
-    assert_eq!(t.engine.work.planning.len(), 2);
-
-    t.engine.record_interrupted();
-
-    assert!(t.engine.history.store.entries().is_empty());
-}
-
-#[tokio::test]
-async fn a_cancel_during_folder_creation_copies_nothing_and_writes_no_history() {
-    let mut t = test_engine();
-    let (session, remote) = connect(&mut t, "prod");
-    write_local(&t, "deep/up.txt", b"u", 10);
-    let plan = scan(&mut t, session, options(SyncDirection::LocalToRemote, SyncBy::Time)).await;
-    t.engine.handle_command(Command::RunSync { sync_id: plan.sync_id, choices: ticked(&plan) });
-    t.drain();
-
-    t.engine.handle_command(Command::CancelAllTransfers);
-    finish_transfers(&mut t).await;
-
-    assert!(!remote.exists("/srv/deep/up.txt"));
-    assert!(cancelled_notice(&t.drain()));
-    assert!(t.engine.history.store.entries().is_empty());
-    assert!(t.engine.sync.scanning.is_empty() && t.engine.work.planning.is_empty());
-}
-
-#[tokio::test]
 async fn folders_that_finish_after_their_batch_was_dropped_copy_nothing() {
     let mut t = test_engine();
     let (session, remote) = connect(&mut t, "prod");
@@ -1080,26 +876,6 @@ async fn folders_that_finish_after_their_batch_was_dropped_copy_nothing() {
 }
 
 #[tokio::test]
-async fn a_cancel_that_arrives_after_the_folders_were_made_still_cancels_the_batch() {
-    let mut t = test_engine();
-    let (session, remote) = connect(&mut t, "prod");
-    write_local(&t, "up.txt", b"u", 10);
-    let plan = scan(&mut t, session, options(SyncDirection::LocalToRemote, SyncBy::Time)).await;
-    t.engine.handle_command(Command::RunSync { sync_id: plan.sync_id, choices: ticked(&plan) });
-    let done = finished_scan(&mut t).await;
-    t.drain();
-
-    t.engine.handle_command(Command::CancelAllTransfers);
-    t.engine.handle_internal(done);
-
-    assert!(cancelled_notice(&t.drain()));
-    assert!(!remote.exists("/srv/up.txt"));
-    assert!(t.engine.transfers.active_count() == 0 && t.engine.transfers.queued_count() == 0);
-    assert!(t.engine.history.store.entries().is_empty());
-    assert!(t.engine.sync.scanning.is_empty() && t.engine.work.planning.is_empty());
-}
-
-#[tokio::test]
 async fn a_crafted_download_in_an_upload_only_sync_is_refused_even_on_a_flippable_row() {
     let mut t = test_engine();
     let (session, remote) = connect(&mut t, "prod");
@@ -1114,22 +890,6 @@ async fn a_crafted_download_in_an_upload_only_sync_is_refused_even_on_a_flippabl
 
     assert_eq!(std::fs::read(local).unwrap(), b"local is older");
     assert_eq!(remote.contents("/srv/a.txt").unwrap(), b"remote is newer");
-}
-
-fn assert_symlink_in_the_way_is_listed_but_untickable(plan: &SyncPlan) {
-    assert_eq!(plan.items.len(), 1, "{:?}", plan.items);
-    let item = &plan.items[0];
-    assert_eq!(
-        (item.reason, item.ticked, item.flippable, item.action),
-        (SyncReason::KindMismatch, false, false, SyncAction::Skip)
-    );
-}
-
-fn nothing_was_queued(t: &TestEngine) -> bool {
-    t.engine.transfers.active_count() == 0
-        && t.engine.transfers.queued_count() == 0
-        && t.engine.work.planning.is_empty()
-        && t.engine.sync.scanning.is_empty()
 }
 
 #[tokio::test]
@@ -1265,7 +1025,7 @@ async fn a_sync_skips_a_download_that_would_overwrite_a_file_differing_only_in_c
     let warnings: Vec<String> = events
         .into_iter()
         .filter_map(|event| match event {
-            Event::Notice { severity: crate::Severity::Warning, message } => Some(message.to_string()),
+            Event::Notice { severity: Severity::Warning, message } => Some(message.to_string()),
             _ => None,
         })
         .collect();
@@ -1274,10 +1034,6 @@ async fn a_sync_skips_a_download_that_would_overwrite_a_file_differing_only_in_c
         "{warnings:?}"
     );
     assert_eq!(std::fs::read(t.dir.path().join("work/README.md")).unwrap(), b"mine");
-}
-
-fn make_local_dir(t: &TestEngine, name: &str) {
-    std::fs::create_dir_all(work_dir(t).join(name)).unwrap();
 }
 
 #[tokio::test]
@@ -1358,23 +1114,6 @@ async fn a_folder_that_already_exists_on_the_target_by_the_time_of_the_run_is_le
     run(&mut t, &plan, ticked(&plan)).await;
 
     assert_eq!(remote.contents("/srv/empty/kept.txt").unwrap(), b"keep");
-}
-
-fn mirror(direction: SyncDirection) -> SyncOptions {
-    SyncOptions { mirror: true, ..options(direction, SyncBy::Time) }
-}
-
-fn item_id(plan: &SyncPlan, path: &str) -> u32 {
-    plan.items.iter().find(|item| item.path.to_string() == path).unwrap().id
-}
-
-async fn run_and_settle(t: &mut TestEngine, plan: &SyncPlan, choices: Vec<(u32, SyncAction)>) {
-    run(t, plan, choices).await;
-    t.settle().await;
-}
-
-fn messages(t: &mut TestEngine) -> Vec<String> {
-    t.notices().into_iter().map(|(_, message)| message).collect()
 }
 
 #[tokio::test]
