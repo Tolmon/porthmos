@@ -17,5 +17,4 @@ tempfile = "3.27.0"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "sync"] }
 porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.1", version = "0.9.1" }
 porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.1", version = "0.9.1" }
-# shortcut: an untagged commit of porthmos-access#19, for the SSH tests only; use tag v0.8.0 once it exists.
-porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", rev = "b5e8ee34f17741173c332d0fc7b13e1aed265319" }
+porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.8.0" }
