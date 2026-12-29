@@ -3,12 +3,10 @@
 //! It has no iced; translated text comes from `porthmos-i18n`, and `porthmos-core` drives it and re-exports it.
 
 pub mod conflicts;
-pub mod execute;
 pub mod feature;
 pub mod folder_compare;
 pub mod history;
 pub mod job;
-pub mod limit;
 pub mod moves;
 pub mod names;
 pub mod plan;
@@ -20,7 +18,7 @@ pub mod session;
 pub mod snapshot;
 pub mod sync;
 
-pub use execute::{Executed, TransferOutcome, execute as run, execute_preserving};
+pub use porthmos_copy::{Executed, TransferOutcome, execute, execute_preserving, limit, run};
 pub use job::{Direction, JobStatus, TransferJob};
 use porthmos_kernel::Message;
 pub use queue::{RowChange, TransferQueue};

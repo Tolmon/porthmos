@@ -5122,6 +5122,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "porthmos-copy"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "porthmos-i18n",
+ "porthmos-vfs",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "porthmos-core"
 version = "2026.5.0-dev.4"
 dependencies = [
@@ -5577,6 +5587,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "futures-util",
+ "porthmos-copy",
  "porthmos-i18n",
  "porthmos-kernel",
  "porthmos-lfs",

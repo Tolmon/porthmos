@@ -76,6 +76,7 @@ porthmos-webdav = { path = "protocols/webdav" }
 porthmos-s3 = { path = "protocols/s3" }
 porthmos-scp = { path = "protocols/scp" }
 porthmos-kernel = { path = "porthmos-kernel" }
+porthmos-copy = { path = "porthmos-copy" }
 porthmos-i18n = { path = "porthmos-i18n" }
 porthmos-transfers = { path = "porthmos-transfers" }
 porthmos-connections = { path = "porthmos-connections", default-features = false }
