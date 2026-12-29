@@ -4,6 +4,7 @@ use std::{
     sync::Arc,
 };
 
+use porthmos_kernel::Context;
 use porthmos_lfs::to_os_path;
 use porthmos_vfs::{Entry, FileSystem, PART_SUFFIX, ProtocolError, VfsPath};
 
@@ -27,11 +28,7 @@ impl Engine {
     pub(super) fn filesystems_for(
         &self, session_id: u64, direction: Direction,
     ) -> Option<(Arc<dyn FileSystem>, Arc<dyn FileSystem>)> {
-        let remote = self.book.sessions.get(&session_id)?.fs.clone();
-        Some(match direction {
-            Direction::Upload => (self.host.local_fs.clone(), remote),
-            Direction::Download => (remote, self.host.local_fs.clone()),
-        })
+        transfer::session::filesystems_for(&Context::new(self), &self.host.local_fs, session_id, direction)
     }
 
     pub(crate) fn copy(&mut self, from: Location, entries: Vec<Entry>, to: Location, dest_dir: VfsPath) {
@@ -672,7 +669,7 @@ impl Engine {
         let mut ready: Vec<u64> = Vec::new();
         let mut reconnect: Vec<String> = Vec::new();
         for (id, session_id, batch_id) in retryable {
-            match self.usable_session_for(session_id) {
+            match transfer::session::usable_session(&Context::new(self), session_id) {
                 Some(target) => {
                     if target != session_id {
                         self.transfers.rebind_session(id, target);
@@ -696,15 +693,6 @@ impl Engine {
         if self.transfers.retry_jobs(&ready) > 0 {
             self.fill_transfer_slots();
         }
-    }
-
-    fn usable_session_for(&self, session_id: u64) -> Option<u64> {
-        let usable = |id: &u64| self.book.sessions.contains_key(id) && !self.book.lost_sessions.contains(id);
-        if usable(&session_id) {
-            return Some(session_id);
-        }
-        let name = self.session_name(session_id);
-        self.book.sessions.iter().rev().find(|(id, live)| live.name == name && usable(id)).map(|(id, _)| *id)
     }
 
     pub(crate) fn clear_finished_rows(&mut self) {
@@ -751,7 +739,7 @@ impl Engine {
                     removed_local |= std::fs::remove_file(part).is_ok();
                 }
                 Direction::Upload => {
-                    if let Some(session_id) = self.usable_session_for(job.session_id) {
+                    if let Some(session_id) = transfer::session::usable_session(&Context::new(self), job.session_id) {
                         remote_parts.entry(session_id).or_default().push(format!("{}{PART_SUFFIX}", job.remote_path));
                     }
                 }

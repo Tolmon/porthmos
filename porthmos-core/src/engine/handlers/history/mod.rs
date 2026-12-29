@@ -20,7 +20,7 @@ pub(crate) struct HistoryLog {
     write_warned: bool,
     write_seq: u64,
     clear_tag: Option<u64>,
-    session_names: HashMap<u64, String>,
+    pub(crate) session_names: HashMap<u64, String>,
 }
 
 impl HistoryLog {

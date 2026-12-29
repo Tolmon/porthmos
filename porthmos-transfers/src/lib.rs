@@ -12,6 +12,7 @@ pub mod plan;
 pub mod queue;
 pub mod rows;
 pub mod saved;
+pub mod session;
 pub mod snapshot;
 pub mod sync;
 

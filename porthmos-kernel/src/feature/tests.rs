@@ -36,6 +36,14 @@ impl Services for Fake {
     fn session_for(&self, connection: &str) -> Option<SessionId> {
         (connection == "web").then_some(7)
     }
+    fn usable_session_for(&self, _: &str) -> Option<SessionId> {
+        None
+    }
+
+    fn session(&self, _: SessionId) -> Option<crate::Session> {
+        None
+    }
+
     fn capability(&self, session: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {
         (session == 7 && wanted == TypeId::of::<u32>()).then(|| Box::new(99u32) as Box<dyn Any + Send>)
     }

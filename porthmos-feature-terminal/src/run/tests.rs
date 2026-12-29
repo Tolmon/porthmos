@@ -53,6 +53,14 @@ impl Services for Host {
         None
     }
 
+    fn usable_session_for(&self, _: &str) -> Option<SessionId> {
+        None
+    }
+
+    fn session(&self, _: SessionId) -> Option<porthmos_kernel::Session> {
+        None
+    }
+
     fn capability(&self, session: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {
         let (fs, containers) = self.sessions.get(&session)?;
         if wanted == TypeId::of::<Arc<dyn FileSystem>>() {

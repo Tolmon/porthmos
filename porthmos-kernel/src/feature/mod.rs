@@ -89,6 +89,23 @@ pub struct SettingsSection {
 /// Where a feature's task results and messages to other features are delivered, from any thread.
 pub type Outbox = Arc<dyn Fn(Envelope) + Send + Sync>;
 
+/// What the engine knows about a session id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub connection: String,
+    /// The connection is a container reached through another one.
+    pub container: bool,
+    /// `None` once the session is closed; its connection name is still known.
+    pub open: Option<OpenSession>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenSession {
+    pub host: String,
+    /// The link to the server dropped.
+    pub lost: bool,
+}
+
 /// What the engine offers a feature. The engine implements it; the feature sees it only as a [`Context`].
 pub trait Services {
     /// Logs a problem and shows it to the user.
@@ -101,6 +118,10 @@ pub trait Services {
     fn tasks(&self) -> &Tasks;
     /// The newest live session of the named connection.
     fn session_for(&self, connection: &str) -> Option<SessionId>;
+    /// The newest open session of the named connection whose link is up.
+    fn usable_session_for(&self, connection: &str) -> Option<SessionId>;
+    /// An open or closed session, or `None` for an id the engine never gave out.
+    fn session(&self, session: SessionId) -> Option<Session>;
     /// Something a live session offers, found by its type (see [`Context::capability`]).
     fn capability(&self, session: SessionId, wanted: std::any::TypeId) -> Option<Box<dyn Any + Send>>;
 }
@@ -144,6 +165,14 @@ impl<'a> Context<'a> {
 
     pub fn session_for(&self, connection: &str) -> Option<SessionId> {
         self.services.session_for(connection)
+    }
+
+    pub fn usable_session_for(&self, connection: &str) -> Option<SessionId> {
+        self.services.usable_session_for(connection)
+    }
+
+    pub fn session(&self, session: SessionId) -> Option<Session> {
+        self.services.session(session)
     }
 
     /// What the live session offers as type `T` (for example its port forwarder), or `None`.
