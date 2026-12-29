@@ -5112,6 +5112,7 @@ dependencies = [
  "porthmos-broker",
  "porthmos-error",
  "porthmos-exec",
+ "porthmos-files",
  "porthmos-ftp",
  "porthmos-highlight",
  "porthmos-i18n",
@@ -5134,7 +5135,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "similar",
  "tempfile",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
@@ -5209,6 +5209,24 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
+]
+
+[[package]]
+name = "porthmos-files"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "chrono",
+ "libc",
+ "porthmos-highlight",
+ "porthmos-i18n",
+ "porthmos-kernel",
+ "porthmos-lfs",
+ "porthmos-monitor",
+ "porthmos-vfs",
+ "sha2 0.10.9",
+ "similar",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

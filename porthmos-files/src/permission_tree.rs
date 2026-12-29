@@ -1,11 +1,11 @@
 use porthmos_vfs::{FileKind, FileSystem, ProtocolError, VfsPath};
 
-pub(crate) struct PermissionTree {
+pub struct PermissionTree {
     pub paths: Vec<VfsPath>,
     pub first_unreadable: Option<(VfsPath, ProtocolError)>,
 }
 
-pub(crate) async fn expand(fs: &dyn FileSystem, roots: Vec<VfsPath>) -> PermissionTree {
+pub async fn expand(fs: &dyn FileSystem, roots: Vec<VfsPath>) -> PermissionTree {
     let mut paths = Vec::new();
     let mut first_unreadable = None;
     let mut pending: Vec<VfsPath> = Vec::new();

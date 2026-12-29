@@ -11,10 +11,11 @@ import sys
 ALLOWED = {
     "porthmos-agent": ["porthmos-error", "porthmos-provider"],
     "porthmos-broker": ["porthmos-audit", "porthmos-error", "porthmos-exec", "porthmos-monitor", "porthmos-ops", "porthmos-redact", "porthmos-vfs"],
-    "porthmos-core": ["porthmos-agent", "porthmos-audit", "porthmos-broker", "porthmos-error", "porthmos-exec", "porthmos-ftp", "porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-keys", "porthmos-lfs", "porthmos-monitor", "porthmos-protocol", "porthmos-provider", "porthmos-redact", "porthmos-s3", "porthmos-scp", "porthmos-sftp", "porthmos-transfers", "porthmos-update", "porthmos-vfs", "porthmos-webdav"],
+    "porthmos-core": ["porthmos-agent", "porthmos-audit", "porthmos-broker", "porthmos-error", "porthmos-exec", "porthmos-files", "porthmos-ftp", "porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-keys", "porthmos-lfs", "porthmos-monitor", "porthmos-protocol", "porthmos-provider", "porthmos-redact", "porthmos-s3", "porthmos-scp", "porthmos-sftp", "porthmos-transfers", "porthmos-update", "porthmos-vfs", "porthmos-webdav"],
     "porthmos-feature-settings": ["porthmos-core", "porthmos-i18n", "porthmos-update"],
     "porthmos-feature-terminal": ["porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-ssh", "porthmos-term", "porthmos-vfs"],
     "porthmos-feature-tunnels": ["porthmos-broker", "porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-tunnel", "porthmos-vfs"],
+    "porthmos-files": ["porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-lfs", "porthmos-monitor", "porthmos-vfs"],
     "porthmos-ftp": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
     "porthmos-gui": ["porthmos-core", "porthmos-feature-settings", "porthmos-feature-terminal", "porthmos-feature-tunnels", "porthmos-ssh", "porthmos-term", "porthmos-ui"],
     "porthmos-highlight": [],
