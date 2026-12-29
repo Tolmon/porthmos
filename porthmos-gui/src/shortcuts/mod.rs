@@ -1,6 +1,7 @@
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 use porthmos_core::i18n::label as tr;
+pub use porthmos_feature_settings::platform::Platform;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
@@ -405,13 +406,6 @@ impl Chord {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    Linux,
-    Windows,
-    Mac,
-}
-
 /// A chord label written with Linux names ("Ctrl+Shift+A"), spelled the way this platform shows it.
 #[cfg(test)]
 pub(crate) fn platform_label(linux: &str) -> String {
@@ -422,36 +416,6 @@ pub(crate) fn platform_label(linux: &str) -> String {
         .map(|part| names.iter().position(|name| *name == part).map_or(part, |i| own[i]))
         .collect::<Vec<_>>()
         .join("+")
-}
-
-impl Platform {
-    pub const ALL: [Platform; 3] = [Platform::Linux, Platform::Windows, Platform::Mac];
-
-    pub fn current() -> Platform {
-        if cfg!(target_os = "macos") {
-            Platform::Mac
-        } else if cfg!(target_os = "windows") {
-            Platform::Windows
-        } else {
-            Platform::Linux
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Platform::Linux => "Linux",
-            Platform::Windows => "Windows",
-            Platform::Mac => "macOS",
-        }
-    }
-
-    fn modifier_names(self) -> [&'static str; 4] {
-        match self {
-            Platform::Linux => ["Ctrl", "Alt", "Shift", "Super"],
-            Platform::Windows => ["Ctrl", "Alt", "Shift", "Win"],
-            Platform::Mac => ["\u{2303}", "\u{2325}", "\u{21e7}", "\u{2318}"],
-        }
-    }
 }
 
 impl Chord {
