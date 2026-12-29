@@ -15,7 +15,9 @@ use crate::{
     Location, Message, Severity,
     delete_prompt::this_computer,
     failure_report,
-    sync::{self, SyncAction, SyncDirection, SyncItem, SyncOptions, SyncPlan, SyncReason, scan::scan_both},
+    sync::{
+        self, SyncAction, SyncDirection, SyncItem, SyncOptions, SyncOptionsText, SyncPlan, SyncReason, scan::scan_both,
+    },
     tasks::Scope,
     transfer::{
         Direction,

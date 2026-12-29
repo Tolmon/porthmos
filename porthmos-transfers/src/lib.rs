@@ -1,16 +1,19 @@
-//! The transfer engine: planning a copy, resolving name conflicts, the queue and moving the bytes.
+//! The transfer engine: planning a copy, comparing folders for sync, resolving name conflicts, the queue and moving the bytes.
 //!
-//! It has no iced and no translated text; `porthmos-core` drives it and re-exports it as `porthmos_core::transfer`.
+//! It has no iced and no translated text; `porthmos-core` drives it and re-exports it.
 
 pub mod conflicts;
 pub mod execute;
+pub mod folder_compare;
 pub mod job;
 pub mod limit;
 pub mod names;
 pub mod plan;
 pub mod queue;
 pub mod rows;
+pub mod saved;
 pub mod snapshot;
+pub mod sync;
 
 pub use execute::{Executed, TransferOutcome, execute as run, execute_preserving};
 pub use job::{Direction, JobStatus, TransferJob};

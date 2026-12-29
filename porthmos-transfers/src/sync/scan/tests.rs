@@ -286,8 +286,8 @@ async fn if_only_the_remote_side_is_cancelled_the_pair_is_cancelled() {
     assert!(result.is_none());
 }
 
-fn found_with(directories: &[&str], files: &[&str], symlinks: &[&str]) -> crate::transfer::plan::DiscoveredTree {
-    crate::transfer::plan::DiscoveredTree {
+fn found_with(directories: &[&str], files: &[&str], symlinks: &[&str]) -> crate::plan::DiscoveredTree {
+    crate::plan::DiscoveredTree {
         directories: directories.iter().map(|path| VfsPath::new(path)).collect(),
         files: files.iter().map(|path| (VfsPath::new(path), 1, Some(1))).collect(),
         skipped_symlinks: symlinks.len(),
@@ -316,7 +316,7 @@ fn building_a_tree_from_ordinary_names_succeeds() {
     assert_eq!(scanned.skipped_symlinks, 1);
 }
 
-fn refusal_of(found: crate::transfer::plan::DiscoveredTree) -> ProtocolError {
+fn refusal_of(found: crate::plan::DiscoveredTree) -> ProtocolError {
     build_tree(found, true).err().expect("a path without its parent folder must fail the scan")
 }
 

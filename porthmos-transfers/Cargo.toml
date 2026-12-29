@@ -13,9 +13,11 @@ testing = []
 [dependencies]
 porthmos-kernel.workspace = true
 porthmos-vfs.workspace = true
+anyhow.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 tokio.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 porthmos-lfs.workspace = true
