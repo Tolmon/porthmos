@@ -228,15 +228,17 @@ impl Engine {
         self.lose_snippets_of(session);
         self.lose_tools_of(session);
         self.lose_agents_of(session);
-        self.session_closed(session);
+        let cancelled_by_features = self.session_closed(session);
         let was_lost = self.book.lost_sessions.remove(&session);
         self.keep_folder_for_reconnect(session, &live.name, was_lost);
         self.history.remember_session(session, live.name.clone());
 
-        let affected =
-            self.transfers.fail_queued_for_session(session, &Message::from(i18n::text("common.session_disconnected")))
-                + self.cancel_session_transfers(session)
-                + self.drop_conflict_reviews(|review| review.session_id == session);
+        let affected = cancelled_by_features
+            + self
+                .transfers
+                .fail_queued_for_session(session, &Message::from(i18n::text("common.session_disconnected")))
+            + self.cancel_session_transfers(session)
+            + self.drop_conflict_reviews(|review| review.session_id == session);
         self.drop_sync_plans(|plan| plan.session == session);
         self.stop_properties_of(session);
         self.finish_move_batches_of(session);

@@ -11,7 +11,11 @@ use porthmos_monitor::{Container, Privilege};
 use porthmos_vfs::{FileSystem, PortForwarder};
 
 use super::{Engine, Event, Internal, Location, SessionId};
-use crate::{Message, Severity, history::HistoryEntry, tasks::Tasks};
+use crate::{
+    Message, Severity,
+    history::HistoryEntry,
+    tasks::{Scope, Tasks},
+};
 
 pub type ListedContainers = (Vec<Container>, Privilege);
 
@@ -150,8 +154,18 @@ impl Engine {
         self.broadcast(|feature, context| feature.session_connected(context, session, connection));
     }
 
-    pub(crate) fn session_closed(&mut self, session: SessionId) {
-        self.broadcast(|feature, context| feature.session_closed(context, session));
+    /// How many transfers the features cancelled.
+    pub(crate) fn session_closed(&mut self, session: SessionId) -> usize {
+        let mut cancelled = 0;
+        self.broadcast(|feature, context| cancelled += feature.session_closed(context, session));
+        cancelled
+    }
+
+    /// Whether a feature took the panic over.
+    pub(crate) fn task_panicked(&mut self, name: &'static str, scope: Scope) -> bool {
+        let mut taken = false;
+        self.broadcast(|feature, context| taken |= feature.task_panicked(context, name, scope));
+        taken
     }
 
     pub(crate) fn session_lost(&mut self, session: SessionId) {

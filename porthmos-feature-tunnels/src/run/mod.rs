@@ -524,8 +524,9 @@ impl Feature for TunnelsFeature {
         self.tunnels_connected(context, connection);
     }
 
-    fn session_closed(&mut self, context: &Context<'_>, session: SessionId) {
+    fn session_closed(&mut self, context: &Context<'_>, session: SessionId) -> usize {
         self.stop_tunnels_of(context, session);
+        0
     }
 
     fn session_lost(&mut self, context: &Context<'_>, session: SessionId) {
