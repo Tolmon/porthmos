@@ -6,6 +6,7 @@ use std::{
 };
 
 use porthmos_audit::Outcome;
+use porthmos_connections::import::feature as import;
 use porthmos_exec::Exec;
 use porthmos_files::feature::{self as files, Files};
 use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session, Trail};
@@ -135,6 +136,10 @@ impl Services for Engine {
                 Ok(output) => server_tools_event(output),
                 Err(event) => Event::Feature(event),
             },
+            import::ID => match event.take::<import::Output>() {
+                Ok(output) => output.into(),
+                Err(event) => Event::Feature(event),
+            },
             _ => Event::Feature(event),
         };
         Engine::emit(self, event);
@@ -257,6 +262,9 @@ impl Engine {
         }
         if feature == files::ID {
             return self.with_files(|f, cx| f.handle_command(cx, envelope));
+        }
+        if feature == import::ID {
+            return self.with_import(|i, cx, _| i.handle_command(cx, envelope));
         }
         if !self.with_features(|features, context| features.route(context, envelope)) {
             tracing::warn!(feature = feature.0, "a message names a feature that is not plugged in");

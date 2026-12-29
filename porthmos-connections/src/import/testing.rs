@@ -1,8 +1,11 @@
-use std::{collections::BTreeMap, sync::Arc};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use porthmos_protocol::{Choice, ConnectionForm, OptionField, OptionKind, Prompter, Protocol, Target};
 use porthmos_vfs::ProtocolError;
 
+#[cfg(test)]
 use super::Candidate;
 
 const SECURITY_CHOICES: &[Choice] = &[
@@ -11,7 +14,7 @@ const SECURITY_CHOICES: &[Choice] = &[
     Choice { value: "implicit", label: "Implicit" },
 ];
 
-pub(crate) struct TestProtocol {
+struct TestProtocol {
     id: &'static str,
     form: ConnectionForm,
 }
@@ -41,7 +44,7 @@ impl Protocol for TestProtocol {
     }
 }
 
-pub(crate) fn sftp_like() -> Arc<dyn Protocol> {
+pub fn sftp_like() -> Arc<dyn Protocol> {
     let mut form = ConnectionForm::standard(22);
     form.options = vec![OptionField {
         key: "identity_file",
@@ -52,7 +55,7 @@ pub(crate) fn sftp_like() -> Arc<dyn Protocol> {
     Arc::new(TestProtocol { id: "sftp", form })
 }
 
-pub(crate) fn ftp_like() -> Arc<dyn Protocol> {
+pub fn ftp_like() -> Arc<dyn Protocol> {
     let mut form = ConnectionForm::standard(21);
     form.username.required = false;
     form.options = vec![
@@ -72,6 +75,7 @@ pub(crate) fn ftp_like() -> Arc<dyn Protocol> {
     Arc::new(TestProtocol { id: "ftp", form })
 }
 
+#[cfg(test)]
 pub(crate) fn candidate(name: &str, protocol: &str) -> Candidate {
     Candidate {
         name: name.to_string(),

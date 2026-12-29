@@ -4,7 +4,7 @@ use std::fmt::Display;
 use porthmos_error::Error;
 use porthmos_vfs::{ErrorKind, ProtocolError};
 
-use crate::{Message, config::snippets::SnippetsError, import::ImportError};
+use crate::{Message, config::snippets::SnippetsError};
 
 pub fn user_message(context: impl AsRef<str>, err: &dyn Display) -> String {
     Message::with_cause(context.as_ref(), err).to_string()
@@ -64,16 +64,6 @@ impl From<SnippetsError> for Error {
             SnippetsError::Duplicate => Error::new("snippets.duplicate"),
             SnippetsError::Full => Error::new("snippets.full"),
             SnippetsError::Protected => Error::new("snippets.protected"),
-        }
-    }
-}
-
-impl From<ImportError> for Error {
-    fn from(error: ImportError) -> Self {
-        match error {
-            ImportError::TooLarge => Error::new("import.too_large"),
-            ImportError::Unreadable(cause) => Error::new("import.unreadable").cause(cause),
-            ImportError::WrongFormat(key) => Error::new("import.wrong_format").cause(key),
         }
     }
 }
