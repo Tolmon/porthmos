@@ -207,7 +207,7 @@ jobs:
     # macOS runners are scarce, so it runs after the merge and on demand, not on pull requests.
     needs: changes
     if: github.event_name != 'pull_request'
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
