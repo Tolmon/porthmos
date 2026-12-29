@@ -1,0 +1,28 @@
+[package]
+name = "porthmos-files"
+description = "The UI-free logic behind Porthmos's file browsing: listing, preview, diff, edit, properties, permissions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+porthmos-highlight.workspace = true
+porthmos-i18n.workspace = true
+porthmos-kernel.workspace = true
+porthmos-monitor.workspace = true
+porthmos-vfs.workspace = true
+chrono.workspace = true
+sha2 = "0.10"
+similar.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+porthmos-lfs.workspace = true
+porthmos-vfs = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util", "process"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc.workspace = true
