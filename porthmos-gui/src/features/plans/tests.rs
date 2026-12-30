@@ -95,6 +95,6 @@ fn a_file_that_is_not_a_blueprint_is_refused_with_why() {
     std::fs::write(&file, "format = 1\n").unwrap();
     assert!(parse_file(&file).is_err());
     assert!(parse_file(dir.path()).is_err());
-    std::fs::write(&file, DOCKER_HOST).unwrap();
+    std::fs::write(&file, DOCKER_HOST.replace('\n', "\r\n")).unwrap();
     assert_eq!(parse_file(&file).unwrap().name(), "docker-host");
 }

@@ -104,7 +104,8 @@ pub fn parse_file(path: &std::path::Path) -> Result<Box<Blueprint>, String> {
         std::fs::File::open(path)?.take(MAX_BYTES as u64 + 1).read_to_string(&mut text)?;
         Ok(text)
     };
-    let text = read().map_err(|error| error.to_string())?;
+    // A Windows editor's line endings; the engine takes line feeds only, and they are what is shown and run.
+    let text = read().map_err(|error| error.to_string())?.replace("\r\n", "\n");
     Blueprint::parse(&text).map(Box::new).map_err(|error| error.to_string())
 }
 
