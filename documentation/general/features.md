@@ -124,7 +124,7 @@
   on the left has New, Servers, the tools (Files, Transfers, Terminals, Snippets) and
   Settings. Beside it, Servers shows a list of your connections and a column
   with the pages of the chosen one (Overview, Services, Ports, Containers,
-  Logs), plus Tunnels, SSH keys and Certificates for all servers. A narrow window hides the
+  Logs, Plans), plus Tunnels, SSH keys and Certificates for all servers. A narrow window hides the
   list first, then shrinks the menu to icons. The
   terminal opens in a bottom panel (`Ctrl+J`) and the agent in a panel on the
   right (`Ctrl+Shift+A`). Drag the edge of either to resize it; the sizes are
@@ -231,6 +231,13 @@ not supported yet.
 - **SSH keys** — generate Ed25519 or RSA keys, import OpenSSH and PuTTY `.ppk`
   keys, install a public key on a server, choose the key a connection uses, and
   view or remove the keys a server accepts.
+- **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
+  blueprint: the built-in Docker host one, or a TOML file of your own. Every
+  command is shown before anything runs. You first allow the checks, then
+  approve the changes. Output appears as it arrives, each step is verified, and
+  a failure says what was changed and what was not. Steps that can be undone
+  are rolled back only after you approve the commands. Steps that need root
+  need root or sudo without a password.
 - **SSH certificates** — the Certificates page makes your own certificate
   authority, kept encrypted on this computer, and issues certificates that
   expire after 8 hours (24 at most). "Trust on a server" sets up a Debian 13 or

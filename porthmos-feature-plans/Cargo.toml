@@ -1,0 +1,22 @@
+[package]
+name = "porthmos-feature-plans"
+description = "Plans: a blueprint is read, approved, run with its output shown as it comes, verified and undone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+porthmos-blueprint.workspace = true
+porthmos-error.workspace = true
+porthmos-exec.workspace = true
+porthmos-kernel.workspace = true
+porthmos-redact.workspace = true
+porthmos-vfs.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+porthmos-ssh.workspace = true
+tokio.workspace = true
+porthmos-core.workspace = true

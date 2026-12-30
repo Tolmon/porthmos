@@ -5201,6 +5201,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "porthmos-feature-plans"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "porthmos-blueprint",
+ "porthmos-core",
+ "porthmos-error",
+ "porthmos-exec",
+ "porthmos-kernel",
+ "porthmos-redact",
+ "porthmos-ssh",
+ "porthmos-vfs",
+ "tokio",
+]
+
+[[package]]
 name = "porthmos-feature-settings"
 version = "2026.5.0-dev.4"
 dependencies = [
@@ -5308,6 +5323,7 @@ dependencies = [
  "iced_runtime",
  "porthmos-core",
  "porthmos-feature-ca",
+ "porthmos-feature-plans",
  "porthmos-feature-settings",
  "porthmos-feature-terminal",
  "porthmos-feature-tunnels",

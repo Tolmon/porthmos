@@ -1,0 +1,221 @@
+//! The desktop half of plans: choose a blueprint, read its exact commands, approve, watch and undo.
+
+use std::collections::BTreeSet;
+
+use iced::Task;
+use porthmos_core::i18n::label as tr;
+use porthmos_core::{Command, Envelope, i18n};
+use porthmos_feature_plans::{Blueprint, DOCKER_HOST, ID as PLANS_ID, MAX_BYTES, PlanCommand, PlanState};
+
+use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
+use crate::icons::Icon;
+use crate::theme::Palette;
+
+pub mod view;
+
+const SHOW: &str = "show_plans";
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Connection(String),
+    /// The blueprint that comes with Porthmos.
+    Bundled,
+    Browse,
+    /// The text of the chosen file; `None` when the dialog was closed.
+    Loaded(Option<Result<Box<Blueprint>, String>>),
+    /// The person read every check and allows them to run.
+    Check,
+    Approve,
+    Stop,
+    /// Show what undoing would run; nothing runs yet.
+    AskRevert,
+    ApproveRevert,
+    CancelRevert,
+    /// Leave this plan and go back to the choice.
+    Close,
+    Toggle(usize),
+}
+
+/// A blueprint on screen and, once its checks were approved, the run it belongs to.
+pub struct Chosen {
+    pub(crate) blueprint: Box<Blueprint>,
+    pub(crate) connection: String,
+    pub(crate) state: Option<PlanState>,
+    run: Option<u64>,
+    pub(crate) reverting: bool,
+    pub(crate) stopping: bool,
+    /// Steps whose commands and output the person opened.
+    pub(crate) open: BTreeSet<usize>,
+}
+
+#[derive(Default)]
+pub struct Plans {
+    pub(crate) connections: Vec<String>,
+    pub(crate) connection: Option<String>,
+    pub(crate) chosen: Option<Chosen>,
+    pub(crate) problem: Option<String>,
+    runs: u64,
+}
+
+impl Plans {
+    fn choose(&mut self, shell: &Shell<'_, ()>, blueprint: Box<Blueprint>) {
+        self.read(shell);
+        let Some(connection) = self.connection.clone() else {
+            return;
+        };
+        self.problem = None;
+        self.chosen = Some(Chosen {
+            blueprint,
+            connection,
+            state: None,
+            run: None,
+            reverting: false,
+            stopping: false,
+            open: BTreeSet::new(),
+        });
+    }
+
+    /// Keeps the choice of server valid: the open ones, starting from the active tab.
+    fn read(&mut self, shell: &Shell<'_, ()>) {
+        self.connections = shell.open.clone();
+        if self.connection.as_ref().is_none_or(|name| !self.connections.contains(name)) {
+            self.connection = shell.active.clone().or_else(|| self.connections.first().cloned());
+        }
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        let state = self.chosen.as_ref().and_then(|chosen| chosen.state.as_ref());
+        state.is_some_and(|state| state.phase.busy())
+    }
+
+    fn send(shell: &mut Shell<'_, ()>, command: PlanCommand) {
+        shell.send(Command::Feature(Envelope::new(PLANS_ID, command)));
+    }
+}
+
+/// Reads and checks one blueprint file.
+pub fn parse_file(path: &std::path::Path) -> Result<Box<Blueprint>, String> {
+    use std::io::Read;
+    let read = || -> std::io::Result<String> {
+        if !std::fs::metadata(path)?.is_file() {
+            return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+        }
+        let mut text = String::new();
+        std::fs::File::open(path)?.take(MAX_BYTES as u64 + 1).read_to_string(&mut text)?;
+        Ok(text)
+    };
+    // A Windows editor's line endings; the engine takes line feeds only, and they are what is shown and run.
+    let text = read().map_err(|error| error.to_string())?.replace("\r\n", "\n");
+    Blueprint::parse(&text).map(Box::new).map_err(|error| error.to_string())
+}
+
+async fn pick() -> Option<Result<Box<Blueprint>, String>> {
+    let file = rfd::AsyncFileDialog::new().add_filter("TOML", &["toml"]).pick_file().await?;
+    Some(parse_file(file.path()))
+}
+
+impl FeatureView for Plans {
+    type Message = Message;
+    type Modal = ();
+
+    const ID: FeatureId = PLANS_ID;
+
+    fn event(&mut self, shell: &mut Shell<'_, ()>, event: &Envelope) -> Task<Message> {
+        self.read(shell);
+        if let Some(state) = event.payload::<PlanState>()
+            && let Some(chosen) = self.chosen.as_mut()
+            && chosen.run == Some(state.run)
+        {
+            if !state.phase.busy() {
+                chosen.stopping = false;
+            }
+            chosen.state = Some(state.clone());
+        }
+        Task::none()
+    }
+
+    fn update(&mut self, shell: &mut Shell<'_, ()>, message: Message) -> Task<Message> {
+        self.read(shell);
+        match message {
+            Message::Connection(name) => self.connection = Some(name),
+            Message::Bundled => match Blueprint::parse(DOCKER_HOST) {
+                Ok(blueprint) => self.choose(shell, Box::new(blueprint)),
+                Err(error) => self.problem = Some(error.to_string()),
+            },
+            Message::Browse => return Task::perform(pick(), Message::Loaded),
+            Message::Loaded(Some(Ok(blueprint))) if !self.busy() => self.choose(shell, blueprint),
+            Message::Loaded(Some(Err(problem))) => self.problem = Some(problem),
+            Message::Loaded(_) => {}
+            Message::Close if !self.busy() => self.chosen = None,
+            Message::Close => {}
+            message => {
+                let Some(chosen) = self.chosen.as_mut() else {
+                    return Task::none();
+                };
+                match (message, chosen.run) {
+                    (Message::Check, _) => {
+                        self.runs += 1;
+                        chosen.run = Some(self.runs);
+                        let command = PlanCommand::Check {
+                            run: self.runs,
+                            connection: chosen.connection.clone(),
+                            blueprint: chosen.blueprint.clone(),
+                        };
+                        Self::send(shell, command);
+                    }
+                    (Message::Approve, Some(run)) => {
+                        chosen.open.clear();
+                        Self::send(shell, PlanCommand::Apply { run });
+                    }
+                    (Message::Stop, Some(run)) => {
+                        chosen.stopping = true;
+                        Self::send(shell, PlanCommand::Stop { run });
+                    }
+                    (Message::AskRevert, _) => chosen.reverting = true,
+                    (Message::CancelRevert, _) => chosen.reverting = false,
+                    (Message::ApproveRevert, Some(run)) if chosen.reverting => {
+                        chosen.reverting = false;
+                        Self::send(shell, PlanCommand::Revert { run });
+                    }
+                    (Message::Toggle(step), _) => {
+                        if !chosen.open.remove(&step) {
+                            chosen.open.insert(step);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn rail_entry(&self) -> Option<RailEntry> {
+        let title = i18n::text("gui.plans.title");
+        Some(RailEntry { group: RailGroup::Server, priority: 40, title, action: SHOW })
+    }
+
+    fn page<'a>(&'a self, palette: &'a Palette, _width: f32) -> Option<Page<'a, Message>> {
+        Some(Page {
+            icon: Icon::Terminal,
+            title: view::title(self),
+            summary: view::summary(self),
+            controls: view::controls(self, palette),
+            body: view::body(self, palette),
+        })
+    }
+
+    fn actions() -> &'static [FeatureAction] {
+        &[FeatureAction { name: SHOW, title: || tr("Show plans") }]
+    }
+
+    fn run_action(&mut self, shell: &mut Shell<'_, ()>, name: &'static str) -> Task<Message> {
+        if name == SHOW {
+            self.read(shell);
+            shell.show(PLANS_ID);
+        }
+        Task::none()
+    }
+}
+
+#[cfg(test)]
+mod tests;
