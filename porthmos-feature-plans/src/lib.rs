@@ -8,15 +8,10 @@ mod run;
 
 use porthmos_kernel::FeatureId;
 
-pub use porthmos_blueprint::{Blueprint, MAX_BYTES, Step};
+pub use porthmos_blueprint::{BUILT_IN, Blueprint, MAX_BYTES, Step};
 pub use run::PlansFeature;
 
 pub const ID: FeatureId = FeatureId("plans");
-
-/// The blueprint that comes with Porthmos.
-/// shortcut: a copy of porthmos-common v0.11.0 `porthmos-blueprint/blueprints/docker-host.toml`, which the crate
-/// does not export (it exports `SSH_CA` only). Update both together, or use the crate's text once it has one.
-pub const DOCKER_HOST: &str = include_str!("../blueprints/docker-host.toml");
 
 /// What the desktop asks the engine half to do. `run` names one plan, so a late answer or a stale button cannot
 /// approve another.

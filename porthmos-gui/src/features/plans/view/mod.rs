@@ -7,7 +7,7 @@ use porthmos_feature_plans::{Phase, PlanState, Problem, Step, StepState};
 use porthmos_ui::MONO;
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
-use super::{Chosen, Message, Plans};
+use super::{BUNDLED, Chosen, Message, Plans};
 use crate::theme::Palette;
 use crate::view::button::{Look, compact_button, text_button};
 use crate::view::{bold_label, empty_state_with, filled, label, scroll, wrapped_label};
@@ -263,6 +263,21 @@ fn undo_review<'a>(chosen: &'a Chosen, state: &PlanState, palette: &Palette) -> 
     page.into()
 }
 
+/// The name of a built-in blueprint as the person reads it.
+pub fn bundled_title(name: &str) -> String {
+    word(&name.replace('-', "_"))
+}
+
+fn offered<'a>(palette: &Palette) -> Element<'a, Message> {
+    let mut buttons = row![].spacing(SM);
+    for (at, blueprint) in BUNDLED.iter().enumerate() {
+        let look = if at == 0 { Look::Primary } else { Look::Normal };
+        let title = bundled_title(blueprint.name());
+        buttons = buttons.push(text_button(&title, Some(Message::Bundled(at)), look, palette));
+    }
+    buttons.push(text_button(&word("open_file"), Some(Message::Browse), Look::Normal, palette)).wrap().into()
+}
+
 fn choice<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
     if plans.connections.is_empty() {
         let text = word("connect_first");
@@ -275,11 +290,7 @@ fn choice<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
     let mut page = column![
         wrapped_label(word("intro"), palette.fg),
         row![label(word("server"), palette.fg_dim), servers].spacing(SM).align_y(alignment::Vertical::Center),
-        row![
-            text_button(&word("docker_host"), Some(Message::Bundled), Look::Primary, palette),
-            text_button(&word("open_file"), Some(Message::Browse), Look::Normal, palette),
-        ]
-        .spacing(SM),
+        offered(palette),
     ]
     .spacing(MD);
     if let Some(problem) = &plans.problem {

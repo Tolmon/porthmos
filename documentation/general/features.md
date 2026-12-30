@@ -232,7 +232,7 @@ not supported yet.
   keys, install a public key on a server, choose the key a connection uses, and
   view or remove the keys a server accepts.
 - **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
-  blueprint: the built-in Docker host one, or a TOML file of your own. Every
+  blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent, SSH certificate authority), or a TOML file of your own. Every
   command is shown before anything runs. You first allow the checks, then
   approve the changes. Output appears as it arrives, each step is verified, and
   a failure says what was changed and what was not. Steps that can be undone

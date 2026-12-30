@@ -1,11 +1,12 @@
 //! The desktop half of plans: choose a blueprint, read its exact commands, approve, watch and undo.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use iced::Task;
 use porthmos_core::i18n::label as tr;
 use porthmos_core::{Command, Envelope, i18n};
-use porthmos_feature_plans::{Blueprint, DOCKER_HOST, ID as PLANS_ID, MAX_BYTES, PlanCommand, PlanState};
+use porthmos_feature_plans::{BUILT_IN, Blueprint, ID as PLANS_ID, MAX_BYTES, PlanCommand, PlanState};
 
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
 use crate::icons::Icon;
@@ -15,11 +16,15 @@ pub mod view;
 
 const SHOW: &str = "show_plans";
 
+/// The blueprints that come with Porthmos, parsed once. A test holds that none is left out.
+static BUNDLED: LazyLock<Vec<Blueprint>> =
+    LazyLock::new(|| BUILT_IN.iter().filter_map(|text| Blueprint::parse(&text.replace("\r\n", "\n")).ok()).collect());
+
 #[derive(Debug, Clone)]
 pub enum Message {
     Connection(String),
-    /// The blueprint that comes with Porthmos.
-    Bundled,
+    /// One of the blueprints that come with Porthmos, by its place in the list.
+    Bundled(usize),
     Browse,
     /// Go and connect to a server.
     Connections,
@@ -140,10 +145,11 @@ impl FeatureView for Plans {
         self.read(shell);
         match message {
             Message::Connection(name) => self.connection = Some(name),
-            Message::Bundled => match Blueprint::parse(DOCKER_HOST) {
-                Ok(blueprint) => self.choose(shell, Box::new(blueprint)),
-                Err(error) => self.problem = Some(error.to_string()),
-            },
+            Message::Bundled(at) => {
+                if let Some(blueprint) = BUNDLED.get(at) {
+                    self.choose(shell, Box::new(blueprint.clone()));
+                }
+            }
             Message::Connections => shell.show_connections(),
             Message::Browse => return Task::perform(pick(), Message::Loaded),
             Message::Loaded(Some(Ok(blueprint))) if !self.busy() => self.choose(shell, blueprint),
