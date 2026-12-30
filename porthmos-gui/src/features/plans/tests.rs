@@ -1,6 +1,6 @@
 use iced::Task;
 use porthmos_core::{Command, Envelope};
-use porthmos_feature_plans::{Phase, PlanCommand, PlanState, Problem, StepState};
+use porthmos_feature_plans::{BUILT_IN, Phase, PlanCommand, PlanState, Problem, StepState};
 
 use super::*;
 use crate::features::Effect;
@@ -47,7 +47,7 @@ fn state(phase: Phase, steps: Vec<StepState>) -> PlanState {
 #[test]
 fn nothing_is_sent_until_the_person_approves_each_stage() {
     let mut plans = Plans::default();
-    assert!(sent(&mut plans, Message::Bundled).is_empty(), "showing a plan runs nothing");
+    assert!(sent(&mut plans, Message::Bundled(0)).is_empty(), "showing a plan runs nothing");
     assert!(sent(&mut plans, Message::Approve).is_empty(), "a plan that was never checked cannot run");
     assert_eq!(sent(&mut plans, Message::Check), ["check"]);
     assert_eq!(sent(&mut plans, Message::Approve), ["apply"]);
@@ -59,7 +59,7 @@ fn nothing_is_sent_until_the_person_approves_each_stage() {
 #[test]
 fn a_running_plan_cannot_be_closed_and_stale_states_are_ignored() {
     let mut plans = Plans::default();
-    sent(&mut plans, Message::Bundled);
+    sent(&mut plans, Message::Bundled(0));
     sent(&mut plans, Message::Check);
     let count = plans.chosen.as_ref().unwrap().blueprint.steps().len();
     let running = state(Phase::Applying, vec![StepState::Waiting; count]);
@@ -76,7 +76,7 @@ fn a_running_plan_cannot_be_closed_and_stale_states_are_ignored() {
 
 #[test]
 fn a_failure_lists_what_changed_and_what_an_undo_would_reverse() {
-    let blueprint = Blueprint::parse(DOCKER_HOST).unwrap();
+    let blueprint = Blueprint::parse(BUILT_IN[0]).unwrap();
     let mut steps = vec![StepState::Waiting; blueprint.steps().len()];
     // ufw (reversible), firewall-allow-ssh (not reversible), then a failure.
     steps[..3].copy_from_slice(&[StepState::Changed, StepState::Changed, StepState::Failed]);
@@ -95,6 +95,17 @@ fn a_file_that_is_not_a_blueprint_is_refused_with_why() {
     std::fs::write(&file, "format = 1\n").unwrap();
     assert!(parse_file(&file).is_err());
     assert!(parse_file(dir.path()).is_err());
-    std::fs::write(&file, DOCKER_HOST.replace('\n', "\r\n")).unwrap();
+    std::fs::write(&file, BUILT_IN[0].replace('\n', "\r\n")).unwrap();
     assert_eq!(parse_file(&file).unwrap().name(), "docker-host");
+}
+
+#[test]
+fn every_built_in_blueprint_is_offered_under_its_own_name() {
+    assert_eq!(BUNDLED.len(), BUILT_IN.len());
+    for (at, blueprint) in BUNDLED.iter().enumerate() {
+        assert!(!view::bundled_title(blueprint.name()).starts_with("gui."), "{}", blueprint.name());
+        let mut plans = Plans::default();
+        sent(&mut plans, Message::Bundled(at));
+        assert_eq!(plans.chosen.unwrap().blueprint.name(), blueprint.name());
+    }
 }
