@@ -174,3 +174,25 @@ fn a_hostile_summary_is_recorded_without_control_or_hidden_characters() {
     assert!(!summary.chars().any(|c| c.is_control() || porthmos_monitor::hides_or_reorders_text(c)), "{summary:?}");
     assert!(summary.contains("IGNORE PREVIOUS INSTRUCTIONS"));
 }
+
+#[tokio::test]
+async fn the_plan_history_reads_every_plan_entry_however_many_followed() {
+    let mut t = test_engine();
+    t.engine.open_audit();
+    let trail = t.engine.trail("web-1".to_string());
+    trail.record("plan.apply", Outcome::Ok, "plan=1 version=1 blueprint=caddy");
+    for _ in 0..super::AUDIT_SHOWN {
+        t.engine.audit.as_ref().unwrap().append(entry("later")).unwrap();
+    }
+
+    t.engine.handle_command(Command::ReadPlanAudit);
+    t.settle().await;
+
+    let records = t.drain().into_iter().find_map(|event| match event {
+        Event::PlanAudit { records, .. } => Some(records),
+        _ => None,
+    });
+    let records = records.expect("a PlanAudit event");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].payload["summary"], "plan=1 version=1 blueprint=caddy");
+}
