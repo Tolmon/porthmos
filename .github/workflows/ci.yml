@@ -115,7 +115,7 @@ jobs:
           cargo semver-checks --baseline-rev "$tag" "${packages[@]}"
 
   package:
-    # Only porthmos-keys can be published today; add the others once their dependencies carry versions.
+    # Can every crate still be published, and do the docs build?
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -123,7 +123,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo package -p porthmos-keys
+      # ssh and tunnel depend on crates that are not on crates.io yet: patch them in from the tags
+      # Cargo.toml names. Drop this once they are published.
+      - run: |
+          patches=()
+          while read -r name url tag; do
+            patches+=(--config "patch.crates-io.$name.git=\"$url\"" --config "patch.crates-io.$name.tag=\"$tag\"")
+          done < <(sed -nE 's/^(porthmos-[a-z-]+) = \{ git = "([^"]+)", tag = "([^"]+)", version = .*/\1 \2 \3/p' Cargo.toml)
+          cargo "${patches[@]}" package --workspace --exclude porthmos-harness
       - run: cargo doc --workspace --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
