@@ -3,6 +3,7 @@ pub const MAX_NAME_CHARS: usize = 64;
 
 /// What [`name_problem`] found wrong with a key file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NameProblem {
     /// The name is empty.
     Empty,

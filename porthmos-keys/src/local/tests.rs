@@ -1,6 +1,6 @@
 use std::fs;
 
-use super::{PrivateState, SaveError, save, scan};
+use super::{PrivateState, SaveError, save, scan, write_new_pair};
 use crate::{KeyKind, NameProblem, generate};
 
 #[test]
@@ -134,4 +134,18 @@ fn scan_of_a_missing_folder_is_empty_and_a_huge_file_is_ignored() {
     fs::write(dir.path().join("big.pub"), vec![b'a'; 200_000]).unwrap();
 
     assert!(scan(dir.path()).is_empty());
+}
+
+// The race `save_pair`'s early check cannot close: the public file appears after it looked.
+#[test]
+fn a_public_file_that_appears_late_is_kept() {
+    let folder = tempfile::tempdir().unwrap();
+    let (private, public) = (folder.path().join("id"), folder.path().join("id.pub"));
+    fs::write(&public, "someone else's").unwrap();
+
+    let result = write_new_pair(&private, &public, "secret", "line");
+
+    assert!(matches!(result, Err(SaveError::Exists(path)) if path == public));
+    assert_eq!(fs::read_to_string(&public).unwrap(), "someone else's");
+    assert!(!private.exists());
 }
