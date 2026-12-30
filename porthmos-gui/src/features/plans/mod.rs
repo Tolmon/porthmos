@@ -16,9 +16,15 @@ pub mod view;
 
 const SHOW: &str = "show_plans";
 
-/// The blueprints that come with Porthmos, parsed once. A test holds that none is left out.
-static BUNDLED: LazyLock<Vec<Blueprint>> =
-    LazyLock::new(|| BUILT_IN.iter().filter_map(|text| Blueprint::parse(&text.replace("\r\n", "\n")).ok()).collect());
+/// The built-in blueprints this page offers, parsed once. A test holds that only `ssh-ca` is left out: it needs
+/// files that only the Certificates page writes.
+static BUNDLED: LazyLock<Vec<Blueprint>> = LazyLock::new(|| {
+    BUILT_IN
+        .iter()
+        .filter_map(|text| Blueprint::parse(&text.replace("\r\n", "\n")).ok())
+        .filter(|blueprint| blueprint.name() != "ssh-ca")
+        .collect()
+});
 
 #[derive(Debug, Clone)]
 pub enum Message {
