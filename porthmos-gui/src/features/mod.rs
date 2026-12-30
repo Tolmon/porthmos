@@ -11,6 +11,7 @@ pub use porthmos_feature_settings::shortcuts::FeatureAction;
 
 use crate::theme::Palette;
 
+pub mod ca;
 pub mod terminal;
 pub mod tunnels;
 
@@ -353,7 +354,7 @@ impl<'a> Inputs<'a> {
     }
 }
 
-features! { tunnels: Tunnels(tunnels::Tunnels) }
+features! { tunnels: Tunnels(tunnels::Tunnels), ca: Certificates(ca::Certificates) }
 
 #[cfg(test)]
 mod tests;

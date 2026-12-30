@@ -12,11 +12,10 @@ use porthmos_kernel::{
     Context, Envelope, Feature, Outbox, Services, SessionId,
     tasks::{Scope, Tasks},
 };
-use porthmos_tunnel::TunnelSpec;
 use porthmos_vfs::{FileSystem, PortForwarder, testing::FakeFs};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::{TunnelCommand, TunnelEvent, TunnelStatus, TunnelsFeature};
+use crate::{TunnelCommand, TunnelEvent, TunnelSpec, TunnelStatus, TunnelsFeature};
 
 type Session = (String, Arc<dyn FileSystem>);
 

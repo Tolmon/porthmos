@@ -125,7 +125,9 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     warnings.extend(interface_warnings);
     let (tunnels, tunnel_warnings) = porthmos_feature_tunnels::TunnelsFeature::load(&paths)?;
     warnings.extend(tunnel_warnings.into_iter().map(|warning| warning.0));
+    let authority = porthmos_feature_ca::CaFeature::new(&paths);
     let (core, receiver) = Core::builder()
+        .feature(Box::new(authority))
         .feature(Box::new(tunnels))
         .feature(Box::new(porthmos_feature_terminal::TerminalFeature))
         .paths(paths)

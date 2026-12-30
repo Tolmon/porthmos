@@ -14,12 +14,12 @@ use porthmos_kernel::{
     Context, Envelope, Feature, SessionId, Summary,
     tasks::{Scope, wait_unless_cancelled},
 };
-use porthmos_tunnel::{Endpoint, Kind, Listen, RunningTunnel, StartError, StatsSnapshot, TunnelKey, TunnelSpec};
+use porthmos_tunnel::{Endpoint, Kind, Listen, RunningTunnel, StartError, StatsSnapshot};
 use porthmos_vfs::PortForwarder;
 use tokio::sync::oneshot;
 
 use crate::{
-    ID, TunnelCommand, TunnelEvent, TunnelInfo, TunnelStatus,
+    ID, TunnelCommand, TunnelEvent, TunnelInfo, TunnelKey, TunnelSpec, TunnelStatus,
     config::{self, Tunnels, TunnelsError, spec_error_text},
 };
 
@@ -218,7 +218,7 @@ impl TunnelsFeature {
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
-            let result = RunningTunnel::start(&spec, forwarder).await;
+            let result = RunningTunnel::start(&spec.to_library(), forwarder).await;
             if cancel.load(Ordering::Relaxed) {
                 if let Ok(tunnel) = result {
                     tunnel.stop().await;

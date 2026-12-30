@@ -7,17 +7,17 @@ pub mod config;
 mod error_codes;
 mod message;
 mod run;
+mod saved;
 #[cfg(test)]
 mod testing;
 
 use porthmos_kernel::{FeatureId, Forward, Summary};
-pub use porthmos_tunnel::{
-    Endpoint, Kind as TunnelKind, Listen, SpecError, StatsSnapshot as TunnelStats, TunnelKey, TunnelSpec,
-};
+pub use porthmos_tunnel::{Endpoint, Kind as TunnelKind, Listen, SpecError, StatsSnapshot as TunnelStats};
 
 pub use config::{Tunnels, TunnelsError, spec_error_text};
 pub use message::{TunnelCommand, TunnelEvent, TunnelInfo, TunnelStatus};
 pub use run::TunnelsFeature;
+pub use saved::{TunnelKey, TunnelSpec};
 
 pub const ID: FeatureId = FeatureId("tunnels");
 

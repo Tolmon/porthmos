@@ -4,7 +4,9 @@ use std::net::SocketAddr;
 
 use porthmos_core::Message;
 use porthmos_kernel::SessionId;
-use porthmos_tunnel::{RunningTunnel, StartError, StatsSnapshot, TunnelKey, TunnelSpec};
+use porthmos_tunnel::{RunningTunnel, StartError, StatsSnapshot};
+
+use crate::{TunnelKey, TunnelSpec};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TunnelStatus {

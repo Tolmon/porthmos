@@ -1,8 +1,9 @@
 use std::net::SocketAddr;
 
-use porthmos_tunnel::{Endpoint, Kind, Listen, StatsSnapshot, TunnelKey, TunnelSpec};
+use porthmos_tunnel::{Endpoint, Kind, Listen, StatsSnapshot};
 
 use super::*;
+use crate::{TunnelKey, TunnelSpec};
 
 fn row(connection: &str, name: &str, kind: Kind, status: TunnelStatus) -> TunnelInfo {
     let spec = TunnelSpec {

@@ -1,0 +1,40 @@
+use super::*;
+
+const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB9dG4kjRhQTtWTVzd2t27+t0DEHBPW7iOD23TUiYLio offline";
+
+fn typed(kind: Kind, passphrase: &str) -> Draft {
+    let mut draft = Draft::new(kind);
+    draft.apply(Change::Passphrase(Passphrase::new(passphrase.to_string())));
+    draft
+}
+
+#[test]
+fn a_new_passphrase_is_long_enough_and_typed_twice() {
+    let mut draft = typed(Kind::Create, "elevenchars");
+    draft.apply(Change::Again(Passphrase::new("elevenchars".to_string())));
+    assert!(draft.build().is_err());
+    let mut draft = typed(Kind::Create, "twelve chars");
+    assert!(draft.build().is_err());
+    draft.apply(Change::Again(Passphrase::new("twelve chars".to_string())));
+    assert!(matches!(draft.build(), Ok(CaCommand::Create { .. })));
+}
+
+#[test]
+fn a_certificate_lasts_from_one_hour_to_a_day() {
+    let mut draft = typed(Kind::Issue, "x");
+    for (hours, accepted) in [("0", false), ("1", true), ("24", true), ("25", false), ("8h", false)] {
+        draft.apply(Change::Hours(hours.to_string()));
+        assert_eq!(draft.build().is_ok(), accepted, "{hours}");
+    }
+}
+
+#[test]
+fn trust_needs_an_account_and_the_recovery_key() {
+    let mut draft = typed(Kind::Trust, "x");
+    draft.apply(Change::Account("deploy".to_string()));
+    assert!(draft.build().is_err());
+    draft.apply(Change::RecoveryKey(KEY.to_string()));
+    assert!(matches!(draft.build(), Ok(CaCommand::Trust(request)) if request.roles == ["operator"]));
+    draft.apply(Change::Account("Bad Name".to_string()));
+    assert!(draft.build().is_err());
+}
