@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    ffi::OsString,
     path::{Path, PathBuf},
 };
 
@@ -7,6 +8,7 @@ use crate::Target;
 use porthmos_vfs::{Environment, ErrorKind, ProtocolError, ShellInvocation};
 
 use crate::{
+    certificate,
     connect::cause,
     jump::{declared_jump, effective_jump},
     proxy::{declared_command, declared_proxy},
@@ -82,7 +84,37 @@ fn with_inherited_jump(target: &Target, env: &Environment) -> Target {
     effective
 }
 
+/// [`try_shell_command`] for a caller that can't show an error: with a certificate that can't be used, `ssh` is told to
+/// offer no key at all.
 pub fn shell_command(target: &Target, env: &Environment) -> ShellInvocation {
+    try_shell_command(target, env).unwrap_or_else(|error| {
+        tracing::warn!(%error, "no key is offered");
+        with_options(invocation(target, env), ["PubkeyAuthentication=no".to_string()])
+    })
+}
+
+/// The system `ssh` command that opens a shell on the target. Its `certificate_file` is checked as [`connect`] checks
+/// it (but the key may have a passphrase, which `ssh` asks for), so an expired certificate is reported and not sent.
+///
+/// [`connect`]: crate::connect
+pub fn try_shell_command(target: &Target, env: &Environment) -> Result<ShellInvocation, ProtocolError> {
+    let Some(certificate) = certificate::check(target)? else {
+        return Ok(invocation(target, env));
+    };
+    // `ssh` takes `%` as the start of a token, and splits an unquoted value at spaces.
+    let path = certificate.path.to_string_lossy().replace('%', "%%").replace('"', "\\\"");
+    Ok(with_options(invocation(target, env), [format!("CertificateFile=\"{path}\""), "IdentitiesOnly=yes".to_string()]))
+}
+
+/// Puts `-o` options before the destination, which is the last argument.
+fn with_options<const N: usize>(mut invocation: ShellInvocation, options: [String; N]) -> ShellInvocation {
+    let destination = invocation.args.len().saturating_sub(1);
+    let options = options.into_iter().flat_map(|option| [OsString::from("-o"), OsString::from(option)]);
+    invocation.args.splice(destination..destination, options);
+    invocation
+}
+
+fn invocation(target: &Target, env: &Environment) -> ShellInvocation {
     let sshpass = env.path.as_deref().and_then(shell::find_sshpass_in);
     let helper = shell::live_helper(std::env::current_exe().ok());
     let version = target.password.as_ref().and_then(|_| installed_ssh_version());

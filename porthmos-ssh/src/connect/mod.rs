@@ -251,5 +251,23 @@ pub async fn connect(
     connect_through(target, prompter, options, &hosts, &fallback_user).await
 }
 
+/// Checks that the server takes the target's certificate, on a new connection that is closed again. Call it right
+/// after changing which certificates a server trusts, such as with the `ssh-ca` blueprint, and undo the change if it
+/// fails. Keep the connection that made the change open until then, and undo through it.
+///
+/// The certificate is offered once, and no other key: one failed login is too few for OpenSSH's `PerSourcePenalties`
+/// to block the address, though several failed tests in quick succession add up. After a refusal the same certificate
+/// is not offered again, so test again with a new one.
+pub async fn test_certificate_login(
+    target: &Target, prompter: &mut dyn Prompter, options: &ConnectOptions,
+) -> Result<(), ProtocolError> {
+    // Without one, a password or another key would pass for the certificate.
+    if target.option("certificate_file").is_none() {
+        let message = format!("Can't test a certificate login to {}: no certificate is set", target.name);
+        return Err(ProtocolError::new(ErrorKind::Auth, message));
+    }
+    connect(target, prompter, options).await.map(drop)
+}
+
 #[cfg(test)]
 mod tests;
