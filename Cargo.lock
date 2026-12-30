@@ -5194,11 +5194,16 @@ dependencies = [
 name = "porthmos-feature-settings"
 version = "2026.5.0-dev.4"
 dependencies = [
+ "anyhow",
  "chrono",
+ "porthmos-agent",
+ "porthmos-broker",
  "porthmos-core",
  "porthmos-i18n",
+ "porthmos-provider",
  "porthmos-update",
  "porthmos-vfs",
+ "serde",
  "tempfile",
  "tokio",
  "toml 1.1.6+spec-1.1.0",

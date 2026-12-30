@@ -8,7 +8,7 @@ use anyhow::Result;
 use iced::Subscription;
 use iced::futures::StreamExt;
 use iced::futures::stream::unfold;
-use porthmos_core::{Core, CoreHandle, Environment, Event, Paths, UpdateMode, VfsPath, config, from_os_path};
+use porthmos_core::{Core, CoreHandle, Environment, Event, Paths, UpdateMode, VfsPath, from_os_path};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::settings_view::{GuiSettings, StartFolder, interface_from_frontend};
@@ -50,7 +50,7 @@ pub struct Started {
 }
 
 pub fn update_mode_on_exit(paths: &Paths, started_with: UpdateMode) -> UpdateMode {
-    match config::load(paths) {
+    match porthmos_feature_settings::config::load(paths) {
         Ok((settings, warnings)) if warnings.is_empty() => settings.update.mode,
         _ => started_with,
     }
@@ -71,7 +71,7 @@ pub fn local_start(
 
 pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     paths.migrate_legacy_config();
-    let (settings, config_warnings) = config::load(&paths)?;
+    let (settings, config_warnings) = porthmos_feature_settings::config::load(&paths)?;
     porthmos_core::i18n::use_language(settings.language.as_deref());
     let (theme, mut theme_warnings) = ThemeSettings::from_frontend(&settings.frontend);
     let (scheme, scheme_warnings) = porthmos_feature_settings::theme::file::load(&paths, theme.accent);
