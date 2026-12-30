@@ -76,6 +76,7 @@ pub enum Action {
     TerminalOpenDirectory,
     TerminalChangeDirectory,
     ShowSnippets,
+    ShowTerminals,
     ShowAudit,
     NewSnippet,
     ImportSnippets,
@@ -113,7 +114,7 @@ pub enum Action {
     ShowServiceLogs,
 }
 
-const NAMES: [(Action, &str); 86] = [
+const NAMES: [(Action, &str); 87] = [
     (Action::MoveUp, "move_up"),
     (Action::MoveDown, "move_down"),
     (Action::PageUp, "page_up"),
@@ -165,6 +166,7 @@ const NAMES: [(Action, &str); 86] = [
     (Action::TerminalOpenDirectory, "terminal_open_directory"),
     (Action::TerminalChangeDirectory, "terminal_change_directory"),
     (Action::ShowSnippets, "show_snippets"),
+    (Action::ShowTerminals, "show_terminals"),
     (Action::ShowAudit, "show_audit"),
     (Action::NewSnippet, "new_snippet"),
     (Action::ImportSnippets, "import_snippets"),
@@ -360,6 +362,7 @@ impl Action {
             Action::TerminalOpenDirectory => tr("Open terminal folder in file pane"),
             Action::TerminalChangeDirectory => tr("Move terminal to file pane folder"),
             Action::ShowSnippets => tr("Show snippets"),
+            Action::ShowTerminals => tr("Show terminals"),
             Action::ShowAudit => tr("Show audit log"),
             Action::NewSnippet => tr("New snippet\u{2026}"),
             Action::ImportSnippets => tr("Import snippets\u{2026}"),

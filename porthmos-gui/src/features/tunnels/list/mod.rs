@@ -16,7 +16,7 @@ use crate::view::text_fit::fit;
 use crate::view::{bold_label, dot, label, scroll, wrapped_label};
 use porthmos_ui::spacing::{MD, SM, XS};
 
-const STATE_WIDTH: f32 = 104.0;
+const STATE_WIDTH: f32 = 144.0;
 const NAME_WIDTH: f32 = 120.0;
 const CONNECTION_WIDTH: f32 = 128.0;
 const TYPE_WIDTH: f32 = 48.0;
@@ -27,7 +27,7 @@ const CONNECTION_CELLS: usize = 20;
 const MIN_PATH_CELLS: usize = 8;
 /// Below this width the connection joins the route and the type column goes.
 const COLUMNS_FROM: f32 = 760.0;
-const STATE_CELLS: usize = 12;
+const STATE_CELLS: usize = 16;
 const TRAFFIC_WIDTH: f32 = 230.0;
 const TRAFFIC_FROM: f32 = 1200.0;
 

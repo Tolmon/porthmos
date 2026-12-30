@@ -475,7 +475,7 @@ fn local_data_group<'a>(app: &'a App) -> Group<'a> {
         row![].into()
     };
     let help = tr(
-        "History, saved conversations and the activity log are encrypted with a key in the system keyring. If the keyring loses the key, they cannot be recovered. Starting over keeps the unreadable files under another name and starts new ones.",
+        "History, saved conversations and the audit log are encrypted with a key in the system keyring. Without a working keyring they are saved without encryption. If the keyring loses the key, what was encrypted cannot be recovered. Starting over keeps the unreadable files under another name and starts new ones.",
     );
     group(tr("Local data"), vec![item(tr("Encryption"), Some(help), control)])
 }

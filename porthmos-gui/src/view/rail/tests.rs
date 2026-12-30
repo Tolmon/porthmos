@@ -12,6 +12,7 @@ fn every_view_belongs_to_one_menu_entry() {
         (Workspace::Health(HealthSection::Ports), Rail::Servers),
         (Workspace::Logs, Rail::Servers),
         (Workspace::Snippets, Rail::Snippets),
+        (Workspace::Terminals, Rail::Terminals),
         (Workspace::Transfers, Rail::Transfers),
         (Workspace::Audit, Rail::Transfers),
         (Workspace::Settings, Rail::Settings),

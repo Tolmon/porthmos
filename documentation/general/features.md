@@ -121,7 +121,7 @@
   the tab that was active comes back active. See
   [Configuration](configuration.md#reopening-connections).
 - **One window** — a search bar on top opens the command palette. The main menu
-  on the left has New, Servers, the tools (Files, Transfers, Snippets) and
+  on the left has New, Servers, the tools (Files, Transfers, Terminals, Snippets) and
   Settings. Beside it, Servers shows a list of your connections and a column
   with the pages of the chosen one (Overview, Services, Ports, Containers,
   Logs), plus Tunnels, SSH keys and Certificates for all servers. A narrow window hides the

@@ -111,3 +111,11 @@ fn a_narrow_page_drops_the_traffic_column_and_a_direct_tunnel_names_only_its_con
     assert_eq!(connection_text("web", &[]), "web");
     assert!(connection_text("web", &["bastion".to_string()]).contains("bastion"));
 }
+
+#[test]
+fn every_state_word_fits_the_state_column_whole() {
+    for word in ["connection lost", "σε λειτουργία", "εκτός σύνδεσης", "η σύνδεση χάθηκε"]
+    {
+        assert_eq!(fit(word, STATE_CELLS), word);
+    }
+}

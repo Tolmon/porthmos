@@ -14,9 +14,11 @@ use crate::drawer::{DrawerView, Placement, TerminalSource, Wanted};
 use crate::view::terminal_grid::PointerEvent;
 
 use super::{ClipboardRequest, PASTE_CHUNK, PRIMARY_SELECTION, paste_chunks};
+use crate::shortcuts::Action;
 use crate::shortcuts::KeyPress;
 use crate::testing::{Harness, ShellEnd, shell_pipe};
 use crate::tools::Tool;
+use crate::workspace::Workspace;
 
 fn connect(harness: &mut Harness, session: u64, name: &str, folder: &str) {
     harness.feed(Event::Connected { session, name: name.to_string(), shell_available: false });
@@ -3322,4 +3324,19 @@ async fn dragging_the_edge_resizes_the_drawer_until_the_button_is_released() {
 
     assert!(dragged > before);
     assert_eq!(harness.app.drawer_px(), dragged);
+}
+
+#[test]
+fn the_terminals_tool_shows_the_terminals_and_leaves_for_what_the_panel_shows() {
+    let mut harness = Harness::new();
+    harness.press(Message::ActionRequested(Action::ShowTerminals));
+    assert_eq!(harness.app.workspace(), Workspace::Terminals);
+    assert_eq!(harness.app.bottom_view(), Some(DrawerView::Terminals));
+    harness.press(Message::ActionRequested(Action::TerminalToggle));
+    assert_eq!(harness.app.workspace(), Workspace::Files);
+    assert!(harness.app.drawer().open);
+    harness.press(Message::ActionRequested(Action::ShowTerminals));
+    harness.press(Message::TransfersViewSelected);
+    assert_eq!(harness.app.workspace(), Workspace::Files);
+    assert_eq!(harness.app.bottom_view(), Some(DrawerView::Transfers));
 }

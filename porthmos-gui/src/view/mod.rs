@@ -239,6 +239,10 @@ fn workspace(app: &App) -> Element<'_, Message> {
             let title = side::page_title(Workspace::Snippets);
             titled(app, title, None, snippets::controls(app), snippets::view(app))
         }
+        Workspace::Terminals => {
+            let title = side::page_title(Workspace::Terminals);
+            titled(app, title, None, Vec::new(), drawer::view(app).unwrap_or_else(|| blank(app)))
+        }
         Workspace::Audit => {
             let title = side::page_title(Workspace::Audit);
             titled(app, title, None, audit::controls(app), audit::view(app))
@@ -253,6 +257,7 @@ fn workspace(app: &App) -> Element<'_, Message> {
     };
     content = content.push(container(body).width(Length::Fill).height(Length::Fill).clip(true));
     if app.workspace().shows_bottom_panel()
+        && app.workspace() != Workspace::Terminals
         && let Some(drawer) = drawer::view(app)
     {
         let handle = mouse_area(container(hairline_across(palette)).height(DRAWER_HANDLE).center_y(DRAWER_HANDLE))

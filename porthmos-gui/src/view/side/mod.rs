@@ -42,6 +42,7 @@ pub fn page_title(workspace: Workspace) -> String {
         Workspace::Keys => "gui.rail.keys",
         Workspace::Logs => "gui.rail.logs",
         Workspace::Snippets => "gui.rail.snippets",
+        Workspace::Terminals => "gui.rail.terminals",
         Workspace::Transfers => "gui.rail.transfers",
         Workspace::Audit => "gui.rail.audit",
         Workspace::Files | Workspace::Health(_) | Workspace::Settings | Workspace::Search | Workspace::Feature(..) => {

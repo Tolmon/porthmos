@@ -32,6 +32,7 @@ pub enum Workspace {
     Logs,
     Keys,
     Snippets,
+    Terminals,
     Transfers,
     Audit,
     Settings,
