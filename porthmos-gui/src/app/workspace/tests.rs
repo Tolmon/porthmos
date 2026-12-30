@@ -305,6 +305,6 @@ fn the_server_blades_list_every_page_and_mark_the_shown_one() {
     let shown: Vec<&str> = pages.iter().filter(|item| item.selected).map(|item| item.title.as_str()).collect();
 
     assert_eq!(shown, ["SSH keys"]);
-    assert_eq!(pages.len(), 8, "four health pages, logs, tunnels, keys and certificates");
+    assert_eq!(pages.len(), 9, "four health pages, logs, tunnels, plans, keys and certificates");
     assert!(crate::view::side::items(&harness.app).iter().any(|item| item.title == "alpha"));
 }

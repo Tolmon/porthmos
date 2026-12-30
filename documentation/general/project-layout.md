@@ -51,7 +51,7 @@ The repository is a Cargo workspace:
   engine runs: the monitor, listening ports, services, connectivity checks,
   containers and their files, Docker resources and logs.
 - `porthmos-feature-settings`, `porthmos-feature-terminal`,
-  `porthmos-feature-tunnels` — the engine half of one feature each, used by
+  `porthmos-feature-tunnels`, `porthmos-feature-plans` — the engine half of one feature each, used by
   `porthmos-gui`, which plugs the terminal and tunnels ones into the engine.
   The terminal crate also holds the launcher for an external terminal window
   and the model of the terminal drawer (tabs, pane layout, links, paste and

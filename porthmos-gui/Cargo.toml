@@ -17,6 +17,7 @@ chrono.workspace = true
 iced = { workspace = true, features = ["advanced", "svg", "tokio"] }
 porthmos-core.workspace = true
 porthmos-feature-ca.workspace = true
+porthmos-feature-plans.workspace = true
 porthmos-feature-settings.workspace = true
 porthmos-feature-terminal.workspace = true
 porthmos-feature-tunnels.workspace = true

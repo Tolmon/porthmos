@@ -128,6 +128,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     let authority = porthmos_feature_ca::CaFeature::new(&paths);
     let (core, receiver) = Core::builder()
         .feature(Box::new(authority))
+        .feature(Box::<porthmos_feature_plans::PlansFeature>::default())
         .feature(Box::new(tunnels))
         .feature(Box::new(porthmos_feature_terminal::TerminalFeature))
         .paths(paths)
