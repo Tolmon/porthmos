@@ -66,6 +66,12 @@ impl Protocol for Scp {
             required: false,
             kind: OptionKind::Text { default: "" },
         });
+        form.options.push(OptionField {
+            key: "certificate_file",
+            label: "Certificate file",
+            required: false,
+            kind: OptionKind::Text { default: "" },
+        });
         form.options.push(porthmos_protocol::ssh::PROXY_JUMP_FIELD);
         form.options.push(porthmos_protocol::ssh::PROXY_FIELD);
         form.options.push(porthmos_protocol::ssh::PROXY_USER_FIELD);
