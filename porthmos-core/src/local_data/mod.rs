@@ -26,7 +26,7 @@ pub fn sealed_data(paths: &Paths) -> bool {
 /// `start_over` allows a new key although sealed data exists; only the owner asks for that.
 pub(crate) async fn find_key(secrets: &Secrets, paths: Paths, start_over: bool) -> DataKeyFound {
     let lock = paths.state_dir.join("data-key.lock");
-    secrets.data_key(lock, move || start_over || !sealed_data(&paths)).await
+    secrets.data_key(lock, start_over, move || start_over || !sealed_data(&paths)).await
 }
 
 /// Renames a file nobody can read to a free `.lost` name. It is kept.

@@ -3138,6 +3138,7 @@ impl App {
             Action::TerminalFocusDown => self.focus_pane_toward(crate::drawer::layout::Toward::Down),
             Action::Feature(feature, name) => self.feature_action(feature, name),
             Action::ShowSnippets => self.show_snippets(),
+            Action::ShowTerminals => self.show_terminals(),
             Action::ShowAudit => self.show_audit(),
             Action::ShowActivity => self.show_activity(),
             Action::ShowKeys => self.show_keys(),

@@ -841,6 +841,9 @@ impl App {
 
     pub(in crate::app) fn show_bottom(&mut self, view: DrawerView) {
         self.dismiss_inline_editors();
+        if self.workspace == Workspace::Terminals && view != DrawerView::Terminals {
+            self.set_workspace(Workspace::Files);
+        }
         self.keep_bottom_panel_on_screen();
         self.drawer.view = view;
         self.drawer.open = true;
@@ -872,7 +875,7 @@ impl App {
     }
 
     pub(crate) fn toggle_terminal(&mut self) {
-        if !self.workspace.shows_bottom_panel() {
+        if !self.workspace.shows_bottom_panel() || self.workspace == Workspace::Terminals {
             self.set_workspace(Workspace::Files);
             self.drawer.open = false;
         } else if self.drawer.open {
@@ -894,6 +897,15 @@ impl App {
                 self.dismiss_inline_editors();
             }
         }
+    }
+
+    /// The Terminals page is the bottom panel's terminals over the whole content.
+    pub(in crate::app) fn show_terminals(&mut self) {
+        self.show_view(Workspace::Terminals);
+        self.dismiss_inline_editors();
+        self.drawer.view = DrawerView::Terminals;
+        self.drawer.open = true;
+        self.drawer.focused = self.drawer.active_pane().is_some();
     }
 
     pub(in crate::app) fn focus_terminal(&mut self) {

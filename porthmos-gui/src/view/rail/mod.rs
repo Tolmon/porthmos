@@ -25,12 +25,14 @@ pub enum Rail {
     Servers,
     Files,
     Transfers,
+    Terminals,
     Snippets,
     Settings,
 }
 
 impl Rail {
-    pub const ALL: [Rail; 6] = [Rail::New, Rail::Servers, Rail::Files, Rail::Transfers, Rail::Snippets, Rail::Settings];
+    pub const ALL: [Rail; 7] =
+        [Rail::New, Rail::Servers, Rail::Files, Rail::Transfers, Rail::Terminals, Rail::Snippets, Rail::Settings];
 
     /// The menu entry a page belongs to. Pages opened from a server belong to Servers.
     pub fn of(workspace: Workspace) -> Option<Rail> {
@@ -42,6 +44,7 @@ impl Rail {
             | Workspace::Logs
             | Workspace::Feature(..) => Rail::Servers,
             Workspace::Snippets => Rail::Snippets,
+            Workspace::Terminals => Rail::Terminals,
             Workspace::Transfers | Workspace::Audit => Rail::Transfers,
             Workspace::Settings => Rail::Settings,
             Workspace::Search => return None,
@@ -56,6 +59,7 @@ impl Rail {
             Rail::Servers => Action::ShowConnections,
             Rail::Files => Action::ShowFiles,
             Rail::Transfers => Action::ShowActivity,
+            Rail::Terminals => Action::ShowTerminals,
             Rail::Snippets => Action::ShowSnippets,
             Rail::Settings => Action::Settings,
         })
@@ -67,6 +71,7 @@ impl Rail {
             Rail::Servers => "gui.rail.servers",
             Rail::Files => "gui.rail.files",
             Rail::Transfers => "gui.rail.transfers",
+            Rail::Terminals => "gui.rail.terminals",
             Rail::Snippets => "gui.rail.snippets",
             Rail::Settings => "gui.rail.settings",
         })
@@ -78,6 +83,7 @@ impl Rail {
             Rail::Servers => Icon::Computer,
             Rail::Files => Icon::RailFiles,
             Rail::Transfers => Icon::Sync,
+            Rail::Terminals => Icon::RemoteTerminal,
             Rail::Snippets => Icon::Terminal,
             Rail::Settings => Icon::RailSettings,
         }
@@ -136,7 +142,7 @@ pub fn menu(app: &App, width: f32) -> Element<'_, Message> {
     if words {
         items = items.push(container(label(i18n::text("gui.rail.tools"), palette.fg_dim)).padding([XS, MD]));
     }
-    for rail in [Rail::Files, Rail::Transfers, Rail::Snippets] {
+    for rail in [Rail::Files, Rail::Transfers, Rail::Terminals, Rail::Snippets] {
         items = items.push(item(app, rail, words));
     }
     items = items.push(divider()).push(item(app, Rail::Settings, words));

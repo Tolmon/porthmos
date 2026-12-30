@@ -490,8 +490,8 @@ fn data_key_setup() -> (Arc<TestBackend>, Secrets, tempfile::TempDir) {
 async fn the_data_key_is_made_once_and_then_read() {
     let (backend, secrets, dir) = data_key_setup();
     let lock = dir.path().join("state/data-key.lock");
-    let DataKeyFound::Key(first) = secrets.data_key(lock.clone(), || true).await else { panic!("no key") };
-    let DataKeyFound::Key(second) = secrets.data_key(lock, || false).await else { panic!("no key") };
+    let DataKeyFound::Key(first) = secrets.data_key(lock.clone(), false, || true).await else { panic!("no key") };
+    let DataKeyFound::Key(second) = secrets.data_key(lock, false, || false).await else { panic!("no key") };
     assert_eq!(*first.to_hex(), *second.to_hex());
     assert_eq!(backend.stored(DATA_KEY_ACCOUNT), Some(first.to_hex().to_string()));
 }
@@ -500,12 +500,24 @@ async fn the_data_key_is_made_once_and_then_read() {
 async fn a_failing_or_emptied_keyring_never_gets_a_new_key() {
     let (backend, secrets, dir) = data_key_setup();
     let lock = dir.path().join("data-key.lock");
-    assert!(matches!(secrets.data_key(lock.clone(), || false).await, DataKeyFound::Lost));
+    assert!(matches!(secrets.data_key(lock.clone(), false, || false).await, DataKeyFound::Lost));
     backend.put(DATA_KEY_ACCOUNT, "not a key");
-    assert!(matches!(secrets.data_key(lock.clone(), || true).await, DataKeyFound::Lost));
+    assert!(matches!(secrets.data_key(lock.clone(), false, || true).await, DataKeyFound::Lost));
     assert_eq!(backend.stored(DATA_KEY_ACCOUNT).as_deref(), Some("not a key"));
     backend.fail_reads();
-    assert!(matches!(secrets.data_key(lock.clone(), || true).await, DataKeyFound::NoKeyring(_)));
-    assert!(matches!(Secrets::new(None).data_key(lock, || true).await, DataKeyFound::NoKeyring(_)));
+    assert!(matches!(secrets.data_key(lock.clone(), false, || true).await, DataKeyFound::NoKeyring(_)));
+    assert!(matches!(Secrets::new(None).data_key(lock, false, || true).await, DataKeyFound::NoKeyring(_)));
     assert!(!backend.calls().iter().any(|call| call.starts_with("set ")));
+}
+
+#[tokio::test]
+async fn an_entry_that_is_not_a_key_is_replaced_only_when_asked_and_kept() {
+    let (backend, secrets, dir) = data_key_setup();
+    let lock = dir.path().join("data-key.lock");
+    backend.put(DATA_KEY_ACCOUNT, "not a key");
+    let DataKeyFound::Key(made) = secrets.data_key(lock.clone(), true, || true).await else { panic!("no key") };
+    assert_eq!(backend.stored(DATA_KEY_ACCOUNT), Some(made.to_hex().to_string()));
+    assert_eq!(backend.stored(&format!("{DATA_KEY_ACCOUNT}.lost-0")).as_deref(), Some("not a key"));
+    let DataKeyFound::Key(again) = secrets.data_key(lock, true, || true).await else { panic!("no key") };
+    assert_eq!(*again.to_hex(), *made.to_hex());
 }
