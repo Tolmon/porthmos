@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, fmt};
 
-/// The server to connect to. `options` holds the rest, such as `identity_file` or `proxy_jump`.
+/// The server to connect to. `options` holds the rest, such as `identity_file`, `proxy_jump` or
+/// `certificate_file` (an OpenSSH user certificate for the `identity_file` key).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Target {
     pub name: String,

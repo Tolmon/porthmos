@@ -7,6 +7,7 @@ use russh::client::Handle;
 use tokio::sync::mpsc;
 
 use crate::{
+    certificate,
     client::{self, HostKeyCheck, HostKeyDeclined, HostKeyQuestion, PasswordReply, PorthmosHandler, ServerId},
     discovery::{FALLBACK_USERNAME, identity_path},
     jump::{effective_jump, resolve_chain},
@@ -144,12 +145,22 @@ async fn open(
 
     let home = std::env::home_dir();
     let identity_file = target.option("identity_file").map(|path| identity_path(path, home.as_deref()));
+    // A certificate replaces the agent and the key file: each further key is one more failed login.
+    let (identity_file, use_agent) = match certificate::load(target)? {
+        Some(certificate) => {
+            if certificate.log_in(&mut handle, target).await? {
+                return Ok((handle, server));
+            }
+            (None, false)
+        }
+        None => (identity_file, options.use_agent),
+    };
     match client::authenticate_non_interactive(
         &mut handle,
         &target.username,
         identity_file.as_deref(),
         target.password.as_deref(),
-        options.use_agent,
+        use_agent,
     )
     .await
     {
@@ -209,6 +220,10 @@ async fn connect_through(
         (None, Some(first_hop)) => proxy::route_for(first_hop, hosts).map_err(refused)?,
         (None, None) => None,
     };
+    // So an expired certificate is reported before any server, jump hosts included, is contacted.
+    for server in hops.iter().chain([target]) {
+        certificate::load(server)?;
+    }
     let mut jumps: Vec<Handle<PorthmosHandler>> = Vec::new();
     for hop in &hops {
         let via = jumps
