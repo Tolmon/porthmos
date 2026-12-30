@@ -1235,7 +1235,6 @@ gui:
     caddy: "Caddy"
     k3s_server: "Διακομιστής k3s"
     k3s_agent: "Κόμβος agent του k3s"
-    ssh_ca: "Αρχή πιστοποίησης SSH"
     open_file: "Άνοιγμα αρχείου blueprint…"
     connect_first: "Συνδεθείτε σε έναν διακομιστή για να σχεδιάσετε αλλαγές."
     run_checks: "Εκτέλεση ελέγχων"

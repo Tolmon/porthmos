@@ -100,8 +100,9 @@ fn a_file_that_is_not_a_blueprint_is_refused_with_why() {
 }
 
 #[test]
-fn every_built_in_blueprint_is_offered_under_its_own_name() {
-    assert_eq!(BUNDLED.len(), BUILT_IN.len());
+fn every_built_in_blueprint_but_the_certificate_one_is_offered_under_its_own_name() {
+    assert_eq!(BUNDLED.len(), BUILT_IN.len() - 1);
+    assert!(BUNDLED.iter().all(|blueprint| blueprint.name() != "ssh-ca"));
     for (at, blueprint) in BUNDLED.iter().enumerate() {
         assert!(!view::bundled_title(blueprint.name()).starts_with("gui."), "{}", blueprint.name());
         let mut plans = Plans::default();
