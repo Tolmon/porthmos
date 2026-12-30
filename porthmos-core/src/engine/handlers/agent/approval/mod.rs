@@ -116,6 +116,14 @@ impl Cards {
         !self.closed
     }
 
+    /// The command the waiting card `id` asks to run.
+    pub(crate) fn command(&self, id: CardId) -> Option<String> {
+        self.waiting.iter().find(|waiting| waiting.id == id).and_then(|waiting| match &waiting.question.body {
+            Body::Run { command, .. } => Some(command.as_str().to_string()),
+            Body::Send { .. } => None,
+        })
+    }
+
     pub(crate) fn time_front(&mut self) -> oneshot::Receiver<()> {
         let (timer, dropped) = oneshot::channel();
         self.timer = Some(timer);

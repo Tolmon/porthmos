@@ -5,6 +5,7 @@ use super::ProcessJob;
 
 fn job(token: u64, program: &str, args: &[&str]) -> ProcessJob {
     ProcessJob {
+        new_console: false,
         token,
         spec: CommandSpec { program: OsString::from(program), args: args.iter().map(OsString::from).collect() },
         env: Vec::new(),
@@ -143,4 +144,13 @@ mod unix {
         assert_eq!(resolve_in_path("plain", &search), None);
         assert_eq!(resolve_in_path("missing", &search), None);
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_new_console_job_runs_the_program_it_names_and_reports_its_status() {
+    let mut run = job(1, "cmd", &["/c", "exit", "3"]);
+    run.new_console = true;
+
+    assert_eq!(run.to_command().status().unwrap().code(), Some(3));
 }

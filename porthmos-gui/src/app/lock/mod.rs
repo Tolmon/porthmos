@@ -1,5 +1,6 @@
 //! The app lock in the window: what is typed, what the lock says, and what is kept from the sessions while it is on.
 
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use iced::widget::{Id, operation};
@@ -13,6 +14,7 @@ use super::{App, Message};
 use crate::settings_view::SettingsMessage;
 
 const TICK: std::time::Duration = std::time::Duration::from_secs(5);
+const ATTEMPTS_FILE: &str = "applock-attempts";
 
 /// What checking a typed passphrase against the stored verifier found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +28,8 @@ pub enum Check {
 pub struct LockState {
     lock: AppLock,
     secrets: Secrets,
+    /// Where the count of wrong tries is kept, so a restart does not reset the wait.
+    attempts: Option<PathBuf>,
     pub typed: String,
     pub new_secret: String,
     pub error: Option<String>,
@@ -37,6 +41,7 @@ impl LockState {
         Self {
             lock: AppLock::new(settings, Instant::now()),
             secrets: Secrets::native(),
+            attempts: None,
             typed: String::new(),
             new_secret: String::new(),
             error: None,
@@ -141,6 +146,7 @@ impl App {
                 Unlock::Wait(left) => Some(wait_text(left)),
             },
         };
+        self.keep_lock_attempts();
         if self.locked() { self.lock_focus() } else { Task::none() }
     }
 
@@ -199,6 +205,29 @@ impl App {
         self.lock.lock.configure(settings, Instant::now());
         self.lock.new_secret.clear();
         self.show_settings_message(Some(SettingsMessage::Note(i18n::text("gui.lock.saved"))));
+    }
+
+    pub(in crate::app) fn load_lock_attempts(&mut self, state_dir: &Path) {
+        let file = state_dir.join(ATTEMPTS_FILE);
+        let failures = std::fs::read_to_string(&file).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0);
+        self.lock.lock.restore(failures, Instant::now());
+        self.lock.attempts = Some(file);
+    }
+
+    fn keep_lock_attempts(&self) {
+        let Some(file) = &self.lock.attempts else {
+            return;
+        };
+        let written = match self.lock.lock.failures() {
+            0 => match std::fs::remove_file(file) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            },
+            failures => std::fs::write(file, failures.to_string()),
+        };
+        if let Err(cause) = written {
+            tracing::warn!("keeping the app lock's wrong tries failed: {cause}");
+        }
     }
 
     pub(in crate::app) fn start_lock(&mut self, settings: LockSettings) {

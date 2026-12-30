@@ -701,7 +701,7 @@ impl App {
         let token = self.next_process_token;
         self.next_process_token += 1;
         self.jobs.insert(token, JobRole::Link);
-        self.launcher.spawn(ProcessJob { token, spec, env: Vec::new(), cleanup: Vec::new() });
+        self.launcher.spawn(ProcessJob { token, spec, env: Vec::new(), cleanup: Vec::new(), new_console: false });
     }
 
     pub(in crate::app) fn link_finished(&mut self, exit: EditorExit) {

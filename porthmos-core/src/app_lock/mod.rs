@@ -173,6 +173,24 @@ impl AppLock {
         self.locked = self.enabled;
     }
 
+    /// The wrong tries since the lock last opened, to be kept across restarts.
+    pub fn failures(&self) -> u32 {
+        self.failures
+    }
+
+    /// Takes up the wrong tries of an earlier run; their wait starts over.
+    pub fn restore(&mut self, failures: u32, now: Instant) {
+        self.failures = failures;
+        self.hold_back(now);
+    }
+
+    fn hold_back(&mut self, now: Instant) {
+        if self.failures >= FREE_ATTEMPTS {
+            let delay = DELAY_STEP.saturating_mul(self.failures - FREE_ATTEMPTS + 1).min(DELAY_CAP);
+            self.blocked_until = Some(now + delay);
+        }
+    }
+
     /// How long until the next try is allowed, if one is being held back.
     pub fn wait(&self, now: Instant) -> Option<Duration> {
         self.blocked_until.map(|until| until.saturating_duration_since(now)).filter(|left| !left.is_zero())
@@ -190,11 +208,8 @@ impl AppLock {
             self.last_input = now;
             return Unlock::Opened;
         }
-        self.failures += 1;
-        if self.failures >= FREE_ATTEMPTS {
-            let delay = (DELAY_STEP * (self.failures - FREE_ATTEMPTS + 1)).min(DELAY_CAP);
-            self.blocked_until = Some(now + delay);
-        }
+        self.failures = self.failures.saturating_add(1);
+        self.hold_back(now);
         Unlock::Wrong
     }
 }
