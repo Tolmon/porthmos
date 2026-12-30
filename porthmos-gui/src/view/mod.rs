@@ -222,6 +222,19 @@ pub fn empty_state<'a>(text: impl Into<String>, palette: &Palette) -> Element<'a
     state::page(State::new(state::Kind::Empty, text), palette)
 }
 
+/// A body with nothing to show and the next step to take.
+pub fn empty_state_with<'a, M: Clone + 'a>(
+    text: impl Into<String>, action: impl Into<String>, press: M, palette: &Palette,
+) -> Element<'a, M> {
+    let next = state::Action::primary(action, Some(press));
+    state::page(State::new(state::Kind::Empty, text).primary(next), palette)
+}
+
+/// A server page with no server to show.
+pub fn connect_first<'a>(palette: &Palette) -> Element<'a, Message> {
+    empty_state_with(tr("Connect to a server first"), tr("Show connections"), Message::ManagerToggled, palette)
+}
+
 /// A body that could not be loaded.
 pub fn error_state<'a>(text: impl Into<String>, retry: Option<Message>, palette: &Palette) -> Element<'a, Message> {
     let mut failed = State::new(state::Kind::Error, text);

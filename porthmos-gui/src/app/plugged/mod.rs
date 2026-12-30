@@ -84,6 +84,10 @@ impl App {
                         None => tracing::warn!(feature = id.0, "a feature without a rail entry asked to show its page"),
                     }
                 }
+                Effect::ShowConnections => {
+                    let task = self.handle(Message::ManagerToggled);
+                    self.feature_tasks.push(task);
+                }
                 Effect::Modal(modal) => self.modals.push(Modal::Feature(modal)),
                 Effect::AcceptModal => self.feature_tasks.push(Task::done(Message::ModalAccepted)),
             }

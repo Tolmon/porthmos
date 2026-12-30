@@ -356,7 +356,7 @@ fn footer<'a>(state: &LogsState, palette: &Palette) -> Element<'a, Message> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     if !app.logs_shown() {
-        return super::empty_state(tr("Connect to a server first"), palette);
+        return super::connect_first(palette);
     }
     column![
         tab_strip(app, palette),

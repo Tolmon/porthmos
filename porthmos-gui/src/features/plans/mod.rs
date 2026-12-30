@@ -21,6 +21,8 @@ pub enum Message {
     /// The blueprint that comes with Porthmos.
     Bundled,
     Browse,
+    /// Go and connect to a server.
+    Connections,
     /// The text of the chosen file; `None` when the dialog was closed.
     Loaded(Option<Result<Box<Blueprint>, String>>),
     /// The person read every check and allows them to run.
@@ -142,6 +144,7 @@ impl FeatureView for Plans {
                 Ok(blueprint) => self.choose(shell, Box::new(blueprint)),
                 Err(error) => self.problem = Some(error.to_string()),
             },
+            Message::Connections => shell.show_connections(),
             Message::Browse => return Task::perform(pick(), Message::Loaded),
             Message::Loaded(Some(Ok(blueprint))) if !self.busy() => self.choose(shell, blueprint),
             Message::Loaded(Some(Err(problem))) => self.problem = Some(problem),

@@ -69,9 +69,10 @@ pub fn body<'a>(state: &CaState, palette: &Palette) -> Element<'a, Message> {
         page = page.push(wrapped_label(shown, palette.err));
     }
     let Some(public_key) = &state.public_key else {
-        return scrollable(page.push(wrapped_label(i18n::text("gui.ca.none"), palette.fg_dim)))
-            .style(scroll::style(palette))
-            .into();
+        let title = tr("Create certificate authority\u{2026}");
+        let create = text_button(&title, (!state.busy).then_some(Message::Open(Kind::Create)), Look::Primary, palette);
+        let page = page.push(wrapped_label(i18n::text("gui.ca.none"), palette.fg_dim)).push(create);
+        return scrollable(page).style(scroll::style(palette)).into();
     };
     page = page.push(copyable(tr("CA public key"), public_key.trim(), palette));
     page = match &state.certificate {

@@ -540,7 +540,7 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     if app.health_target().is_none() {
-        return super::empty_state(tr("Connect to a server first"), palette);
+        return super::connect_first(palette);
     }
     column![
         header(app, palette),
