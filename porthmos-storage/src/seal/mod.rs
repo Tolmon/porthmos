@@ -13,7 +13,7 @@ use aes_gcm::{
 use anyhow::{Context, Result, anyhow, ensure};
 use zeroize::Zeroizing;
 
-use crate::persist::write_durable;
+use crate::persist::{remove_if_there, write_durable};
 
 const HEADER: &[u8] = b"PTHE\x01";
 const NONCE_BYTES: usize = 12;
@@ -115,7 +115,7 @@ impl DataKey {
                 Ok(Some(found)) if found == plain => {}
                 _ => continue,
             }
-            return fs::remove_file(path).with_context(|| format!("couldn't remove {}", path.display()));
+            return remove_if_there(path);
         }
         Err(anyhow!("too many encrypted copies of {name}"))
     }

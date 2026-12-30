@@ -98,6 +98,16 @@ pub fn write_durable(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
     Ok(())
 }
 
+/// Removes the file; one that is gone already, taken by another instance, is not a failure.
+pub fn remove_if_there(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("couldn't remove {}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Runs `work`, which replaces the file at `path` by other means; writes queued for it before this are dropped.
 pub fn supersede<T>(path: &Path, work: impl FnOnce() -> Result<T>) -> Result<T> {
     let lock = write_lock_for(path);

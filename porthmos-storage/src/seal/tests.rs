@@ -71,3 +71,19 @@ fn a_copy_that_cannot_be_sealed_stays() {
     assert!(outcome.is_err());
     assert_eq!(fs::read_to_string(&plain).unwrap(), "keep me");
 }
+
+#[test]
+fn another_instance_removing_the_copy_first_is_not_a_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let plain = dir.path().join("a.tmp");
+    let key = key();
+    for _ in 0..50 {
+        fs::write(&plain, "same").unwrap();
+        std::thread::scope(|scope| {
+            let both = [(); 4].map(|()| scope.spawn(|| key.encrypt_copy(&plain)));
+            for one in both {
+                one.join().unwrap().unwrap();
+            }
+        });
+    }
+}

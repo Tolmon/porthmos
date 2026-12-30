@@ -6,7 +6,7 @@ use std::{
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use porthmos_storage::{
-    persist::supersede,
+    persist::{remove_if_there, supersede},
     seal::{DataKey, LocalData, Protection, SEALED_SUFFIX, with_suffix},
 };
 use porthmos_vfs::glob_match;
@@ -207,7 +207,7 @@ impl History {
                 key.write(&sealed, SEALED_CONTEXT, self.render()?.as_bytes())?;
             }
             if plain {
-                std::fs::remove_file(&self.path)?;
+                remove_if_there(&self.path)?;
             }
             Ok(())
         })
