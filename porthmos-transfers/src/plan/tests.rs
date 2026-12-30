@@ -805,3 +805,20 @@ async fn a_download_does_not_go_through_a_link_already_in_the_destination() {
     symlink(elsewhere.join("target"), downloads.join("logs/sub/file.part")).unwrap();
     assert!(download().await.is_err(), "linked part file");
 }
+
+#[tokio::test]
+async fn a_name_that_windows_would_read_as_a_path_is_renamed_inside_the_destination() {
+    let destination = FakeFs::new().with_name_rules(NameRules::Windows);
+    let names = [r"..\..\x", "C:x", r"\\host\share", "CON"];
+    let entries = names.map(|name| entry("/x", name, false)).to_vec();
+
+    let planned =
+        plan_copy(&FakeFs::new(), &destination, entries, &VfsPath::from("/downloads"), &AtomicBool::new(false)).await;
+
+    let Ok(PlanOutcome::Ready(plan)) = planned else { panic!("planned") };
+    for file in plan.files {
+        assert_eq!(file.destination.parent(), Some(VfsPath::from("/downloads")), "{}", file.destination);
+        let name = file.destination.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(NameRules::Windows.problem(&name), None, "{name}");
+    }
+}

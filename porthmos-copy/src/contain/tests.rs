@@ -6,13 +6,12 @@ use super::*;
 
 #[test]
 fn only_a_single_component_is_a_name() {
-    for name in ["a", ".hidden", "...", "a:b", "CON", "a b", "x..y"] {
+    for name in ["a", ".hidden", "...", "a:b", "CON", "a b", "x..y", r"..\x"] {
         assert!(is_plain_name(name), "{name}");
     }
     for name in ["", ".", "..", "a/b", "/etc", "../x", "a\0"] {
         assert!(!is_plain_name(name), "{name:?}");
     }
-    assert_eq!(is_plain_name(r"..\x"), !cfg!(windows));
 }
 
 #[tokio::test]

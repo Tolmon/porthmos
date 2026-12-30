@@ -8,10 +8,10 @@ use porthmos_vfs::{
     SearchSender, ShellSize, ShellStream, VfsPath, Writer, async_trait,
 };
 
-/// Whether `name` is exactly one path component. What this computer cannot store (drive letters, reserved device
-/// names) is renamed by [`NameRules`] where the file is written.
+/// Whether `name` is exactly one path component. What this computer cannot store (`\`, drive letters, reserved
+/// device names) is renamed by [`NameRules`] where the file is written.
 pub fn is_plain_name(name: &str) -> bool {
-    !matches!(name, "" | "." | "..") && !name.contains(['/', '\0']) && !(cfg!(windows) && name.contains('\\'))
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\0'])
 }
 
 /// `fs` with every entry whose name is not [plain](is_plain_name) left out.
