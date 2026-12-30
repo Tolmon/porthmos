@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use crate::{
-    DirItem, Entry, ErrorKind, FileKind, FileSystem, Metadata, NameRules, PortForwarder, ProtocolError, Reader,
+    DirItem, Entry, ErrorKind, FileKind, FileSystem, Metadata, NameRules, PortForwarder, ProtocolError, Reader, Shell,
     ShellSize, ShellStream, VfsPath, Writer,
 };
 
@@ -406,19 +406,7 @@ impl AsyncWrite for FakeWriter {
 }
 
 #[async_trait]
-impl FileSystem for FakeFs {
-    fn can_forward(&self) -> bool {
-        self.forwarder.is_some()
-    }
-
-    fn forwarder(&self) -> Option<Arc<dyn PortForwarder>> {
-        self.forwarder.clone()
-    }
-
-    fn can_open_shell(&self) -> bool {
-        self.shell_sizes.is_some()
-    }
-
+impl Shell for FakeFs {
     async fn open_shell(
         &self, _term: &str, _size: ShellSize, _env: &[(&str, &str)],
     ) -> Result<ShellStream, ProtocolError> {
@@ -450,6 +438,17 @@ impl FileSystem for FakeFs {
         let stream = self.open_shell(term, size, &[]).await?;
         self.shell_commands.lock().unwrap().push(command.to_string());
         Ok(stream)
+    }
+}
+
+#[async_trait]
+impl FileSystem for FakeFs {
+    fn shell(&self) -> Option<&dyn Shell> {
+        self.shell_sizes.is_some().then_some(self as &dyn Shell)
+    }
+
+    fn forwarder(&self) -> Option<Arc<dyn PortForwarder>> {
+        self.forwarder.clone()
     }
 
     async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {

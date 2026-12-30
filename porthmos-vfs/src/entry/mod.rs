@@ -51,9 +51,5 @@ pub struct DirItem {
     pub metadata: Metadata,
 }
 
-pub fn join_remote(parent: &str, name: &str) -> String {
-    if parent.ends_with('/') { format!("{parent}{name}") } else { format!("{parent}/{name}") }
-}
-
 #[cfg(test)]
 mod tests;

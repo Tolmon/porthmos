@@ -12,7 +12,7 @@ Neither depends on any other Porthmos crate. They are developed for [Porthmos](h
 Depend on it by tag:
 
 ```toml
-porthmos-vfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.1.0" }
+porthmos-vfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.4.0" }
 ```
 
 To work on it together with the desktop, run `scripts/link-vfs.sh <path-to-this-checkout>` in the desktop repository.
