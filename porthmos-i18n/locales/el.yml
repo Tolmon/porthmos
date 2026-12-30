@@ -859,6 +859,7 @@ action:
   session_8: "συνεδρία 8"
   session_9: "συνεδρία 9"
 palette:
+  go_to: "Μετάβαση: %{page}"
   settings_category: "Ρυθμίσεις: %{name}"
   group:
     actions: "ενέργειες"
@@ -2356,6 +2357,8 @@ label:
   Local: "Τοπικό"
   Forward: "Εμπρός"
   Up: "Επάνω"
+  Previous_column: "Προηγούμενη στήλη"
+  Next_column: "Επόμενη στήλη"
   Move_up: "Μετακίνηση πάνω"
   Move_down: "Μετακίνηση κάτω"
   Page_up: "Σελίδα πάνω"

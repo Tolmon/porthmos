@@ -33,7 +33,7 @@ pub mod search;
 pub mod server_header;
 pub mod services;
 pub mod settings;
-mod side;
+pub mod side;
 pub mod snippets;
 pub mod status;
 pub mod sync;

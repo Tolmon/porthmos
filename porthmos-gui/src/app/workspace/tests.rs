@@ -65,16 +65,19 @@ fn a_desktop_drop_outside_files_uploads_nothing() {
 }
 
 #[test]
-fn escape_returns_to_files() {
+fn escape_goes_back_to_files_a_column_at_a_time() {
     let mut harness = elsewhere(Workspace::Logs);
     let key = Key::Named(Named::Escape);
 
-    harness.press(Message::KeyPressed(KeyPress {
-        key: key.clone(),
-        modified_key: key,
-        modifiers: Modifiers::empty(),
-        text: None,
-    }));
+    for _ in 0..3 {
+        assert_eq!(harness.app.workspace(), Workspace::Logs);
+        harness.press(Message::KeyPressed(KeyPress {
+            key: key.clone(),
+            modified_key: key.clone(),
+            modifiers: Modifiers::empty(),
+            text: None,
+        }));
+    }
 
     assert_eq!(harness.app.workspace(), Workspace::Files);
 }
@@ -186,13 +189,17 @@ fn escape_used_by_a_field_does_not_leave_a_tool_view() {
     harness.press(Message::CapturedEscape(window, escape()));
     assert_eq!(harness.app.workspace(), Workspace::Logs);
 
-    harness.press(Message::WindowKey(window, escape()));
+    for _ in 0..3 {
+        harness.press(Message::WindowKey(window, escape()));
+    }
     assert_eq!(harness.app.workspace(), Workspace::Files);
 
     let mut settings = elsewhere(Workspace::Files);
     settings.app.open_settings().units();
     let window = settings.main_id();
-    settings.press(Message::CapturedEscape(window, escape()));
+    for _ in 0..3 {
+        settings.press(Message::CapturedEscape(window, escape()));
+    }
     assert_eq!(settings.app.workspace(), Workspace::Files);
 }
 

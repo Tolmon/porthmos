@@ -598,7 +598,7 @@ fn reopening_settings_starts_from_the_saved_values_not_the_old_draft() {
     let mut harness = Harness::new();
     open(&mut harness);
     harness.press(Message::SettingsEditorTyped("half typed".to_string()));
-    named(&mut harness, Named::Escape);
+    leave_by_escape(&mut harness);
 
     open(&mut harness);
 
@@ -1845,10 +1845,20 @@ fn leaving_settings_for_another_view_by_any_route_drops_the_state() {
     }
 }
 
+/// Content to list, list to menu, then off the page.
+fn leave_by_escape(harness: &mut Harness) {
+    for _ in 0..3 {
+        named(harness, Named::Escape);
+    }
+}
+
 #[test]
-fn escape_in_settings_returns_to_files() {
+fn escape_in_settings_goes_back_a_column_at_a_time_and_then_leaves() {
     let mut harness = Harness::new();
     open(&mut harness);
+    named(&mut harness, Named::Escape);
+    named(&mut harness, Named::Escape);
+    assert!(harness.app.settings_open());
 
     named(&mut harness, Named::Escape);
 

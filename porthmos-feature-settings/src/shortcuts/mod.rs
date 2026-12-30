@@ -34,6 +34,8 @@ pub enum Action {
     Open,
     Parent,
     SwitchPanel,
+    ColumnLeft,
+    ColumnRight,
     ToggleSelect,
     SelectAll,
     ToggleHidden,
@@ -111,7 +113,7 @@ pub enum Action {
     ShowServiceLogs,
 }
 
-const NAMES: [(Action, &str); 84] = [
+const NAMES: [(Action, &str); 86] = [
     (Action::MoveUp, "move_up"),
     (Action::MoveDown, "move_down"),
     (Action::PageUp, "page_up"),
@@ -121,6 +123,8 @@ const NAMES: [(Action, &str); 84] = [
     (Action::Open, "open"),
     (Action::Parent, "parent"),
     (Action::SwitchPanel, "switch_panel"),
+    (Action::ColumnLeft, "column_left"),
+    (Action::ColumnRight, "column_right"),
     (Action::ToggleSelect, "toggle_select"),
     (Action::SelectAll, "select_all"),
     (Action::ToggleHidden, "toggle_hidden"),
@@ -306,6 +310,8 @@ impl Action {
             Action::Open => tr("Open"),
             Action::Parent => tr("Go to the parent folder"),
             Action::SwitchPanel => tr("Switch panel"),
+            Action::ColumnLeft => tr("Previous column"),
+            Action::ColumnRight => tr("Next column"),
             Action::ToggleSelect => tr("Select or deselect"),
             Action::SelectAll => tr("Select all"),
             Action::ToggleHidden => tr("Show or hide hidden files"),
@@ -552,6 +558,8 @@ impl Default for Shortcuts {
             (named(Named::Enter), none, Action::Open),
             (named(Named::Backspace), none, Action::Parent),
             (named(Named::Tab), none, Action::SwitchPanel),
+            (named(Named::ArrowLeft), none, Action::ColumnLeft),
+            (named(Named::ArrowRight), none, Action::ColumnRight),
             (character("\\"), Modifiers::CTRL, Action::TwoPanes),
             (named(Named::Space), none, Action::ToggleSelect),
             (character("a"), Modifiers::COMMAND, Action::SelectAll),

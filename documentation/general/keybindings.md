@@ -3,8 +3,12 @@
 The defaults below can be changed in the `[gui.keys]` table of `config.toml`.
 
 The window app has one flat table of shortcuts, not one per screen. Settings,
-Connections and Search show inside the main window; `Esc` goes back to the
-files. Hover a button to see its key. To go to a typed path, click the empty part of a panel's path bar. The
+Connections and Search show inside the main window. The arrows also move
+across its columns: the menu on the left, the list of the chosen section and
+the page. In the menu and the list, `↑` `↓` choose a row and `Enter` opens it.
+`Esc` first closes a dialog or clears a filter, then goes back one column, and
+from the menu returns to the files; on Search it closes the page. Text fields
+and the terminal keep their own arrows. Hover a button to see its key. To go to a typed path, click the empty part of a panel's path bar. The
 defaults are below. On macOS `Cmd` stands in for `Ctrl` where the table says
 `Cmd/Ctrl`.
 
@@ -15,6 +19,7 @@ defaults are below. On macOS `Cmd` stands in for `Ctrl` where the table says
 | `Enter` | Open |
 | `Backspace` | Go to the parent folder |
 | `Tab` | Switch panel |
+| `←` / `→` | Previous / next column; in Files they move between the two panels first |
 | `Space` | Select or deselect |
 | `Cmd/Ctrl+A` | Select all |
 | `Ctrl+H` | Show or hide hidden files |

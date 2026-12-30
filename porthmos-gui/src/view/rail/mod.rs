@@ -5,10 +5,10 @@ use iced::{Alignment, Border, Element, Length, alignment};
 use porthmos_core::i18n;
 use porthmos_core::i18n::label as tr;
 
-use super::button::{flat, hinted, icon_button, nav_face, with_keys};
+use super::button::{flat, hinted, icon_button, nav_face, ringed, with_keys};
 use super::spacing::{SM, XS};
 use super::{bold_label, filled, radius};
-use crate::app::{App, Message, PanelSide};
+use crate::app::{App, Column, Message, PanelSide};
 use crate::geometry::{HAIRLINE, RAIL_WIDTH};
 use crate::icons::Icon;
 use crate::shortcuts::Action;
@@ -108,6 +108,8 @@ fn item<'a>(app: &'a App, rail: Rail) -> Element<'a, Message> {
     let hint = with_keys(app.shortcuts(), rail.title(), rail.action());
     let selected = Rail::of(app.workspace()) == Some(rail);
     let button = icon_button(rail.icon(), ICON_SIZE, BUTTON_SIZE, selected, Some(Message::RailChosen(rail)), palette);
+    let focused = matches!(app.column(), Column::Menu(index) if Rail::ALL[index] == rail);
+    let button = ringed(button, focused, palette);
     marked(hinted(button, hint, tooltip::Position::Right, palette), selected, palette)
 }
 
