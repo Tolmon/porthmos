@@ -1318,6 +1318,7 @@ version = "0.11.0"
 dependencies = [
  "anyhow",
  "porthmos-vfs",
+ "russh",
  "tokio",
 ]
 

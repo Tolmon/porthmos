@@ -6,13 +6,20 @@ use std::{
     },
 };
 
+/// A tunnel's counters at one moment.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StatsSnapshot {
+    /// Bytes sent from this computer to the far side.
     pub bytes_up: u64,
+    /// Bytes received from the far side.
     pub bytes_down: u64,
+    /// Connections accepted since the start.
     pub connections: u64,
+    /// Connections open now.
     pub active: usize,
+    /// Connections that failed to reach a target or to speak SOCKS.
     pub errors: u64,
+    /// Connections closed because of the limit.
     pub refused: u64,
 }
 

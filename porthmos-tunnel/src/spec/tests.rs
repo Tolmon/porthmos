@@ -9,23 +9,11 @@ fn listen(text: &str) -> Listen {
 }
 
 fn local(listen_text: &str, target: &str) -> TunnelSpec {
-    TunnelSpec {
-        connection: "prod".to_string(),
-        name: "db".to_string(),
-        kind: Kind::Local { listen: listen(listen_text), target: endpoint(target) },
-        allow_external: false,
-        auto_start: false,
-    }
+    TunnelSpec::new(Kind::Local { listen: listen(listen_text), target: endpoint(target) })
 }
 
 fn dynamic(listen_text: &str) -> TunnelSpec {
-    TunnelSpec {
-        connection: "prod".to_string(),
-        name: "socks".to_string(),
-        kind: Kind::Dynamic { listen: listen(listen_text) },
-        allow_external: false,
-        auto_start: false,
-    }
+    TunnelSpec::new(Kind::Dynamic { listen: listen(listen_text) })
 }
 
 #[test]
@@ -74,30 +62,6 @@ fn loopback_is_recognised_for_both_families() {
 fn a_valid_local_and_dynamic_spec_validate() {
     assert_eq!(local("127.0.0.1:5432", "db.internal:5432").validate(), Ok(()));
     assert_eq!(dynamic("127.0.0.1:1080").validate(), Ok(()));
-}
-
-#[test]
-fn names_must_be_one_to_sixty_four_printable_characters() {
-    let mut spec = local("127.0.0.1:5432", "db:5432");
-    spec.name = String::new();
-    assert_eq!(spec.validate(), Err(SpecError::EmptyName));
-    spec.name = "a".repeat(64);
-    assert_eq!(spec.validate(), Ok(()));
-    spec.name = "a".repeat(65);
-    assert_eq!(spec.validate(), Err(SpecError::NameTooLong));
-    for hostile in ["a\nb", "a\u{7f}b", "a\u{202e}b", "a\u{200b}b"] {
-        spec.name = hostile.to_string();
-        assert_eq!(spec.validate(), Err(SpecError::NameHasControl), "{hostile:?}");
-    }
-    spec.name = "σύνδεση".to_string();
-    assert_eq!(spec.validate(), Ok(()));
-}
-
-#[test]
-fn an_empty_connection_is_refused() {
-    let mut spec = dynamic("127.0.0.1:1080");
-    spec.connection = String::new();
-    assert_eq!(spec.validate(), Err(SpecError::EmptyConnection));
 }
 
 #[test]
@@ -166,14 +130,6 @@ fn the_kind_exposes_its_listener_and_label() {
 }
 
 #[test]
-fn the_key_is_connection_and_name() {
-    assert_eq!(
-        local("127.0.0.1:5432", "db:5432").key(),
-        TunnelKey { connection: "prod".to_string(), name: "db".to_string() }
-    );
-}
-
-#[test]
 fn a_checked_endpoint_applies_the_host_rules_without_parsing_a_port() {
     assert_eq!(Endpoint::checked("db.internal".to_string(), 5432), Ok(endpoint("db.internal:5432")));
     assert_eq!(Endpoint::checked("::1".to_string(), 80), Ok(Endpoint { host: "::1".to_string(), port: 80 }));
@@ -187,10 +143,6 @@ fn a_checked_endpoint_applies_the_host_rules_without_parsing_a_port() {
 #[test]
 fn every_spec_error_has_its_own_non_empty_text() {
     let all = [
-        SpecError::EmptyName,
-        SpecError::NameTooLong,
-        SpecError::NameHasControl,
-        SpecError::EmptyConnection,
         SpecError::EmptyHost,
         SpecError::HostTooLong,
         SpecError::HostHasControl,
@@ -230,13 +182,7 @@ fn a_target_host_with_colons_must_be_an_ipv6_literal_and_brackets_are_refused() 
 }
 
 fn remote(listen_text: &str, target: &str) -> TunnelSpec {
-    TunnelSpec {
-        connection: "prod".to_string(),
-        name: "web".to_string(),
-        kind: Kind::Remote { listen: Listen::parse_server_side(listen_text).unwrap(), target: endpoint(target) },
-        allow_external: false,
-        auto_start: false,
-    }
+    TunnelSpec::new(Kind::Remote { listen: Listen::parse_server_side(listen_text).unwrap(), target: endpoint(target) })
 }
 
 #[test]

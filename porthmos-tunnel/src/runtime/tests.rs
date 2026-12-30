@@ -12,6 +12,7 @@ use tokio::{
 };
 
 use super::*;
+use crate::DEFAULT_MAX_CONNECTIONS;
 use crate::spec::{Endpoint, Kind, Listen};
 
 async fn echo_server() -> SocketAddr {
@@ -98,18 +99,12 @@ fn local_kind(port: u16) -> Kind {
 }
 
 fn spec(port: u16) -> TunnelSpec {
-    TunnelSpec {
-        connection: "prod".to_string(),
-        name: "db".to_string(),
-        kind: local_kind(port),
-        allow_external: false,
-        auto_start: false,
-    }
+    TunnelSpec::new(local_kind(port))
 }
 
 async fn serving(forwarder: Arc<dyn PortForwarder>) -> RunningTunnel {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    serve(listener, local_kind(1), forwarder)
+    serve(listener, local_kind(1), forwarder, DEFAULT_MAX_CONNECTIONS)
 }
 
 async fn until(mut condition: impl FnMut() -> bool) {
@@ -181,10 +176,10 @@ async fn the_257th_simultaneous_connection_is_closed_and_counted_as_refused() {
     let tunnel = serving(Arc::new(Silent)).await;
     let address = tunnel.local_addr();
     let mut held = Vec::new();
-    for _ in 0..MAX_CONNECTIONS {
+    for _ in 0..DEFAULT_MAX_CONNECTIONS {
         held.push(TcpStream::connect(address).await.unwrap());
     }
-    until(|| tunnel.stats().active == MAX_CONNECTIONS).await;
+    until(|| tunnel.stats().active == DEFAULT_MAX_CONNECTIONS).await;
 
     let mut extra = TcpStream::connect(address).await.unwrap();
     let mut byte = [0u8; 1];
@@ -192,8 +187,27 @@ async fn the_257th_simultaneous_connection_is_closed_and_counted_as_refused() {
 
     assert!(matches!(read, Ok(0) | Err(_)));
     let stats = tunnel.stats();
-    assert_eq!((stats.refused, stats.active, stats.connections), (1, MAX_CONNECTIONS, MAX_CONNECTIONS as u64));
+    assert_eq!(
+        (stats.refused, stats.active, stats.connections),
+        (1, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS as u64)
+    );
     drop(held);
+    tunnel.stop().await;
+}
+
+#[tokio::test]
+async fn the_connection_limit_of_the_spec_is_the_one_applied() {
+    let mut spec = spec(free_port().await);
+    spec.max_connections = 1;
+    let tunnel = RunningTunnel::start(&spec, Arc::new(Silent)).await.unwrap();
+    let _held = TcpStream::connect(tunnel.local_addr()).await.unwrap();
+    until(|| tunnel.stats().active == 1).await;
+
+    let mut extra = TcpStream::connect(tunnel.local_addr()).await.unwrap();
+    let read = timeout(Duration::from_secs(5), extra.read(&mut [0u8; 1])).await.unwrap();
+
+    assert!(matches!(read, Ok(0) | Err(_)));
+    assert_eq!(tunnel.stats().refused, 1);
     tunnel.stop().await;
 }
 
@@ -327,7 +341,7 @@ fn dynamic_kind(port: u16) -> Kind {
 
 async fn serving_dynamic(forwarder: Arc<dyn PortForwarder>) -> RunningTunnel {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    serve(listener, dynamic_kind(1), forwarder)
+    serve(listener, dynamic_kind(1), forwarder, DEFAULT_MAX_CONNECTIONS)
 }
 
 async fn socks_connect(address: SocketAddr, request: &[u8]) -> (TcpStream, [u8; 10]) {
@@ -353,7 +367,6 @@ fn domain_request(host: &str, port: u16) -> Vec<u8> {
 async fn starting_a_dynamic_spec_binds_and_serves() {
     let port = free_port().await;
     let mut dynamic = spec(port);
-    dynamic.name = "socks".to_string();
     dynamic.kind = dynamic_kind(port);
 
     let tunnel = RunningTunnel::start(&dynamic, Loopback::to(echo_server().await)).await.unwrap();
@@ -486,13 +499,7 @@ fn remote_kind(listen_port: u16, target: SocketAddr) -> Kind {
 }
 
 fn remote_spec(listen_port: u16, target: SocketAddr) -> TunnelSpec {
-    TunnelSpec {
-        connection: "prod".to_string(),
-        name: "web".to_string(),
-        kind: remote_kind(listen_port, target),
-        allow_external: false,
-        auto_start: false,
-    }
+    TunnelSpec::new(remote_kind(listen_port, target))
 }
 
 fn incoming_pair() -> (ForwardStream, tokio::io::DuplexStream) {
@@ -593,7 +600,8 @@ async fn a_target_that_never_answers_is_abandoned_after_the_dial_timeout() {
     let remote = porthmos_vfs::testing::FakeRemote::new();
     let listener = remote.listen("127.0.0.1".parse().unwrap(), 8080).await.unwrap();
     let target = Endpoint { host: "127.0.0.1".to_string(), port: 1 };
-    let tunnel = serve_remote(listener, "127.0.0.1".parse().unwrap(), target, Arc::new(Hanging));
+    let tunnel =
+        serve_remote(listener, "127.0.0.1".parse().unwrap(), target, Arc::new(Hanging), DEFAULT_MAX_CONNECTIONS);
     let (stream, mut far) = incoming_pair();
     remote.push(stream, "a:1");
 
@@ -614,14 +622,15 @@ async fn the_cap_closes_extra_incoming_connections_and_counts_them_refused() {
     let remote = porthmos_vfs::testing::FakeRemote::new();
     let listener = remote.listen("127.0.0.1".parse().unwrap(), 8080).await.unwrap();
     let target = Endpoint { host: "127.0.0.1".to_string(), port: 1 };
-    let tunnel = serve_remote(listener, "127.0.0.1".parse().unwrap(), target, Arc::new(Hanging));
+    let tunnel =
+        serve_remote(listener, "127.0.0.1".parse().unwrap(), target, Arc::new(Hanging), DEFAULT_MAX_CONNECTIONS);
     let mut held = Vec::new();
-    for _ in 0..MAX_CONNECTIONS {
+    for _ in 0..DEFAULT_MAX_CONNECTIONS {
         let (stream, far) = incoming_pair();
         remote.push(stream, "a:1");
         held.push(far);
     }
-    until(|| tunnel.stats().active == MAX_CONNECTIONS).await;
+    until(|| tunnel.stats().active == DEFAULT_MAX_CONNECTIONS).await;
 
     let (extra, mut far) = incoming_pair();
     remote.push(extra, "z:9");
@@ -630,7 +639,10 @@ async fn the_cap_closes_extra_incoming_connections_and_counts_them_refused() {
 
     assert!(matches!(read, Ok(0) | Err(_)));
     let stats = tunnel.stats();
-    assert_eq!((stats.refused, stats.active, stats.connections), (1, MAX_CONNECTIONS, MAX_CONNECTIONS as u64));
+    assert_eq!(
+        (stats.refused, stats.active, stats.connections),
+        (1, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS as u64)
+    );
     drop(held);
     tunnel.stop().await;
 }

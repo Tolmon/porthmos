@@ -4,30 +4,31 @@ use std::{
     str::FromStr,
 };
 
-const MAX_NAME_CHARS: usize = 64;
+/// How many connections a tunnel carries at once unless [`TunnelSpec::max_connections`] says otherwise.
+pub const DEFAULT_MAX_CONNECTIONS: usize = 256;
 const MAX_HOST_BYTES: usize = 255;
 
+/// Why an address or a [`TunnelSpec`] was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SpecError {
-    EmptyName,
-    NameTooLong,
-    NameHasControl,
-    EmptyConnection,
+    /// The host is empty.
     EmptyHost,
+    /// The host is longer than 255 bytes.
     HostTooLong,
+    /// The host contains a control character.
     HostHasControl,
+    /// The host is not a name or an IP address, or a listen address is not an IP address.
     BadHost,
+    /// The port is missing, not a number, or 0 where a real port is needed.
     BadPort,
+    /// The listener is not on loopback and [`TunnelSpec::allow_external`] is off.
     ExternalNotAllowed,
 }
 
 impl fmt::Display for SpecError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            SpecError::EmptyName => "the name is empty",
-            SpecError::NameTooLong => "the name is longer than 64 characters",
-            SpecError::NameHasControl => "the name contains a control or hidden character",
-            SpecError::EmptyConnection => "no connection is named",
             SpecError::EmptyHost => "the host is empty",
             SpecError::HostTooLong => "the host is longer than 255 bytes",
             SpecError::HostHasControl => "the host contains a control character",
@@ -38,38 +39,69 @@ impl fmt::Display for SpecError {
     }
 }
 
+impl std::error::Error for SpecError {}
+
+/// Where a connection is made to. Parses from `host:port` or `[ipv6]:port`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
+    /// A host name or an IP address, without brackets.
     pub host: String,
+    /// The port, never 0 when parsed.
     pub port: u16,
 }
 
+/// Where a tunnel listens. Parses from `ip:port`; names are not accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listen {
+    /// The address to bind.
     pub address: IpAddr,
+    /// The port to bind.
     pub port: u16,
 }
 
+/// The direction of a tunnel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
-    Local { listen: Listen, target: Endpoint },
-    Dynamic { listen: Listen },
-    Remote { listen: Listen, target: Endpoint },
+    /// Listen here, connect to `target` from the far side (`ssh -L`).
+    Local {
+        /// The local address.
+        listen: Listen,
+        /// The target as the far side sees it.
+        target: Endpoint,
+    },
+    /// Listen here as a SOCKS5 proxy whose targets the client names (`ssh -D`).
+    Dynamic {
+        /// The local address.
+        listen: Listen,
+    },
+    /// Listen on the far side, connect to `target` from here (`ssh -R`).
+    Remote {
+        /// The address on the far side; port 0 lets it choose.
+        listen: Listen,
+        /// The target as this computer sees it.
+        target: Endpoint,
+    },
 }
 
+/// What [`RunningTunnel::start`](crate::RunningTunnel::start) needs to run a tunnel.
+///
+/// ```
+/// use porthmos_tunnel::{Kind, TunnelSpec};
+///
+/// let mut spec = TunnelSpec::new(Kind::Dynamic { listen: "127.0.0.1:1080".parse()? });
+/// spec.max_connections = 32;
+/// spec.validate()?;
+/// # Ok::<(), porthmos_tunnel::SpecError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TunnelSpec {
-    pub connection: String,
-    pub name: String,
+    /// The direction and the addresses.
     pub kind: Kind,
+    /// Lets the listener use an address that is not loopback.
     pub allow_external: bool,
-    pub auto_start: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct TunnelKey {
-    pub connection: String,
-    pub name: String,
+    /// Connections carried at once; further ones are closed and counted as refused.
+    pub max_connections: usize,
 }
 
 fn split_host_port(text: &str, port_zero_allowed: bool) -> Result<(&str, u16), SpecError> {
@@ -112,14 +144,6 @@ fn check_host(host: &str) -> Result<(), SpecError> {
         return Err(SpecError::BadHost);
     }
     Ok(())
-}
-
-fn hides_text(character: char) -> bool {
-    character.is_control()
-        || matches!(
-            character,
-            '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'
-        )
 }
 
 impl Endpoint {
@@ -177,22 +201,30 @@ impl Listen {
         Ok(Self { address, port })
     }
 
+    /// Like parsing, but accepts port 0: the far side of a remote tunnel then chooses one.
+    ///
+    /// # Errors
+    ///
+    /// [`SpecError`] when the text is not `ip:port`.
     pub fn parse_server_side(text: &str) -> Result<Self, SpecError> {
         Self::parse(text, true)
     }
 
+    /// Whether only this computer can reach the address.
     pub fn is_loopback(&self) -> bool {
         self.address.is_loopback()
     }
 }
 
 impl Kind {
+    /// Where the tunnel listens.
     pub fn listen(&self) -> &Listen {
         match self {
             Kind::Local { listen, .. } | Kind::Dynamic { listen } | Kind::Remote { listen, .. } => listen,
         }
     }
 
+    /// The matching `ssh` option: `-L`, `-D` or `-R`.
     pub fn label(&self) -> &'static str {
         match self {
             Kind::Local { .. } => "-L",
@@ -203,23 +235,17 @@ impl Kind {
 }
 
 impl TunnelSpec {
-    pub fn key(&self) -> TunnelKey {
-        TunnelKey { connection: self.connection.clone(), name: self.name.clone() }
+    /// A loopback-only spec with the default connection limit.
+    pub fn new(kind: Kind) -> Self {
+        Self { kind, allow_external: false, max_connections: DEFAULT_MAX_CONNECTIONS }
     }
 
+    /// Checks the ports, the target host and the loopback rule.
+    ///
+    /// # Errors
+    ///
+    /// The first [`SpecError`] found.
     pub fn validate(&self) -> Result<(), SpecError> {
-        if self.connection.is_empty() {
-            return Err(SpecError::EmptyConnection);
-        }
-        if self.name.is_empty() {
-            return Err(SpecError::EmptyName);
-        }
-        if self.name.chars().count() > MAX_NAME_CHARS {
-            return Err(SpecError::NameTooLong);
-        }
-        if self.name.chars().any(hides_text) {
-            return Err(SpecError::NameHasControl);
-        }
         let listen = self.kind.listen();
         if listen.port == 0 && !matches!(self.kind, Kind::Remote { .. }) {
             return Err(SpecError::BadPort);
