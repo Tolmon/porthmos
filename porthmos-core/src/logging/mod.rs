@@ -76,11 +76,16 @@ pub fn open_writer_at(path: &Path) -> Result<File> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .with_context(|| format!("failed to open log file at {}", path.display()))
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(path).with_context(|| format!("failed to open log file at {}", path.display()))?;
+    // a log made by an earlier version was world-readable; logging goes on if that cannot be changed
+    if let Err(error) = porthmos_storage::persist::restrict_to_owner(path, 0o600) {
+        eprintln!("couldn't protect {}: {error}", path.display());
+    }
+    Ok(file)
 }
 
 #[cfg(test)]

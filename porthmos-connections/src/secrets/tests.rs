@@ -479,3 +479,33 @@ async fn the_native_keyring_can_be_set_up_inside_the_runtime() {
     assert!(secrets.available());
     assert!(secrets.cached("profile:web").is_none());
 }
+
+fn data_key_setup() -> (Arc<TestBackend>, Secrets, tempfile::TempDir) {
+    let backend = Arc::new(TestBackend::new());
+    let secrets = Secrets::new(Some(backend.clone()));
+    (backend, secrets, tempfile::tempdir().unwrap())
+}
+
+#[tokio::test]
+async fn the_data_key_is_made_once_and_then_read() {
+    let (backend, secrets, dir) = data_key_setup();
+    let lock = dir.path().join("state/data-key.lock");
+    let DataKeyFound::Key(first) = secrets.data_key(lock.clone(), || true).await else { panic!("no key") };
+    let DataKeyFound::Key(second) = secrets.data_key(lock, || false).await else { panic!("no key") };
+    assert_eq!(*first.to_hex(), *second.to_hex());
+    assert_eq!(backend.stored(DATA_KEY_ACCOUNT), Some(first.to_hex().to_string()));
+}
+
+#[tokio::test]
+async fn a_failing_or_emptied_keyring_never_gets_a_new_key() {
+    let (backend, secrets, dir) = data_key_setup();
+    let lock = dir.path().join("data-key.lock");
+    assert!(matches!(secrets.data_key(lock.clone(), || false).await, DataKeyFound::Lost));
+    backend.put(DATA_KEY_ACCOUNT, "not a key");
+    assert!(matches!(secrets.data_key(lock.clone(), || true).await, DataKeyFound::Lost));
+    assert_eq!(backend.stored(DATA_KEY_ACCOUNT).as_deref(), Some("not a key"));
+    backend.fail_reads();
+    assert!(matches!(secrets.data_key(lock.clone(), || true).await, DataKeyFound::NoKeyring(_)));
+    assert!(matches!(Secrets::new(None).data_key(lock, || true).await, DataKeyFound::NoKeyring(_)));
+    assert!(!backend.calls().iter().any(|call| call.starts_with("set ")));
+}

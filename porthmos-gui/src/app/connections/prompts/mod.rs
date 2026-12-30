@@ -7,6 +7,10 @@ impl App {
         (!self.keyring_available).then_some(NO_KEYRING_HINT)
     }
 
+    pub fn local_data_unreadable(&self) -> bool {
+        self.local_data_unreadable
+    }
+
     pub fn keyring_waiting(&self) -> bool {
         self.keyring_waiting
     }

@@ -25,7 +25,7 @@ async fn starting_probes_the_keyring_and_reports_it() {
 
     let events = t.drain();
     assert!(matches!(events.as_slice(), [Event::KeyringStatus { available: true }]), "{events:?}");
-    assert_eq!(backend.calls(), vec!["get porthmos:probe"]);
+    assert_eq!(backend.calls().first().map(String::as_str), Some("get porthmos:probe"));
     assert!(t.engine.secrets.available());
 }
 

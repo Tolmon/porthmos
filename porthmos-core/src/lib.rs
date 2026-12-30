@@ -10,6 +10,7 @@ pub mod folder_compare;
 mod handover;
 mod health;
 pub mod history;
+pub mod local_data;
 pub use porthmos_connections::{import, last_used};
 pub use porthmos_i18n as i18n;
 pub mod logging;

@@ -2,3 +2,4 @@
 
 pub mod paths;
 pub mod persist;
+pub mod seal;

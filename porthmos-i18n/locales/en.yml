@@ -620,6 +620,12 @@ names:
   too_long: "A name can't be longer than %{max} bytes"
   reserved: "That name is reserved on Windows"
   exists: "\"%{name}\" already exists"
+local_data:
+  locked: "History, saved conversations and the activity log are encrypted and the key is not available, so the old ones are not shown and new history and conversations are kept only until Porthmos quits. Unlock the system keyring and restart Porthmos."
+  locked_short: "the encrypted history is locked"
+  plain: "There is no working system keyring, so history, saved conversations and the activity log are saved without encryption."
+  failed: "Some local data could not be encrypted or read, and was left as it is: %{cause}"
+  sealed_entry: "Encrypted; the details cannot be read"
 audit:
   owner_write_failed: "The audit log could not be written, so this action is not in it"
   open_failed: "The audit log can't be opened: %{error}"
@@ -2681,6 +2687,10 @@ label:
   Unlock: "Unlock"
   Porthmos_is_locked: "Porthmos is locked"
   Turn_off: "Turn off"
+  Local_data: "Local data"
+  Encryption: "Encryption"
+  Start_over: "Start over"
+  History_saved_conversations_and_the_activity_log_are_encrypted_with_a_key_in_the_system_keyring_If_the_keyring_loses_the_key_they_cannot_be_recovered_Starting_over_keeps_the_unreadable_files_under_another_name_and_starts_new_ones_: "History, saved conversations and the activity log are encrypted with a key in the system keyring. If the keyring loses the key, they cannot be recovered. Starting over keeps the unreadable files under another name and starts new ones."
   Turn_on: "Turn on"
   Lock_after: "Lock after"
   App_lock: "App lock"

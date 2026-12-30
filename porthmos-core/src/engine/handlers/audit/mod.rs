@@ -9,6 +9,7 @@ use crate::{
     config::file_edit::{self, Edit},
     engine::Reporter,
     i18n,
+    local_data::{self, audit::SealedAudit},
     tasks::Scope,
 };
 
@@ -16,7 +17,7 @@ const AUDIT_SHOWN: usize = 1000;
 
 #[derive(Clone)]
 pub(crate) struct OwnerTrail {
-    log: Option<AuditLog>,
+    log: Option<SealedAudit>,
     reporter: Reporter,
     connection: String,
     environment: String,
@@ -71,8 +72,16 @@ impl Engine {
     }
 
     pub(crate) fn open_audit(&mut self) {
-        match AuditLog::open(&self.host.paths.audit_file(), self.host.clock) {
-            Ok(log) => self.audit = Some(log),
+        let path = self.host.paths.audit_file();
+        // a rewrite that was cut short is finished before anything is added to the log
+        if let Err(error) = local_data::audit::recover(&path) {
+            self.report(Severity::Warning, i18n::text_with("audit.open_failed", &[("error", &format!("{error:#}"))]));
+            self.audit = None;
+            self.tool_run.use_audit(None);
+            return;
+        }
+        match AuditLog::open(&path, self.host.clock) {
+            Ok(log) => self.audit = Some(SealedAudit::new(log, self.history.store.data())),
             Err(error) => {
                 self.audit = None;
                 self.report(Severity::Warning, i18n::text_with("audit.open_failed", &[("error", &error.to_string())]));
@@ -99,8 +108,15 @@ impl Engine {
     pub(crate) fn read_audit(&self) {
         let internal = self.internal.clone();
         let path = self.host.paths.audit_file();
+        let data = self.history.store.data();
         self.tasks.spawn("read-audit", Scope::Background, move |_| async move {
-            let (records, status) = match tokio::task::spawn_blocking(move || read(&path, AUDIT_SHOWN)).await {
+            let opened = move || {
+                read(&path, AUDIT_SHOWN).map(|(mut records, verdict)| {
+                    local_data::audit::unseal_records(&mut records, &data.get());
+                    (records, verdict)
+                })
+            };
+            let (records, status) = match tokio::task::spawn_blocking(opened).await {
                 Ok(Ok((records, verdict))) => (records, status_of(verdict)),
                 _ => (Vec::new(), AuditStatus::Unavailable),
             };

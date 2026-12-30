@@ -81,6 +81,42 @@ fn write_locked(path: &Path, contents: &[u8], mode: u32, version: Option<u64>) -
     outcome
 }
 
+/// [`write_atomic`] that is on the disk when it returns, for a write that lets another copy be removed.
+pub fn write_durable(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
+    write_atomic(path, contents, mode)?;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .and_then(|file| file.sync_all())
+        .with_context(|| format!("couldn't flush {}", path.display()))?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        fs::File::open(parent)
+            .and_then(|dir| dir.sync_all())
+            .with_context(|| format!("couldn't flush {}", parent.display()))?;
+    }
+    Ok(())
+}
+
+/// Removes the file; one that is gone already, taken by another instance, is not a failure.
+pub fn remove_if_there(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("couldn't remove {}", path.display()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Runs `work`, which replaces the file at `path` by other means; writes queued for it before this are dropped.
+pub fn supersede<T>(path: &Path, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    let lock = write_lock_for(path);
+    let mut applied = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let done = work()?;
+    *applied = next_version();
+    Ok(done)
+}
+
 fn write_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).with_context(|| format!("couldn't create {}", parent.display()))?;

@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fmt,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -9,10 +10,12 @@ use std::{
 };
 
 use porthmos_error::Error;
+use porthmos_storage::{persist::private_file_options, seal::DataKey};
 use zeroize::Zeroizing;
 
 pub const SERVICE: &str = "porthmos";
 const PROBE_ACCOUNT: &str = "porthmos:probe";
+pub const DATA_KEY_ACCOUNT: &str = "data-key";
 const CALL_LIMIT: Duration = Duration::from_secs(30);
 const WAITING_AFTER: Duration = Duration::from_secs(1);
 // The target from before the move out of `porthmos-core`, so a `RUST_LOG` filter still matches.
@@ -80,6 +83,16 @@ impl From<SecretError> for Error {
     }
 }
 
+/// What the keyring says about the key that seals local data.
+#[derive(Debug)]
+pub enum DataKeyFound {
+    Key(DataKey),
+    /// No keyring, or it did not answer: nothing is known, so no key may be made.
+    NoKeyring(String),
+    /// The keyring works and has no key, but sealed data exists (or what it holds is not a key).
+    Lost,
+}
+
 pub trait SecretBackend: Send + Sync {
     fn get(&self, account: &str) -> Result<Option<String>, SecretError>;
     fn set(&self, account: &str, secret: &str) -> Result<(), SecretError>;
@@ -142,6 +155,13 @@ impl Secrets {
         let working = self.inner.backend.is_some() && self.call(|backend| backend.get(PROBE_ACCOUNT)).await.is_ok();
         self.inner.available.store(working, Ordering::Relaxed);
         working
+    }
+
+    /// Reads the data key, making one only when the keyring says there is none and `may_make` agrees.
+    /// `lock` keeps two instances from making one each.
+    pub async fn data_key(&self, lock: PathBuf, may_make: impl Fn() -> bool + Send + 'static) -> DataKeyFound {
+        let found = self.call(move |backend| data_key(backend, &lock, &may_make)).await;
+        found.unwrap_or_else(|error| DataKeyFound::NoKeyring(error.to_string()))
     }
 
     pub fn cached(&self, account: &str) -> Option<Zeroizing<String>> {
@@ -289,6 +309,34 @@ impl Secrets {
         if let Some(report) = report {
             report(waiting);
         }
+    }
+}
+
+fn data_key(
+    backend: &dyn SecretBackend, lock: &Path, may_make: &dyn Fn() -> bool,
+) -> Result<DataKeyFound, SecretError> {
+    let stored = |text: String| DataKey::from_hex(&Zeroizing::new(text)).map_or(DataKeyFound::Lost, DataKeyFound::Key);
+    if let Some(text) = backend.get(DATA_KEY_ACCOUNT)? {
+        return Ok(stored(text));
+    }
+    if !may_make() {
+        return Ok(DataKeyFound::Lost);
+    }
+    let failed = |error: std::io::Error| SecretError::Backend(format!("{}: {error}", lock.display()));
+    if let Some(parent) = lock.parent() {
+        std::fs::create_dir_all(parent).map_err(failed)?;
+    }
+    let held = private_file_options(0o600).truncate(false).open(lock).map_err(failed)?;
+    held.lock().map_err(failed)?;
+    if let Some(text) = backend.get(DATA_KEY_ACCOUNT)? {
+        return Ok(stored(text));
+    }
+    let key = DataKey::random().map_err(|error| SecretError::Backend(error.to_string()))?;
+    backend.set(DATA_KEY_ACCOUNT, &key.to_hex())?;
+    // nothing is sealed with a key the keyring does not give back
+    match backend.get(DATA_KEY_ACCOUNT)? {
+        Some(text) => Ok(stored(text)),
+        None => Err(SecretError::Backend("the keyring did not keep the key".into())),
     }
 }
 

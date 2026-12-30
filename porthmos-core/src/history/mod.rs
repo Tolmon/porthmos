@@ -4,6 +4,11 @@ use std::{
 };
 
 use anyhow::Result;
+use chrono::{DateTime, Utc};
+use porthmos_storage::{
+    persist::{remove_if_there, supersede},
+    seal::{DataKey, LocalData, Protection, SEALED_SUFFIX, with_suffix},
+};
 use porthmos_vfs::glob_match;
 use serde::{Deserialize, Serialize};
 
@@ -80,12 +85,26 @@ pub struct History {
     path: PathBuf,
     entries: Arc<Vec<HistoryEntry>>,
     writable: bool,
+    /// The sealed file did not open with the key: it is not written over.
+    unreadable: bool,
+    data: LocalData,
+    /// Entries finished before this are not brought back from the sealed file.
+    cleared_before: Option<DateTime<Utc>>,
 }
+
+const SEALED_CONTEXT: &str = "history";
 
 impl History {
     pub fn load(paths: &Paths) -> (Self, Option<String>) {
         let path = paths.history_file();
-        let mut history = Self { path: path.clone(), entries: Arc::new(Vec::new()), writable: true };
+        let protection = match crate::local_data::sealed_data(paths) {
+            true => Protection::Locked,
+            false => Protection::Plain,
+        };
+        let data = LocalData::new(protection);
+        let entries = Arc::new(Vec::new());
+        let mut history =
+            Self { path: path.clone(), entries, writable: true, unreadable: false, data, cleared_before: None };
         match read_or_set_aside(&path, "transfer history", |text| {
             toml::from_str::<HistoryFile>(text).map_err(|err| toml_problem(text, &err))
         }) {
@@ -123,12 +142,92 @@ impl History {
         self.entries.clone()
     }
 
+    /// The protection in force for all local data; the history is read first, so it holds it.
+    pub fn data(&self) -> LocalData {
+        self.data.clone()
+    }
+
+    /// Turns the text of the file into what goes on disk.
+    pub(crate) fn encode(protection: &Protection, text: String) -> Result<Vec<u8>> {
+        match protection {
+            Protection::Sealed(key) => key.seal(SEALED_CONTEXT, text.as_bytes()),
+            Protection::Plain | Protection::Locked => Ok(text.into_bytes()),
+        }
+    }
+
+    pub fn sealed_path(&self) -> PathBuf {
+        with_suffix(&self.path, SEALED_SUFFIX)
+    }
+
+    /// Where the next write goes.
+    pub fn write_path(&self) -> PathBuf {
+        match self.data.get() {
+            Protection::Sealed(_) => self.sealed_path(),
+            Protection::Plain | Protection::Locked => self.path.clone(),
+        }
+    }
+
+    /// Brings in what is sealed and seals what is plain. A plain file goes only once its sealed copy reads back.
+    pub fn unlock(&mut self, key: &DataKey) -> Result<()> {
+        if !self.is_writable() {
+            return Ok(());
+        }
+        let sealed = self.sealed_path();
+        let older = key.read(&sealed, SEALED_CONTEXT).and_then(|found| {
+            let Some(bytes) = found else { return Ok(None) };
+            let text = String::from_utf8(bytes)?;
+            let file =
+                toml::from_str::<HistoryFile>(&text).map_err(|err| anyhow::anyhow!(toml_problem(&text, &err)))?;
+            Ok(Some(file.entries))
+        });
+        let older = match older {
+            Ok(older) => older,
+            Err(error) => {
+                // never written over: what is in it may still be recovered
+                self.unreadable = true;
+                return Err(error);
+            }
+        };
+        if let Some(mut all) = older {
+            all.retain(|entry| self.cleared_before.is_none_or(|cleared| entry.finished_at > cleared));
+            all.retain(|entry| !self.entries.contains(entry));
+            all.extend(self.entries.iter().cloned());
+            all.sort_by_key(|entry| entry.finished_at);
+            self.entries = Arc::new(all);
+            self.trim();
+        }
+        supersede(&self.path, || {
+            let broken = (1..1000).map(|index| with_suffix(&self.path, &format!(".broken.{index}")));
+            let strays = [with_suffix(&self.path, ".tmp"), with_suffix(&self.path, ".broken")];
+            for stray in strays.into_iter().chain(broken) {
+                key.encrypt_copy(&stray)?;
+            }
+            let plain = self.path.exists();
+            if plain || sealed.exists() || !self.entries.is_empty() {
+                key.write(&sealed, SEALED_CONTEXT, self.render()?.as_bytes())?;
+            }
+            if plain {
+                remove_if_there(&self.path)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// After the sealed file was moved aside, so a new one can be written.
+    pub(crate) fn start_over(&mut self) {
+        self.unreadable = false;
+    }
+
     pub fn clear_memory(&mut self) {
+        // while locked the sealed entries are not cleared, so unlocking must not drop them
+        if !matches!(self.data.get(), Protection::Locked) {
+            self.cleared_before = Some(Utc::now());
+        }
         self.entries = Arc::new(Vec::new());
     }
 
     pub fn is_writable(&self) -> bool {
-        self.writable
+        self.writable && !self.unreadable
     }
 
     #[cfg(test)]

@@ -159,3 +159,16 @@ fn the_log_file_obeys_the_given_directives() {
 
     assert!(fs::read_to_string(&path).unwrap().contains("chatter"));
 }
+
+#[cfg(unix)]
+#[test]
+fn the_log_is_private_even_one_an_earlier_version_made() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("porthmos.log");
+    std::fs::write(&path, "old").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    open_writer_at(&path).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+}

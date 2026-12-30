@@ -168,7 +168,10 @@ async fn a_started_core_with_updates_off_never_calls_the_updater() {
     started.core.send(Command::CheckForUpdate { manual: true });
     let message = started
         .next(|event| match event {
-            Event::Notice { severity: Severity::Warning, message } => Some(message.clone()),
+            // the other one says there is no keyring
+            Event::Notice { severity: Severity::Warning, message } if message.to_string().starts_with("Update") => {
+                Some(message.clone())
+            }
             _ => None,
         })
         .await;
