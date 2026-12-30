@@ -404,7 +404,7 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     if app.health_target().is_none() {
-        return centered(label(tr("Connect to a server first"), palette.fg_dim));
+        return super::empty_state(tr("Connect to a server first"), palette);
     }
     container(body(app, palette)).width(Length::Fill).height(Length::Fill).into()
 }

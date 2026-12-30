@@ -44,7 +44,7 @@ pub mod top_bar;
 mod transfer_queue;
 
 use porthmos_ui::SANS_SEMIBOLD;
-use porthmos_ui::page_header::page_header;
+use porthmos_ui::state::{self, State};
 pub use porthmos_ui::text::body as label;
 use porthmos_ui::text::small;
 use porthmos_ui::{elevation, spacing};
@@ -57,7 +57,7 @@ use porthmos_core::i18n;
 use porthmos_core::i18n::label as tr;
 
 use crate::app::{App, Message, PanelSide, Resize, offer_label};
-use crate::geometry::{DRAWER_HANDLE, GAP, HAIRLINE};
+use crate::geometry::{DRAWER_HANDLE, GAP, HAIRLINE, TOOLBAR_HEIGHT};
 use crate::icons::Icon;
 use crate::panel::Panel;
 use crate::shortcuts::Action;
@@ -141,47 +141,94 @@ fn files(app: &App) -> Element<'_, Message> {
     column![toolbar::bar(app), hairline_across(palette), panels].into()
 }
 
-fn titled<'a>(
-    app: &'a App, title: String, summary: Option<String>, controls: Vec<Element<'a, Message>>,
-    body: Element<'a, Message>,
-) -> Element<'a, Message> {
-    let palette = app.palette();
-    let heading = page_header(title, summary, controls, palette);
-    column![heading, hairline_across(palette), body].width(Length::Fill).height(Length::Fill).into()
-}
-
 const RESOURCE_TITLE: f32 = 22.0;
 const RESOURCE_ICON: f32 = 28.0;
-const COMMAND_BAR_HEIGHT: f32 = 36.0;
 
-/// A page of the new shell: breadcrumb, the resource's icon and name, its command bar, then the body.
-fn resource_page<'a>(
-    app: &'a App, icon: Icon, title: String, subtitle: Option<String>, commands: Vec<Element<'a, Message>>,
-    body: Element<'a, Message>,
-) -> Element<'a, Message> {
+/// Where the page sits: the menu entry it belongs to (a link when the page is below it) and, on a server, the server.
+fn crumbs<'a>(app: &App, title: String) -> Element<'a, Message> {
     let palette = app.palette();
-    let press = Message::ActionRequested(Action::ShowConnections);
-    let servers = iced::widget::button(small(rail::Rail::Servers.title(), palette.accent))
-        .padding(0)
-        .style(button::flat(palette, palette.accent, false))
-        .on_press(press);
-    let crumbs = row![servers, small("\u{203a}", palette.fg_dim), small(title.clone(), palette.fg_dim)].spacing(SM);
+    let link = |text: String, action: Action| -> Element<'a, Message> {
+        iced::widget::button(small(text, palette.accent))
+            .padding(0)
+            .style(button::flat(palette, palette.accent, false))
+            .on_press(Message::ActionRequested(action))
+            .into()
+    };
+    let plain = |text: String| -> Element<'a, Message> { small(text, palette.fg_dim).into() };
+    let mut trail = match app.workspace() {
+        Workspace::Audit => vec![link(rail::Rail::Transfers.title(), Action::ShowActivity)],
+        workspace => match rail::Rail::of(workspace) {
+            Some(rail::Rail::Servers) => vec![link(rail::Rail::Servers.title(), Action::ShowConnections)],
+            _ => vec![plain(i18n::text("gui.rail.tools"))],
+        },
+    };
+    if matches!(app.workspace(), Workspace::Health(_) | Workspace::Logs) {
+        trail.extend(server_summary(app).map(plain));
+    }
+    trail.push(plain(title));
+    let mut line = row![].spacing(SM);
+    for (index, part) in trail.into_iter().enumerate() {
+        if index > 0 {
+            line = line.push(small("\u{203a}", palette.fg_dim));
+        }
+        line = line.push(part);
+    }
+    line.into()
+}
+
+/// What stands above a page's body.
+struct Head<'a> {
+    icon: Icon,
+    title: String,
+    badge: Option<Element<'a, Message>>,
+    summary: Option<String>,
+    commands: Vec<Element<'a, Message>>,
+}
+
+impl<'a> Head<'a> {
+    fn new(icon: Icon, title: String) -> Self {
+        Self { icon, title, badge: None, summary: None, commands: Vec::new() }
+    }
+}
+
+/// A page of the shell: breadcrumb, the resource's icon and name, its command bar, then the body.
+fn page<'a>(app: &'a App, head: Head<'a>, body: Element<'a, Message>) -> Element<'a, Message> {
+    let palette = app.palette();
+    let Head { icon, title, badge, summary, commands } = head;
+    let trail = crumbs(app, title.clone());
     let name = iced::widget::text(title).size(RESOURCE_TITLE).font(SANS_SEMIBOLD).color(palette.fg_bright);
-    let mut names = column![name];
-    if let Some(subtitle) = subtitle {
-        names = names.push(small(subtitle, palette.fg_dim));
+    let mut top = row![name].spacing(MD).align_y(iced::Alignment::Center);
+    if let Some(badge) = badge {
+        top = top.push(badge);
+    }
+    let mut names = column![top];
+    if let Some(summary) = summary {
+        names = names.push(small(summary, palette.fg_dim).wrapping(Wrapping::None));
     }
     let mark = button::accent_icon(icon, palette.accent).width(RESOURCE_ICON).height(RESOURCE_ICON);
-    let heading = row![mark, names].spacing(MD).align_y(iced::Alignment::Center);
-    let head = column![crumbs, heading].spacing(SM);
-    let commands = container(iced::widget::Row::with_children(commands).spacing(SM))
-        .padding([0.0, SM])
-        .height(Length::Fixed(COMMAND_BAR_HEIGHT))
-        .center_y(COMMAND_BAR_HEIGHT);
-    column![container(head).padding([SM, LG]), hairline_across(palette), commands, hairline_across(palette), body]
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    let heading = row![mark, container(names).clip(true)].spacing(MD).align_y(iced::Alignment::Center);
+    let head = column![trail, heading].spacing(SM);
+    let mut page = column![container(head).padding([SM, LG]), hairline_across(palette)];
+    if !commands.is_empty() {
+        let commands = iced::widget::Row::with_children(commands).spacing(SM).align_y(iced::Alignment::Center);
+        let bar = container(commands).padding([0.0, SM]).center_y(TOOLBAR_HEIGHT).clip(true);
+        page = page.push(bar).push(hairline_across(palette));
+    }
+    page.push(body).width(Length::Fill).height(Length::Fill).into()
+}
+
+/// A body with nothing to show.
+pub fn empty_state<'a>(text: impl Into<String>, palette: &Palette) -> Element<'a, Message> {
+    state::page(State::new(state::Kind::Empty, text), palette)
+}
+
+/// A body that could not be loaded.
+pub fn error_state<'a>(text: impl Into<String>, retry: Option<Message>, palette: &Palette) -> Element<'a, Message> {
+    let mut failed = State::new(state::Kind::Error, text);
+    if let Some(retry) = retry {
+        failed = failed.primary(state::Action::primary(tr("Retry"), Some(retry)));
+    }
+    state::page(failed, palette)
 }
 
 pub fn server_summary(app: &App) -> Option<String> {
@@ -202,9 +249,14 @@ fn health_page(app: &App, section: HealthSection) -> Element<'_, Message> {
         HealthSection::Ports => app.ports().snapshot().and_then(server_header::ports_summary),
         HealthSection::Containers => server_summary(app),
     };
-    let palette = app.palette();
-    let heading = server_header::header(app, section.title(), summary, controls);
-    column![heading, hairline_across(palette), body].width(Length::Fill).height(Length::Fill).into()
+    let icon = match section {
+        HealthSection::Overview => Icon::Computer,
+        HealthSection::Services => Icon::RailHealth,
+        HealthSection::Ports => Icon::Link,
+        HealthSection::Containers => Icon::Docker,
+    };
+    let badge = server_header::chip(app);
+    page(app, Head { badge, summary, commands: controls, ..Head::new(icon, section.title()) }, body)
 }
 
 fn workspace(app: &App) -> Element<'_, Message> {
@@ -216,7 +268,6 @@ fn workspace(app: &App) -> Element<'_, Message> {
         Workspace::Settings => settings::page(app).unwrap_or_else(|| blank(app)),
         Workspace::Search => search::page(app).unwrap_or_else(|| blank(app)),
         Workspace::Transfers => {
-            let title = side::page_title(Workspace::Transfers);
             let press = Some(Message::ActionRequested(Action::ShowAudit));
             let audit = button::command_button(Icon::Text, &side::page_title(Workspace::Audit), press, palette);
             let body = column![
@@ -224,33 +275,32 @@ fn workspace(app: &App) -> Element<'_, Message> {
                 hairline_across(app.palette()),
                 history::page(app),
             ];
-            titled(app, title, app.transfer_summary(), vec![audit], body.into())
+            let head = Head::new(Icon::Sync, side::page_title(Workspace::Transfers));
+            page(app, Head { summary: app.transfer_summary(), commands: vec![audit], ..head }, body.into())
         }
         Workspace::Health(section) => health_page(app, section),
-        Workspace::Logs => {
-            let title = side::page_title(Workspace::Logs);
-            titled(app, title, server_summary(app), Vec::new(), logs::view(app))
-        }
+        Workspace::Logs => page(app, Head::new(Icon::Text, side::page_title(Workspace::Logs)), logs::view(app)),
         Workspace::Keys => {
-            let title = side::page_title(Workspace::Keys);
-            titled(app, title, None, keys::controls(app), keys::view(app))
+            let head = Head::new(Icon::RailConnections, side::page_title(Workspace::Keys));
+            page(app, Head { commands: keys::controls(app), ..head }, keys::view(app))
         }
         Workspace::Snippets => {
-            let title = side::page_title(Workspace::Snippets);
-            titled(app, title, None, snippets::controls(app), snippets::view(app))
+            let head = Head::new(Icon::Terminal, side::page_title(Workspace::Snippets));
+            page(app, Head { commands: snippets::controls(app), ..head }, snippets::view(app))
         }
         Workspace::Terminals => {
-            let title = side::page_title(Workspace::Terminals);
-            titled(app, title, None, Vec::new(), drawer::view(app).unwrap_or_else(|| blank(app)))
+            let head = Head::new(Icon::RemoteTerminal, side::page_title(Workspace::Terminals));
+            page(app, head, drawer::view(app).unwrap_or_else(|| blank(app)))
         }
         Workspace::Audit => {
-            let title = side::page_title(Workspace::Audit);
-            titled(app, title, None, audit::controls(app), audit::view(app))
+            let head = Head::new(Icon::Text, side::page_title(Workspace::Audit));
+            page(app, Head { commands: audit::controls(app), ..head }, audit::view(app))
         }
         Workspace::Feature(id, _) => match app.features().page(id, app.palette(), app.frame().workspace.width) {
-            Some(page) => {
-                let controls = page.controls.into_iter().map(|control| control.map(Message::Feature)).collect();
-                resource_page(app, page.icon, page.title, page.summary, controls, page.body.map(Message::Feature))
+            Some(feature) => {
+                let commands = feature.controls.into_iter().map(|control| control.map(Message::Feature)).collect();
+                let head = Head::new(feature.icon, feature.title);
+                page(app, Head { summary: feature.summary, commands, ..head }, feature.body.map(Message::Feature))
             }
             None => blank(app),
         },

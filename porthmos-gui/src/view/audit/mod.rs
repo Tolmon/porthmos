@@ -205,14 +205,17 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     let state = app.audit();
     let mut list = column![].padding([0.0, MD]).width(Length::Fill);
-    if state.records.is_empty() {
-        let nothing = if state.loading { tr("Loading\u{2026}") } else { i18n::text("gui.audit.empty") };
-        list = list.push(container(bold_label(nothing, palette.fg_dim)).padding(MD));
+    if state.records.is_empty() && state.loading {
+        list = list.push(container(bold_label(tr("Loading\u{2026}"), palette.fg_dim)).padding(MD));
     }
     for record in state.shown() {
         list = list.push(entry(record, palette));
     }
-    let list = scrollable(list).height(Length::Fill).style(crate::view::scroll::style(palette));
+    let list: Element<Message> = if state.records.is_empty() && !state.loading {
+        super::empty_state(i18n::text("gui.audit.empty"), palette)
+    } else {
+        scrollable(list).height(Length::Fill).style(crate::view::scroll::style(palette)).into()
+    };
     let titles = (!state.records.is_empty()).then(|| head(palette));
     let list = column![].push(titles).push(list);
     match &state.status {

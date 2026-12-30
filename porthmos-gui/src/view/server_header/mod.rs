@@ -1,15 +1,13 @@
-use iced::widget::{button, column, container, row, space, text};
-use iced::{Alignment, Background, Border, Element, Length, alignment};
+use iced::widget::{button, container, row};
+use iced::{Alignment, Background, Border, Element, Length};
 use porthmos_core::i18n;
 use porthmos_core::{EnvironmentTier, HealthSnapshot, PortsSnapshot, ServicesSnapshot};
-use porthmos_ui::{SANS, SANS_SEMIBOLD, text as scale};
 
 use super::button::{Look, text_button};
 use super::environment::{badge_color, chip_face, chip_text as tier_text};
-use super::spacing::{LG, MD, SM, XS};
+use super::spacing::{MD, SM, XS};
 use super::{label, radius};
 use crate::app::{App, Message};
-use crate::geometry::SERVER_HEADER_HEIGHT;
 use crate::health_view::uptime_text;
 use crate::ports_view::reaches_network;
 use crate::theme::Palette;
@@ -58,37 +56,13 @@ pub fn ports_summary(snapshot: &PortsSnapshot) -> Option<String> {
     ])
 }
 
-fn chip<'a>(app: &App, palette: &Palette) -> Option<Element<'a, Message>> {
+pub fn chip<'a>(app: &App) -> Option<Element<'a, Message>> {
+    let palette = app.palette();
     let session = app.sessions().by_id(app.health_target()?)?;
     let tier = app.manager().entries().iter().find(|entry| entry.name == session.name).and_then(|entry| entry.tier());
     let color = tier.map_or(palette.fg_muted, |tier| badge_color(tier, palette));
     let shown = chip_text(&session.name, tier);
     Some(container(label(shown, color)).padding([0.0, SM]).style(move |_| chip_face(color)).into())
-}
-
-pub fn header<'a>(
-    app: &App, title: String, summary: Option<String>, actions: Vec<Element<'a, Message>>,
-) -> Element<'a, Message> {
-    let palette = app.palette();
-    let mut heading = row![text(title).size(scale::TITLE).font(SANS_SEMIBOLD).color(palette.fg_bright)]
-        .spacing(MD)
-        .align_y(Alignment::Center);
-    if let Some(chip) = chip(app, palette) {
-        heading = heading.push(chip);
-    }
-    let mut lines = column![heading].spacing(XS);
-    if let Some(summary) = summary {
-        lines =
-            lines.push(text(summary).size(scale::BODY).font(SANS).color(palette.fg_dim).wrapping(text::Wrapping::None));
-    }
-    let actions = row(actions).spacing(SM).align_y(Alignment::Center);
-    container(row![lines, space().width(Length::Fill), actions].align_y(Alignment::Center))
-        .padding([0.0, LG])
-        .width(Length::Fill)
-        .height(Length::Fixed(SERVER_HEADER_HEIGHT))
-        .align_y(alignment::Vertical::Center)
-        .clip(true)
-        .into()
 }
 
 const OUTLINE: f32 = 1.0;

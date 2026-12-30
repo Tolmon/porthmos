@@ -123,7 +123,7 @@ fn local_list<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
     let state = app.keys();
     if state.keys.is_empty() {
         let text = if state.loaded { i18n::text("gui.keys.empty") } else { i18n::text("gui.keys.loading") };
-        return centered(text, palette.fg_dim);
+        return if state.loaded { super::empty_state(text, palette) } else { centered(text, palette.fg_dim) };
     }
     let comment = shows_comment(app.frame().workspace.width);
     let mut rows = column![];

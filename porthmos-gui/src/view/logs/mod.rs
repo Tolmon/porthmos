@@ -187,10 +187,6 @@ fn tab_strip<'a>(app: &App, palette: &Palette) -> Element<'a, Message> {
     strip.width(Length::Fill).into()
 }
 
-fn centered<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    container(content).width(Length::Fill).height(Length::Fill).center_x(Length::Fill).center_y(Length::Fill).into()
-}
-
 fn with_reason<'a>(button: Element<'a, Message>, reason: Option<String>, palette: &Palette) -> Element<'a, Message> {
     match reason {
         Some(reason) => hinted(button, reason, iced::widget::tooltip::Position::Top, palette),
@@ -327,7 +323,7 @@ fn body(app: &App) -> Element<'_, Message> {
         let state = app.logs();
         let palette = app.palette();
         if let Some(text) = empty_view_text(state) {
-            return centered(label(text, palette.fg_dim));
+            return super::empty_state(text, palette);
         }
         list(state, size.height, palette)
     })
@@ -360,7 +356,7 @@ fn footer<'a>(state: &LogsState, palette: &Palette) -> Element<'a, Message> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     if !app.logs_shown() {
-        return centered(label(tr("Connect to a server first"), palette.fg_dim));
+        return super::empty_state(tr("Connect to a server first"), palette);
     }
     column![
         tab_strip(app, palette),
