@@ -3,7 +3,7 @@ resolver = "3"
 members = ["porthmos-*"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.89"
@@ -19,5 +19,5 @@ tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "fs", "io
 tracing = "0.1.44"
 zeroize = "1.8"
 porthmos-vfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.3.0", version = "0.3.0" }
-porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.1", version = "0.9.1" }
-porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.1", version = "0.9.1" }
+porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.2", version = "0.9.2" }
+porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.2", version = "0.9.2" }
