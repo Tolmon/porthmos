@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use anyhow::Result;
-use porthmos_tunnel::{Endpoint, Kind, Listen, SpecError, TunnelKey, TunnelSpec};
+use porthmos_tunnel::{Endpoint, Kind, Listen, SpecError};
 use serde::{Deserialize, Serialize};
 
+use crate::{TunnelKey, TunnelSpec};
 use porthmos_core::{
     Paths,
     config::StartupWarning,
