@@ -98,6 +98,18 @@ impl DataKey {
 
     /// Seals a stray plain file (a damaged or half-written copy) beside itself, then removes the plain one.
     pub fn encrypt_copy(&self, path: &Path) -> Result<()> {
+        // Windows refuses a file another instance is just removing; a moment later it is simply gone
+        let retries = if cfg!(windows) { 50 } else { 0 };
+        for _ in 0..retries {
+            if self.try_encrypt_copy(path).is_ok() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        self.try_encrypt_copy(path)
+    }
+
+    fn try_encrypt_copy(&self, path: &Path) -> Result<()> {
         let plain = match fs::read(path) {
             Ok(plain) => plain,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
