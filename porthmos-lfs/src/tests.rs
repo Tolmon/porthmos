@@ -32,7 +32,7 @@ fn list_reports_unix_permissions() {
 
     let entries = list(dir.path()).unwrap();
 
-    assert_eq!(entries[0].permissions.unwrap() & 0o777, 0o640);
+    assert_eq!(entries[0].metadata.permissions.unwrap() & 0o777, 0o640);
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn list_reports_file_size() {
 
     let entries = list(dir.path()).unwrap();
 
-    assert_eq!(entries[0].size, 5);
+    assert_eq!(entries[0].metadata.size, 5);
 }
 
 #[test]
@@ -180,10 +180,10 @@ async fn set_modified_changes_the_modification_time() {
     std::fs::write(&file, b"x").unwrap();
     let fs = LocalFs::new(dir.path().into());
 
-    fs.set_modified(&from_os_path(&file), 1_700_000_000).await.unwrap();
+    fs.set_modified(&from_os_path(&file), at(1_700_000_000)).await.unwrap();
 
     assert!(fs.can_set_modified());
-    assert_eq!(fs.stat(&from_os_path(&file)).await.unwrap().modified, Some(1_700_000_000));
+    assert_eq!(fs.stat(&from_os_path(&file)).await.unwrap().modified, Some(at(1_700_000_000)));
 }
 
 #[cfg(unix)]
@@ -229,7 +229,7 @@ async fn set_modified_works_on_a_read_only_file_the_user_owns() {
     permissions.set_readonly(true);
     std::fs::set_permissions(&file, permissions).unwrap();
 
-    LocalFs::new(dir.path().into()).set_modified(&from_os_path(&file), 1_600_000_000).await.unwrap();
+    LocalFs::new(dir.path().into()).set_modified(&from_os_path(&file), at(1_600_000_000)).await.unwrap();
 
     assert_eq!(
         std::fs::metadata(&file).unwrap().modified().unwrap(),
@@ -241,29 +241,17 @@ async fn set_modified_works_on_a_read_only_file_the_user_owns() {
 async fn set_modified_on_a_missing_file_is_not_found() {
     let dir = tempfile::tempdir().unwrap();
 
-    let error =
-        LocalFs::new(dir.path().into()).set_modified(&from_os_path(&dir.path().join("missing")), 5).await.unwrap_err();
+    let error = LocalFs::new(dir.path().into())
+        .set_modified(&from_os_path(&dir.path().join("missing")), at(5))
+        .await
+        .unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::NotFound);
 }
 
-#[tokio::test]
-async fn set_modified_with_an_absurd_time_is_refused_and_leaves_the_file_alone() {
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("f");
-    std::fs::write(&file, b"x").unwrap();
-    let before = std::fs::metadata(&file).unwrap().modified().unwrap();
-
-    let error = LocalFs::new(dir.path().into()).set_modified(&from_os_path(&file), u64::MAX).await.unwrap_err();
-
-    assert_eq!(error.kind(), ErrorKind::Other);
-    assert!(error.to_string().contains("modification time"), "{error}");
-    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), before);
-}
-
 #[test]
 fn the_local_resolution_is_the_default() {
-    assert_eq!(LocalFs::new(PathBuf::from("/")).time_resolution(), 2);
+    assert_eq!(LocalFs::new(PathBuf::from("/")).time_resolution(), std::time::Duration::from_secs(2));
 }
 
 #[test]
@@ -271,12 +259,11 @@ fn list_reports_the_modification_time_of_each_entry() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("data.txt");
     fs::write(&path, b"hello").unwrap();
-    let expected =
-        fs::metadata(&path).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let expected = fs::metadata(&path).unwrap().modified().unwrap();
 
     let entries = list(dir.path()).unwrap();
 
-    assert_eq!(entries[0].modified, Some(expected));
+    assert_eq!(entries[0].metadata.modified, Some(expected));
 }
 
 #[tokio::test]
@@ -390,7 +377,7 @@ fn list_keeps_a_symlink_to_a_folder_a_non_folder_so_nothing_walks_into_it() {
     let entries = list(dir.path()).unwrap();
     let alias = entries.iter().find(|entry| entry.name == "alias").unwrap();
 
-    assert!(!alias.is_dir);
+    assert!(!alias.is_dir());
     assert_eq!(alias.link_target.as_deref(), Some("real"));
 }
 
@@ -402,7 +389,7 @@ fn list_keeps_a_broken_symlink_as_a_file_with_its_target() {
 
     let entries = list(dir.path()).unwrap();
 
-    assert!(!entries[0].is_dir);
+    assert!(!entries[0].is_dir());
     assert_eq!(entries[0].link_target.as_deref(), Some("nowhere"));
 }
 
@@ -474,7 +461,10 @@ fn list_gives_no_permissions_owner_or_group_on_windows() {
 
     let entries = list(dir.path()).unwrap();
 
-    assert_eq!((entries[0].permissions, entries[0].owner.as_deref(), entries[0].group.as_deref()), (None, None, None));
+    assert_eq!(
+        (entries[0].metadata.permissions, entries[0].owner.as_deref(), entries[0].group.as_deref()),
+        (None, None, None)
+    );
 }
 
 #[tokio::test]
@@ -483,7 +473,7 @@ async fn set_modified_works_on_a_folder() {
     let folder = dir.path().join("sub");
     std::fs::create_dir(&folder).unwrap();
 
-    LocalFs::new(dir.path().into()).set_modified(&from_os_path(&folder), 1_600_000_000).await.unwrap();
+    LocalFs::new(dir.path().into()).set_modified(&from_os_path(&folder), at(1_600_000_000)).await.unwrap();
 
     assert_eq!(
         std::fs::metadata(&folder).unwrap().modified().unwrap(),
@@ -508,4 +498,8 @@ async fn local_fs_refuses_a_hostile_name_with_a_clear_message() {
         assert!(error.to_string().contains("valid Windows file name"), "{error}");
     }
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+fn at(seconds: u64) -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)
 }

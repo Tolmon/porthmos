@@ -15,14 +15,14 @@ fn drives_become_folder_entries_under_the_root() {
     let entries = entries_for(&['C', 'D']);
 
     let shown: Vec<(&str, VfsPath, bool)> =
-        entries.iter().map(|entry| (entry.name.as_str(), entry.path.clone(), entry.is_dir)).collect();
+        entries.iter().map(|entry| (entry.name.as_str(), entry.path.clone(), entry.is_dir())).collect();
     assert_eq!(shown, [("C:", VfsPath::new("/C:"), true), ("D:", VfsPath::new("/D:"), true)]);
-    assert!(entries.iter().all(|entry| entry.size == 0 && entry.modified.is_none() && !entry.hidden));
+    assert!(entries.iter().all(|entry| entry.metadata.size == 0 && entry.metadata.modified.is_none() && !entry.hidden));
 }
 
 #[test]
-fn drives_become_directory_items_under_the_root() {
-    let items = items_for(&['C']);
+fn drives_are_listed_the_same_way_when_reading_the_folder() {
+    let items = entries_for(&['C']);
 
     assert_eq!((items[0].name.as_str(), items[0].path.clone()), ("C:", VfsPath::new("/C:")));
     assert_eq!(items[0].metadata.kind, FileKind::Dir);
@@ -65,7 +65,7 @@ mod local {
     async fn the_root_lists_the_drives_and_each_is_a_folder() {
         let entries = local().list(&VfsPath::root()).await.unwrap();
 
-        assert!(entries.iter().any(|entry| entry.name == "C:" && entry.is_dir));
+        assert!(entries.iter().any(|entry| entry.name == "C:" && entry.is_dir()));
         assert!(entries.iter().all(|entry| entry.path == VfsPath::root().join(&entry.name)));
     }
 

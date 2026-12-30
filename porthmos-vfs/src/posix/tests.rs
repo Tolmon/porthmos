@@ -57,7 +57,10 @@ fn stderr_maps_to_error_kinds() {
 fn touch_tests_for_the_file_then_stamps_it_without_creating_one() {
     let quoted = shell_quote("/srv/it's a $dir/file name");
 
-    let command = touch(&VfsPath::new("/srv/it's a $dir/file name"), 1_700_000_000);
+    let command = touch(
+        &VfsPath::new("/srv/it's a $dir/file name"),
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+    );
 
     assert_eq!(command, format!("test -e {quoted} && touch -c -d @1700000000 -- {quoted}"));
 }

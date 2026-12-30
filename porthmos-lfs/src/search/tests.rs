@@ -71,11 +71,13 @@ fn paths(outcome: &Outcome) -> Vec<VfsPath> {
     paths
 }
 
-fn summary(outcome: &Outcome) -> Vec<(VfsPath, String, bool, u64, Option<u64>)> {
+fn summary(outcome: &Outcome) -> Vec<(VfsPath, String, bool, u64, Option<std::time::SystemTime>)> {
     let mut rows: Vec<_> = outcome
         .found
         .iter()
-        .map(|entry| (entry.path.clone(), entry.name.clone(), entry.is_dir, entry.size, entry.modified))
+        .map(|entry| {
+            (entry.path.clone(), entry.name.clone(), entry.is_dir(), entry.metadata.size, entry.metadata.modified)
+        })
         .collect();
     rows.sort();
     rows
@@ -112,7 +114,7 @@ async fn a_matching_folder_is_reported_as_a_folder_and_is_still_searched() {
     let dir = sample_tree();
     let outcome = run(query(dir.path(), "docs.txt")).await;
     let folder = outcome.found.iter().find(|entry| entry.name == "docs.txt").unwrap();
-    assert!(folder.is_dir);
+    assert!(folder.is_dir());
 
     let inner = run(query(dir.path(), "inner.txt")).await;
     assert_eq!(paths(&inner), vec![from_os_path(&dir.path().join("docs.txt/inner.txt"))]);
@@ -124,9 +126,9 @@ async fn a_result_carries_its_size_and_modified_time() {
     let outcome = run(query(dir.path(), "d.txt")).await;
 
     assert_eq!(outcome.found.len(), 1);
-    assert_eq!(outcome.found[0].size, 4);
-    assert!(!outcome.found[0].is_dir);
-    assert!(outcome.found[0].modified.is_some());
+    assert_eq!(outcome.found[0].metadata.size, 4);
+    assert!(!outcome.found[0].is_dir());
+    assert!(outcome.found[0].metadata.modified.is_some());
 }
 
 #[tokio::test]
@@ -208,7 +210,7 @@ async fn search_does_not_follow_symlinked_folders() {
 
     let links = run(query(dir.path(), "shortcut")).await;
     assert_eq!(links.found.len(), 1);
-    assert!(!links.found[0].is_dir);
+    assert!(!links.found[0].is_dir());
 }
 
 #[cfg(unix)]

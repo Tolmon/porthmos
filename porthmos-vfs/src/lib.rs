@@ -8,7 +8,7 @@
 //!
 //! // Works with any backend.
 //! async fn total_size(fs: &dyn FileSystem, dir: &VfsPath) -> Result<u64, ProtocolError> {
-//!     Ok(fs.list(dir).await?.iter().map(|entry| entry.size).sum())
+//!     Ok(fs.list(dir).await?.iter().map(|entry| entry.metadata.size).sum())
 //! }
 //! ```
 
@@ -26,7 +26,7 @@ mod server_text;
 mod shell;
 
 pub use async_trait::async_trait;
-pub use entry::{DirItem, Entry, FileKind, Metadata, PART_SUFFIX};
+pub use entry::{Entry, FileKind, Metadata, PART_SUFFIX};
 pub use environment::{Environment, ShellInvocation};
 pub use error::{ErrorKind, ProtocolError};
 pub use forward::{AsyncDuplex, ForwardStream, IncomingConnection, ListenerCloser, PortForwarder, RemoteListener};

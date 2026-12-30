@@ -1,11 +1,14 @@
-use std::sync::{Arc, atomic::AtomicBool};
+use std::{
+    sync::{Arc, atomic::AtomicBool},
+    time::{Duration, SystemTime},
+};
 
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::{
-    DirItem, Entry, ErrorKind, Metadata, NameRules, PortForwarder, ProtocolError, SearchQuery, SearchSender, Shell,
-    VfsPath, search::walk_search,
+    Entry, ErrorKind, Metadata, NameRules, PortForwarder, ProtocolError, SearchQuery, SearchSender, Shell, VfsPath,
+    search::walk_search,
 };
 
 pub type Reader = Box<dyn AsyncRead + Send + Unpin>;
@@ -17,8 +20,12 @@ pub struct Writer {
 
 #[async_trait]
 pub trait FileSystem: Send + Sync {
+    /// The folder as a user should see it. Whether a link's metadata is its own or its target's is up
+    /// to the backend; `link_target` is set either way.
     async fn list(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError>;
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError>;
+    /// The folder as it is, for walking it: links are never followed, so their kind is
+    /// [`FileKind::Symlink`](crate::FileKind::Symlink).
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError>;
     async fn stat(&self, path: &VfsPath) -> Result<Metadata, ProtocolError>;
     async fn create_dir(&self, path: &VfsPath) -> Result<(), ProtocolError>;
     async fn rename(&self, from: &VfsPath, to: &VfsPath) -> Result<(), ProtocolError>;
@@ -56,7 +63,7 @@ pub trait FileSystem: Send + Sync {
     fn server_info(&self) -> Option<String> {
         None
     }
-    async fn set_modified(&self, _path: &VfsPath, _seconds: u64) -> Result<(), ProtocolError> {
+    async fn set_modified(&self, _path: &VfsPath, _modified: SystemTime) -> Result<(), ProtocolError> {
         Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't set modification times"))
     }
 
@@ -72,8 +79,9 @@ pub trait FileSystem: Send + Sync {
         false
     }
 
-    fn time_resolution(&self) -> u64 {
-        2
+    /// How far apart two modification times must be to count as different.
+    fn time_resolution(&self) -> Duration {
+        Duration::from_secs(2)
     }
     fn name_rules(&self) -> NameRules {
         NameRules::Permissive

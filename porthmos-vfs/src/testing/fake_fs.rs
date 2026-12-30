@@ -4,13 +4,14 @@ use std::{
     pin::Pin,
     sync::{Arc, Mutex},
     task::{Context, Poll},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use crate::{
-    DirItem, Entry, ErrorKind, FileKind, FileSystem, Metadata, NameRules, PortForwarder, ProtocolError, Reader, Shell,
+    Entry, ErrorKind, FileKind, FileSystem, Metadata, NameRules, PortForwarder, ProtocolError, Reader, Shell,
     ShellSize, ShellStream, VfsPath, Writer,
 };
 
@@ -80,19 +81,20 @@ impl Tree {
 fn metadata_of(node: &Node) -> Metadata {
     match node {
         Node::File { data, modified, mode } => {
-            Metadata { size: data.len() as u64, modified: *modified, kind: FileKind::File, permissions: *mode }
+            Metadata { size: data.len() as u64, modified: modified.map(at), kind: FileKind::File, permissions: *mode }
         }
-        Node::Dir => Metadata { size: 0, modified: None, kind: FileKind::Dir, permissions: None },
-        Node::Symlink(_) => Metadata { size: 0, modified: None, kind: FileKind::Symlink, permissions: None },
+        Node::Dir => Metadata::new(FileKind::Dir, 0),
+        Node::Symlink(_) => Metadata::new(FileKind::Symlink, 0),
     }
+}
+
+// The fake's own builders and accessors count in seconds since 1970, which keeps tests short.
+fn at(seconds: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(seconds)
 }
 
 fn not_found(path: &VfsPath) -> ProtocolError {
     ProtocolError::new(ErrorKind::NotFound, format!("No such file: {}", path))
-}
-
-fn name_of(path: &VfsPath) -> String {
-    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 #[derive(Clone)]
@@ -451,10 +453,11 @@ impl FileSystem for FakeFs {
         self.forwarder.clone()
     }
 
-    async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {
+    async fn set_modified(&self, path: &VfsPath, time: SystemTime) -> Result<(), ProtocolError> {
         if !self.time_support {
             return Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't set modification times"));
         }
+        let seconds = time.duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_secs()).unwrap_or_default();
         let mut tree = self.tree.lock().unwrap();
         match tree.nodes.get_mut(path) {
             Some(Node::File { modified, .. }) => {
@@ -502,8 +505,8 @@ impl FileSystem for FakeFs {
         self.tree.lock().unwrap().server_info.clone()
     }
 
-    fn time_resolution(&self) -> u64 {
-        self.time_resolution
+    fn time_resolution(&self) -> Duration {
+        Duration::from_secs(self.time_resolution)
     }
 
     async fn list(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
@@ -524,23 +527,16 @@ impl FileSystem for FakeFs {
                     Node::Symlink(target) => Some(target.to_string_lossy().into_owned()),
                     _ => None,
                 };
-                Entry {
-                    name: name_of(&path),
-                    is_dir: resolved.is_dir(),
-                    size: resolved.size,
-                    permissions: None,
-                    modified: resolved.modified,
-                    path,
-                    owner,
-                    group,
-                    link_target,
-                    hidden: false,
-                }
+                let mut entry = Entry::new(path, resolved);
+                entry.owner = owner;
+                entry.group = group;
+                entry.link_target = link_target;
+                entry
             })
             .collect())
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         let tree = self.tree.lock().unwrap();
         if let Some(kind) = tree.failing_read_dirs.get(dir) {
             return Err(ProtocolError::new(*kind, "Directory listing failed"));
@@ -548,11 +544,7 @@ impl FileSystem for FakeFs {
         if !tree.is_dir(dir) {
             return Err(not_found(dir));
         }
-        Ok(tree
-            .children(dir)
-            .into_iter()
-            .map(|(path, node)| DirItem { name: name_of(&path), metadata: metadata_of(node), path })
-            .collect())
+        Ok(tree.children(dir).into_iter().map(|(path, node)| Entry::new(path, metadata_of(node))).collect())
     }
 
     async fn stat(&self, path: &VfsPath) -> Result<Metadata, ProtocolError> {

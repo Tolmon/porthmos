@@ -1,3 +1,5 @@
+use std::time::{Duration, UNIX_EPOCH};
+
 use crate::{FileKind, Metadata};
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -121,7 +123,12 @@ pub fn parse_line(line: &str, now: u64) -> Option<Line> {
     };
     let name = line.get(name_start..).filter(|name| !name.is_empty())?.to_string();
     let kind = if kind_letter == 'd' { FileKind::Dir } else { FileKind::File };
-    let metadata = Metadata { size, modified: Some(mtime), kind, permissions: permissions(mode) };
+    let metadata = Metadata {
+        size,
+        modified: UNIX_EPOCH.checked_add(Duration::from_secs(mtime)),
+        kind,
+        permissions: permissions(mode),
+    };
     Some(Line { name, metadata, owner: words.get(2)?.1.to_string(), group: words.get(3)?.1.to_string() })
 }
 

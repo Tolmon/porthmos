@@ -1,5 +1,7 @@
 mod listing;
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use crate::{ErrorKind, ProtocolError, VfsPath, shell_quote};
 
 pub use listing::{Line, parse, parse_free_space, parse_line};
@@ -30,7 +32,11 @@ pub fn mkdir(path: &VfsPath) -> String {
     format!("mkdir -- {}", quoted(path))
 }
 
-pub fn touch(path: &VfsPath, seconds: u64) -> String {
+pub fn touch(path: &VfsPath, modified: SystemTime) -> String {
+    let seconds = match modified.duration_since(UNIX_EPOCH) {
+        Ok(after) => i128::from(after.as_secs()),
+        Err(before) => -i128::from(before.duration().as_secs()),
+    };
     format!("test -e {path} && touch -c -d @{seconds} -- {path}", path = quoted(path))
 }
 

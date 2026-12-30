@@ -8,7 +8,11 @@ fn partial_transfers_are_named_with_the_part_suffix() {
 
 #[test]
 fn an_entry_is_hidden_by_its_flag_or_a_leading_dot() {
-    let named = |name: &str, hidden: bool| Entry { name: name.to_string(), hidden, ..Default::default() };
+    let named = |name: &str, hidden: bool| {
+        let mut entry = Entry::new(VfsPath::new(name), Metadata::new(FileKind::File, 0));
+        entry.hidden = hidden;
+        entry
+    };
 
     assert!(named("secret", true).is_hidden());
     assert!(named(".profile", false).is_hidden());

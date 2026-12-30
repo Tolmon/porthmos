@@ -5,7 +5,7 @@ use std::sync::{
 
 use tokio::sync::mpsc;
 
-use crate::{Entry, FileKind, FileSystem, VfsPath};
+use crate::{Entry, FileSystem, VfsPath};
 
 pub const MAX_SEARCH_DEPTH: usize = 16;
 pub const MAX_SEARCH_RESULTS: usize = 1000;
@@ -126,22 +126,12 @@ pub async fn walk_search<F: FileSystem + ?Sized>(
                 break;
             }
 
-            let is_dir = item.metadata.kind == FileKind::Dir;
-
             if glob.matches(&item.name) {
-                let _ = tx.send(SearchEvent::Found(Entry {
-                    name: item.name.clone(),
-                    path: item.path.clone(),
-                    is_dir,
-                    size: item.metadata.size,
-                    permissions: None,
-                    modified: item.metadata.modified,
-                    ..Default::default()
-                }));
+                let _ = tx.send(SearchEvent::Found(item.clone()));
                 found += 1;
             }
 
-            if is_dir {
+            if item.is_dir() {
                 stack.push((item.path, depth + 1));
             }
         }

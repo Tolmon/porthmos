@@ -1,6 +1,6 @@
 use porthmos_vfs::VfsPath;
 #[cfg(any(windows, test))]
-use porthmos_vfs::{DirItem, Entry, FileKind, Metadata};
+use porthmos_vfs::{Entry, FileKind, Metadata};
 
 #[cfg(any(windows, test))]
 const LETTERS: u32 = 26;
@@ -34,29 +34,12 @@ fn drive_name(letter: char) -> String {
 
 #[cfg(any(windows, test))]
 pub(crate) fn root_metadata() -> Metadata {
-    Metadata { size: 0, modified: None, kind: FileKind::Dir, permissions: None }
+    Metadata::new(FileKind::Dir, 0)
 }
 
 #[cfg(any(windows, test))]
 pub(crate) fn entries_for(letters: &[char]) -> Vec<Entry> {
-    letters
-        .iter()
-        .map(|&letter| {
-            let name = drive_name(letter);
-            Entry { path: VfsPath::root().join(&name), name, is_dir: true, ..Entry::default() }
-        })
-        .collect()
-}
-
-#[cfg(any(windows, test))]
-pub(crate) fn items_for(letters: &[char]) -> Vec<DirItem> {
-    letters
-        .iter()
-        .map(|&letter| {
-            let name = drive_name(letter);
-            DirItem { path: VfsPath::root().join(&name), name, metadata: root_metadata() }
-        })
-        .collect()
+    letters.iter().map(|&letter| Entry::new(VfsPath::root().join(drive_name(letter)), root_metadata())).collect()
 }
 
 #[cfg(test)]
