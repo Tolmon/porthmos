@@ -29,6 +29,13 @@ fn running() -> TunnelStatus {
 }
 
 #[test]
+fn a_narrow_list_drops_columns_and_never_gives_the_route_no_room() {
+    assert!(shows_columns(838.0) && !shows_columns(628.0));
+    assert!(path_cells(628.0) >= MIN_PATH_CELLS && path_cells(100.0) == MIN_PATH_CELLS);
+    assert!(path_cells(1400.0) > path_cells(1200.0));
+}
+
+#[test]
 fn only_a_stopped_lost_or_failed_tunnel_can_be_started() {
     assert!(start_enabled(&TunnelStatus::Stopped));
     assert!(start_enabled(&TunnelStatus::Lost));

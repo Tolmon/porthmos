@@ -1,5 +1,6 @@
 //! The desktop half of the certificate authority feature: its page and its dialogs.
 
+use crate::icons::Icon;
 use iced::Task;
 use porthmos_core::i18n::label as tr;
 use porthmos_core::{Command, Envelope, i18n};
@@ -92,6 +93,7 @@ impl FeatureView for Certificates {
     fn page<'a>(&'a self, palette: &'a Palette, _width: f32) -> Option<Page<'a, Message>> {
         Some(Page {
             title: i18n::text("gui.rail.certificates"),
+            icon: Icon::RailConnections,
             summary: None,
             controls: view::controls(&self.state, palette),
             body: view::body(&self.state, palette),

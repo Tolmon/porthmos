@@ -6,30 +6,30 @@ use super::*;
 fn the_dark_scheme_has_these_values() {
     let scheme = ColorScheme::dark();
 
-    assert_eq!(scheme.bg, Rgb(0x11, 0x12, 0x14));
-    assert_eq!(scheme.fg_bright, Rgb(0xf5, 0xf5, 0xf7));
+    assert_eq!(scheme.bg, Rgb(0x25, 0x24, 0x23));
+    assert_eq!(scheme.fg_bright, Rgb(0xfa, 0xf9, 0xf8));
     assert_eq!(scheme.fg_focus, Rgb(0xff, 0xff, 0xff));
-    assert_eq!(scheme.fg, Rgb(0xe3, 0xe4, 0xe8));
-    assert_eq!(scheme.fg_muted, Rgb(0xa5, 0xa7, 0xaf));
-    assert_eq!(scheme.fg_dim, Rgb(0x92, 0x94, 0x9c));
-    assert_eq!(scheme.line, Rgb(0x25, 0x26, 0x2b));
-    assert_eq!(scheme.line_strong, Rgb(0x36, 0x37, 0x3d));
-    assert_eq!(scheme.row_focus, Rgb(0x1d, 0x2c, 0x45));
-    assert_eq!(scheme.row_focus_inactive, Rgb(0x26, 0x28, 0x2d));
-    assert_eq!(scheme.surface, Rgb(0x1d, 0x1e, 0x22));
-    assert_eq!(scheme.accent, Rgb(0x4a, 0x93, 0xff));
-    assert_eq!(scheme.ok, Rgb(0x3f, 0xb6, 0x7a));
-    assert_eq!(scheme.ok_dim, Rgb(0x3a, 0xa5, 0x6f));
-    assert_eq!(scheme.err, Rgb(0xf0, 0x67, 0x5f));
-    assert_eq!(scheme.idle, Rgb(0x4c, 0x4c, 0x54));
-    assert_eq!(scheme.paused, Rgb(0x9a, 0x9a, 0xa3));
-    assert_eq!(scheme.inactive_file, Rgb(0xa4, 0xa4, 0xac));
-    assert_eq!(scheme.inactive_dir, Rgb(0xbc, 0xbc, 0xc4));
-    assert_eq!(scheme.warn, Rgb(0xe0, 0xa3, 0x3a));
+    assert_eq!(scheme.fg, Rgb(0xe1, 0xdf, 0xdd));
+    assert_eq!(scheme.fg_muted, Rgb(0xc8, 0xc6, 0xc4));
+    assert_eq!(scheme.fg_dim, Rgb(0xb3, 0xb0, 0xad));
+    assert_eq!(scheme.line, Rgb(0x42, 0x40, 0x3f));
+    assert_eq!(scheme.line_strong, Rgb(0x8a, 0x88, 0x86));
+    assert_eq!(scheme.row_focus, Rgb(0x21, 0x3c, 0x55));
+    assert_eq!(scheme.row_focus_inactive, Rgb(0x34, 0x33, 0x32));
+    assert_eq!(scheme.surface, Rgb(0x2e, 0x2d, 0x2c));
+    assert_eq!(scheme.accent, Rgb(0x62, 0xac, 0xec));
+    assert_eq!(scheme.ok, Rgb(0x6c, 0xcb, 0x5f));
+    assert_eq!(scheme.ok_dim, Rgb(0x5f, 0xb8, 0x54));
+    assert_eq!(scheme.err, Rgb(0xf5, 0x82, 0x8b));
+    assert_eq!(scheme.idle, Rgb(0x8a, 0x88, 0x86));
+    assert_eq!(scheme.paused, Rgb(0xb3, 0xb0, 0xad));
+    assert_eq!(scheme.inactive_file, Rgb(0xb3, 0xb0, 0xad));
+    assert_eq!(scheme.inactive_dir, Rgb(0xc8, 0xc6, 0xc4));
+    assert_eq!(scheme.warn, Rgb(0xf2, 0xc6, 0x61));
     assert_eq!(scheme.info, Rgb(0x56, 0xbf, 0xdc));
-    assert_eq!(scheme.raised, Rgb(0x26, 0x27, 0x2c));
-    assert_eq!(scheme.elevated, Rgb(0x28, 0x29, 0x2e));
-    assert_eq!(scheme.terminal, Rgb(0x0c, 0x0d, 0x0e));
+    assert_eq!(scheme.raised, Rgb(0x2e, 0x2d, 0x2c));
+    assert_eq!(scheme.elevated, Rgb(0x2e, 0x2d, 0x2c));
+    assert_eq!(scheme.terminal, Rgb(0x1f, 0x1e, 0x1d));
     assert_eq!(scheme.syntax_keyword, Rgb(0xc4, 0xa3, 0xdd));
     assert_eq!(scheme.syntax_string, Rgb(0xa5, 0xc5, 0x8a));
     assert_eq!(scheme.syntax_number, Rgb(0xd9, 0xa0, 0x7c));
@@ -260,9 +260,8 @@ fn the_light_scheme_has_a_light_ground_and_the_dark_ones_a_dark_ground() {
     let white = Rgb(255, 255, 255);
 
     assert!(light.bg.contrast(white) < 1.2);
-    for dark in [ColorScheme::dark(), ColorScheme::high_contrast()] {
-        assert!(dark.bg.contrast(Rgb(0, 0, 0)) < 1.2);
-    }
+    assert!(ColorScheme::dark().bg.contrast(white) > 12.0);
+    assert!(ColorScheme::high_contrast().bg.contrast(Rgb(0, 0, 0)) < 1.2);
 }
 
 #[test]
@@ -316,9 +315,9 @@ fn a_scheme_is_light_when_its_background_is_nearer_to_white_than_to_black() {
 }
 
 #[test]
-fn the_window_sits_behind_the_panels() {
-    assert_eq!(ColorScheme::dark().window, Rgb(0x16, 0x17, 0x1a));
-    assert_eq!(ColorScheme::light().window, Rgb(0xf6, 0xf6, 0xf7));
+fn the_status_bar_ground_is_the_raised_grey_of_the_design() {
+    assert_eq!(ColorScheme::dark().window, Rgb(0x2e, 0x2d, 0x2c));
+    assert_eq!(ColorScheme::light().window, Rgb(0xf3, 0xf2, 0xf1));
     assert_eq!(ColorScheme::high_contrast().window, Rgb(0x00, 0x00, 0x00));
 }
 

@@ -661,7 +661,7 @@ fn the_health_icon_keeps_the_chosen_section() {
     let mut harness = Harness::new();
     harness.press(Message::HealthSectionChosen(HealthSection::Ports));
 
-    harness.press(Message::RailChosen(Rail::Server));
+    harness.press(Message::RailChosen(Rail::Servers));
 
     assert_eq!(harness.app.workspace(), Workspace::Health(HealthSection::Ports));
 }

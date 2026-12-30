@@ -12,10 +12,10 @@ use porthmos_ui::SANS;
 use porthmos_ui::card::{card, heading};
 use porthmos_ui::form_row::form_row;
 
-use super::button::{Look, hinted, nav_item, ringed, text_button};
+use super::button::{Look, hinted, text_button};
 use super::spacing::{LG, MD, SM, XS};
 use super::{hairline_across, label, page_title};
-use crate::app::{App, Column, Message};
+use crate::app::{App, Message};
 use crate::refresh;
 use crate::settings_view::{
     AgentPage, DateFormat, FontRole, LogsField, RowDensity, SettingsCategory, SettingsMessage, SettingsSection,
@@ -728,29 +728,21 @@ pub fn items(app: &App) -> Vec<ListItem> {
     };
     SettingsCategory::ALL
         .into_iter()
-        .map(|category| ListItem {
-            title: category.title(),
-            selected: state.search.is_empty() && category == state.category,
-            nested: false,
-            press: Message::SettingsCategoryChosen(category),
+        .map(|category| {
+            let selected = state.search.is_empty() && category == state.category;
+            ListItem::new(category.title(), selected, Message::SettingsCategoryChosen(category))
         })
         .collect()
 }
 
-pub fn side(app: &App) -> Option<Element<'_, Message>> {
+pub fn search_box(app: &App) -> Option<Element<'_, Message>> {
     let state = app.settings_state()?;
-    let palette = app.palette();
     let search = text_input(&tr("Search settings"), &state.search)
-        .style(crate::view::input::style(palette))
+        .style(crate::view::input::style(app.palette()))
         .on_input(Message::SettingsSearchTyped)
         .size(porthmos_ui::text::BODY)
         .font(SANS);
-    let mut entries = column![search].spacing(XS);
-    for (index, item) in items(app).into_iter().enumerate() {
-        let row = nav_item(&item.title, item.selected, item.press, palette);
-        entries = entries.push(ringed(row, app.column() == Column::List(index), palette));
-    }
-    Some(scrollable(container(entries).padding(SM)).style(crate::view::scroll::style(palette)).into())
+    Some(search.into())
 }
 
 pub fn page(app: &App) -> Option<Element<'_, Message>> {

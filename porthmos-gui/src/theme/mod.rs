@@ -47,6 +47,41 @@ pub fn palette_for(settings: &ThemeSettings) -> Palette {
     }
 }
 
+const CHROME_ACCENT_LIFT: f32 = 0.25;
+
+/// The palette of the header and the menu, which stay dark in the light theme too. High contrast keeps its own.
+pub fn chrome(palette: &Palette) -> Palette {
+    if palette.bg == Color::BLACK {
+        return *palette;
+    }
+    let grey = |red, green, blue| Color::from_rgb8(red, green, blue);
+    // Ground, hover, selected.
+    let (ground, hover, chosen) = if palette.light {
+        (grey(0x25, 0x24, 0x23), grey(0x3b, 0x3a, 0x39), grey(0x48, 0x46, 0x44))
+    } else {
+        (grey(0x18, 0x17, 0x16), grey(0x2a, 0x29, 0x28), grey(0x35, 0x34, 0x33))
+    };
+    let text = grey(0xf3, 0xf2, 0xf1);
+    Palette {
+        window: ground,
+        bg: ground,
+        surface: ground,
+        elevated: hover,
+        raised: hover,
+        row_focus: chosen,
+        row_focus_inactive: hover,
+        line: chosen,
+        fg: text,
+        fg_bright: text,
+        fg_focus: text,
+        fg_muted: grey(0xc8, 0xc6, 0xc4),
+        fg_dim: grey(0xb3, 0xb0, 0xad),
+        accent: mix(palette.accent, Color::WHITE, CHROME_ACCENT_LIFT),
+        light: false,
+        ..*palette
+    }
+}
+
 pub mod ansi;
 
 pub fn server_color(color: ServerColor, palette: &Palette) -> Color {

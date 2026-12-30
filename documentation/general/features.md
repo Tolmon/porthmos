@@ -120,11 +120,12 @@
   connections"; with `"auto"`, the connections open when the app starts, and
   the tab that was active comes back active. See
   [Configuration](configuration.md#reopening-connections).
-- **One window** — a strip of icons on the left switches between Files,
-  Connections, Server, Activity and Settings, and a menu beside it lists the
-  pages of the one you chose: Saved connections, Tunnels and Keys; Overview,
-  Services, Ports, Containers, Logs and Snippets; Transfers and Audit. Under
-  the icons are "This computer" and one button for each open connection. The
+- **One window** — a search bar on top opens the command palette. The main menu
+  on the left has New, Servers, the tools (Files, Transfers, Snippets) and
+  Settings. Beside it, Servers shows a list of your connections and a column
+  with the pages of the chosen one (Overview, Services, Ports, Containers,
+  Logs), plus Tunnels, SSH keys and Certificates for all servers. A narrow window hides the
+  list first, then shrinks the menu to icons. The
   terminal opens in a bottom panel (`Ctrl+J`) and the agent in a panel on the
   right (`Ctrl+Shift+A`). Drag the edge of either to resize it; the sizes are
   remembered. The bottom panel and the agent can each be hidden. The window comes
@@ -211,7 +212,7 @@ not supported yet.
 - **Containers** — Docker containers with live CPU and memory use. Start, stop,
   restart or remove them, read their output, open a shell inside, or browse and
   change their files in a normal file panel. Images, volumes, networks and
-  Compose projects are listed under Containers in the side panel: pull an image,
+  Compose projects are listed under Containers in the server column: pull an image,
   remove unused images, volumes or networks, bring a project up (also from a
   Compose file on the server) or take it down.
 - **Logs** — follow a file or the systemd journal, pause it, and filter by text

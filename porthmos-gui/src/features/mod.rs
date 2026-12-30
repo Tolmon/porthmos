@@ -81,6 +81,7 @@ impl<'a, Modal> Shell<'a, Modal> {
 
 /// A feature's main page: the header and the body.
 pub struct Page<'a, Message> {
+    pub icon: crate::icons::Icon,
     pub title: String,
     pub summary: Option<String>,
     pub controls: Vec<Element<'a, Message>>,
@@ -290,6 +291,7 @@ macro_rules! features {
                 $(if id == <$Ty as $crate::features::FeatureView>::ID {
                     let page = $crate::features::FeatureView::page(&self.$field, palette, width)?;
                     return Some($crate::features::Page {
+                        icon: page.icon,
                         title: page.title,
                         summary: page.summary,
                         controls: page.controls.into_iter().map(|control| control.map(FeatureMessage::$Variant)).collect(),

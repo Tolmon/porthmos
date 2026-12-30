@@ -4649,7 +4649,7 @@ fn a_transfer_that_finishes_while_the_transfers_page_is_open_refreshes_the_histo
     use porthmos_core::transfer::rows::{RowKind, RowState};
 
     let mut harness = Harness::new();
-    harness.press(Message::RailChosen(crate::view::rail::Rail::Activity));
+    harness.press(Message::RailChosen(crate::view::rail::Rail::Transfers));
     feed_rows(&mut harness, vec![queue_row(RowKind::Batch(1), RowState::Running)]);
     harness.sent();
 
