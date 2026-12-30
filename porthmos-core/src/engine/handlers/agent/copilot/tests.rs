@@ -237,3 +237,20 @@ async fn an_install_waits_for_the_one_before_it() {
     drop(earlier);
     assert_eq!(later.await, Some(Ok(())));
 }
+
+#[tokio::test]
+async fn quitting_removes_the_transcripts_unless_another_instance_is_running() {
+    let state_dir = tempfile::tempdir().unwrap();
+    let transcripts = state_dir.path().join("copilot/state");
+    std::fs::create_dir_all(state_dir.path().join("copilot")).unwrap();
+    let first = CopilotHub::new(state_dir.path());
+    let second = CopilotHub::new(state_dir.path());
+    std::fs::create_dir_all(&transcripts).unwrap();
+
+    first.forget_transcripts().await;
+    assert!(transcripts.exists(), "the other one is still running");
+
+    drop(second);
+    first.forget_transcripts().await;
+    assert!(!transcripts.exists());
+}

@@ -78,6 +78,13 @@ pub(crate) enum Internal {
     KeyringProbed {
         available: bool,
     },
+    DataKeyFound {
+        found: crate::secrets::DataKeyFound,
+        start_over: bool,
+    },
+    LocalDataSealed {
+        problems: Vec<String>,
+    },
     AuditVerified(AuditStatus),
     AuditRead {
         records: Vec<porthmos_audit::Record>,
@@ -204,7 +211,7 @@ pub(crate) struct Engine {
     files: Option<Files<Event>>,
     pub(crate) snippets: crate::config::snippets::Snippets,
     secrets: Secrets,
-    pub(crate) audit: Option<porthmos_audit::AuditLog>,
+    pub(crate) audit: Option<crate::local_data::audit::SealedAudit>,
     pub(crate) redaction: crate::config::RedactionSettings,
     last_used: handlers::LastUsedLog,
     reopen: handlers::ReopenState,
@@ -404,6 +411,7 @@ impl Engine {
             self.apply_results_until(internal, tasks.wait_for_name("edit-upload", self.grace.upload)).await;
         }
         self.apply_results_until(internal, tasks.shutdown(self.grace.shutdown)).await;
+        let _ = tokio::time::timeout(self.grace.shutdown, self.agent_run.forget_transcripts()).await;
         while let Ok(done) = internal.try_recv() {
             self.apply_late_result(done);
         }
@@ -415,6 +423,7 @@ impl Engine {
     pub(crate) fn handle_command(&mut self, command: Command) {
         match command {
             Command::Connect { profile } => self.connect(&profile),
+            Command::StartOverLocalData => self.start_over_local_data(),
             Command::ReopenConnections => self.reopen_connections(),
             Command::ActiveConnection { session } => self.remember_active_connection(session),
             Command::SetReopenMode { mode } => self.set_reopen_mode(mode),
@@ -654,6 +663,8 @@ impl Engine {
                 self.reopen_progressed(&name);
             }
             Internal::KeyringProbed { available } => self.emit(Event::KeyringStatus { available }),
+            Internal::DataKeyFound { found, start_over } => self.data_key_found(found, start_over),
+            Internal::LocalDataSealed { problems } => self.local_data_sealed(problems),
             Internal::AuditVerified(status) => self.emit(Event::AuditVerified(status)),
             Internal::AuditRead { records, status } => self.emit(Event::AuditRead { records, status }),
             // progress is frequent and changes nothing the other features look at

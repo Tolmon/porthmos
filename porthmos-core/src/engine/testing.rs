@@ -102,6 +102,12 @@ pub(crate) fn sample_entry(name: &str) -> ConnectionEntry {
     }
 }
 
+impl Engine {
+    pub(crate) async fn writer_flush(&self) {
+        self.writer.flush().await;
+    }
+}
+
 impl TestEngine {
     pub(crate) fn add_session(&mut self, name: &str) -> (SessionId, FakeFs) {
         let fs = FakeFs::new();

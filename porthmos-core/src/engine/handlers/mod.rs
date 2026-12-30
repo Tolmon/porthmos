@@ -8,6 +8,7 @@ mod history;
 mod import;
 mod keys;
 mod last_used;
+mod local_data;
 mod profiles;
 mod reconnect;
 mod reopen;

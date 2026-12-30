@@ -5546,7 +5546,9 @@ dependencies = [
 name = "porthmos-storage"
 version = "2026.5.0-dev.4"
 dependencies = [
+ "aes-gcm",
  "anyhow",
+ "getrandom 0.3.4",
  "libc",
  "porthmos-kernel",
  "porthmos-vfs",
@@ -5555,6 +5557,7 @@ dependencies = [
  "tokio",
  "toml 1.1.6+spec-1.1.0",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]

@@ -113,7 +113,14 @@ fn entries_with_the_same_time_keep_their_recording_order() {
 fn recording_past_the_cap_drops_the_oldest_entry() {
     let (_dir, paths) = paths();
     let entries: Vec<_> = (0..MAX_ENTRIES).map(|index| sample(&format!("e{index}"), HistoryResult::Done)).collect();
-    let mut history = History { path: paths.history_file(), entries: Arc::new(entries), writable: true };
+    let mut history = History {
+        path: paths.history_file(),
+        entries: Arc::new(entries),
+        writable: true,
+        unreadable: false,
+        data: Default::default(),
+        cleared_before: None,
+    };
 
     history.record(sample("new", HistoryResult::Done)).unwrap();
 
@@ -129,7 +136,16 @@ fn recording_past_the_cap_drops_the_oldest_entry() {
 fn loading_a_file_with_too_many_entries_keeps_the_newest() {
     let (_dir, paths) = paths();
     let entries = (0..MAX_ENTRIES + 5).map(|index| sample(&format!("e{index}"), HistoryResult::Done)).collect();
-    History { path: paths.history_file(), entries: Arc::new(entries), writable: true }.save_now().unwrap();
+    History {
+        path: paths.history_file(),
+        entries: Arc::new(entries),
+        writable: true,
+        unreadable: false,
+        data: Default::default(),
+        cleared_before: None,
+    }
+    .save_now()
+    .unwrap();
 
     let (history, warning) = History::load(&paths);
 
@@ -299,6 +315,9 @@ fn a_failed_clear_still_empties_memory_and_reports_the_error() {
         path: paths.history_file(),
         entries: Arc::new(vec![sample("a", HistoryResult::Done)]),
         writable: true,
+        unreadable: false,
+        data: Default::default(),
+        cleared_before: None,
     };
 
     assert!(history.clear().is_err());

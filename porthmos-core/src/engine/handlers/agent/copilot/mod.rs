@@ -154,6 +154,24 @@ impl CopilotHub {
         Ok(Arc::new(CopilotProvider::new(sessions)))
     }
 
+    /// Removes what the runtime wrote about conversations, unless another instance is using the folder.
+    pub(crate) async fn forget_transcripts(&self) {
+        self.stop().await;
+        let Some(Some(lock)) = self.in_use.get() else {
+            return;
+        };
+        let _ = lock.unlock();
+        if lock.try_lock().is_ok() {
+            if let Err(error) = std::fs::remove_dir_all(self.folder.join("state"))
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!("couldn't remove Copilot's transcripts: {error}");
+            }
+            let _ = lock.unlock();
+        }
+        let _ = lock.lock_shared();
+    }
+
     async fn stop(&self) {
         let running = self.running.lock().unwrap_or_else(PoisonError::into_inner).take();
         if let Some(running) = running {

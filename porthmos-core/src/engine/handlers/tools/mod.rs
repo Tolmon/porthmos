@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use porthmos_audit::{AuditLog, Entry};
+use porthmos_audit::Entry;
 use porthmos_broker::CommandRules;
 use porthmos_broker::{
     ArgumentError, AuditSink, Broker, BrokerError, Call, Consent, ConsentAnswer, ConsentRequest, Mode, OWNER_ROLE,
@@ -17,7 +17,7 @@ use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use super::super::{Engine, Event, Internal, RunId, SessionId, ToolActor, ToolArguments, ToolListing, ToolReply};
 use super::agent::approval::CARD_EXPIRY;
-use crate::{EnvironmentTier, Message, i18n, profiles::ConnectionEntry, tasks::Scope};
+use crate::{EnvironmentTier, Message, i18n, local_data::audit::SealedAudit, profiles::ConnectionEntry, tasks::Scope};
 
 const CONSENT_TIMEOUT: Duration = CARD_EXPIRY.saturating_mul(12);
 const OWNER_TIMEOUT: Duration = Duration::from_secs(60);
@@ -25,12 +25,12 @@ const OWNER_OUTPUT_CAP: usize = 256 * 1024;
 const WHOLE_ARGUMENTS: &str = "arguments";
 
 #[derive(Default)]
-struct SharedAudit(Mutex<Option<AuditLog>>);
+struct SharedAudit(Mutex<Option<SealedAudit>>);
 
 impl AuditSink for SharedAudit {
     fn append(&self, entry: Entry) -> Result<(), SinkError> {
         let log = self.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        AuditSink::append(&log.ok_or(SinkError)?, entry)
+        log.ok_or(SinkError)?.append(entry)
     }
 }
 
@@ -78,7 +78,7 @@ impl ToolRun {
         self.audit.clone()
     }
 
-    pub(crate) fn use_audit(&self, log: Option<AuditLog>) {
+    pub(crate) fn use_audit(&self, log: Option<SealedAudit>) {
         *self.audit.0.lock().unwrap_or_else(PoisonError::into_inner) = log;
     }
 }

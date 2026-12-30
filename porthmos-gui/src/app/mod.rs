@@ -524,6 +524,7 @@ pub enum Message {
     LockTurnOnPressed,
     LockSaved(Result<(), String>),
     LockTurnOffPressed,
+    StartOverLocalDataPressed,
     LockMinutesChosen(u64),
 }
 
@@ -585,6 +586,7 @@ pub struct App {
     reveal: Option<String>,
     keyring_available: bool,
     keyring_waiting: bool,
+    local_data_unreadable: bool,
     save_choice: bool,
     next_test_id: u64,
     running_test: Option<u64>,
@@ -696,6 +698,7 @@ impl App {
             reveal: None,
             keyring_available: true,
             keyring_waiting: false,
+            local_data_unreadable: false,
             save_choice: false,
             next_test_id: 1,
             running_test: None,
@@ -1255,6 +1258,7 @@ impl App {
             Event::ProfileSaved => self.profile_saved(),
             Event::RedactionChanged(redaction) => self.redaction_changed(redaction),
             Event::KeyringStatus { available } => self.keyring_available = available,
+            Event::LocalDataUnreadable(unreadable) => self.local_data_unreadable = unreadable,
             Event::AuditVerified(_) => {}
             Event::AuditRead { records, status } => self.audit_arrived(records, status),
             Event::KeyringWaiting { waiting } => self.keyring_waiting = waiting,
@@ -2017,6 +2021,7 @@ impl App {
             Message::LockTurnOnPressed => return self.lock_turn_on(),
             Message::LockSaved(saved) => self.lock_saved(saved),
             Message::LockTurnOffPressed => return self.lock_turn_off(),
+            Message::StartOverLocalDataPressed => self.core.send(Command::StartOverLocalData),
             Message::LockMinutesChosen(minutes) => self.lock_minutes_chosen(minutes),
             Message::NoticeTick(now) => self.notices.retain(|notice| !notice.expired(now)),
             Message::StagingTick(now) => {

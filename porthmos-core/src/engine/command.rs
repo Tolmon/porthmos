@@ -149,6 +149,8 @@ pub enum Command {
         profile: String,
     },
     ReopenConnections,
+    /// Sets aside the local data nobody can read and starts new files with a new key.
+    StartOverLocalData,
     ActiveConnection {
         session: Option<SessionId>,
     },

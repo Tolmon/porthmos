@@ -80,6 +80,11 @@ pub(crate) struct AgentRun {
 }
 
 impl AgentRun {
+    pub(crate) fn forget_transcripts(&self) -> impl Future<Output = ()> + use<> {
+        let hub = self.copilot.hub.clone();
+        async move { hub.forget_transcripts().await }
+    }
+
     pub(crate) fn new(secrets: Secrets, reporter: Reporter, state_dir: &std::path::Path) -> Self {
         let copilot = CopilotRun::new(state_dir);
         let hub = copilot.hub.clone();

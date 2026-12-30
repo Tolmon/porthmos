@@ -9,6 +9,7 @@ use crate::{
     Severity,
     history::{History, HistoryEntry, render_entries},
 };
+use porthmos_storage::seal::Protection;
 
 pub(crate) struct HistoryLog {
     pub(crate) store: History,
@@ -43,6 +44,13 @@ impl Engine {
 
     pub(crate) fn clear_history(&mut self) {
         self.history.store.clear_memory();
+        // a plain file left by a failed move would bring the entries back
+        if let Protection::Sealed(_) = self.history.store.data().get()
+            && let Err(error) = std::fs::remove_file(self.history.store.path())
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("couldn't remove the plain history: {error}");
+        }
         self.persist_history(true);
         self.publish_history();
     }
@@ -67,6 +75,14 @@ impl Engine {
         if clearing {
             self.history.clear_tag = Some(tag);
         }
+        let data = self.history.store.data();
+        if let Protection::Locked = data.get() {
+            // kept in memory; the owner was told at start, and is told again when clearing does nothing
+            if clearing {
+                self.report_history_failure(i18n::text("local_data.locked_short"), clearing);
+            }
+            return;
+        }
         if !self.history.store.is_writable() {
             self.report_history_failure(
                 "the existing history file could not be read or set aside, so it was left alone".to_string(),
@@ -75,8 +91,14 @@ impl Engine {
             return;
         }
         let snapshot = self.history.store.snapshot();
-        let path = self.history.store.path().to_path_buf();
-        let render = move || render_entries(&snapshot).map(String::into_bytes).map_err(|err| format!("{err:#}"));
+        let path = self.history.store.write_path();
+        // the protection the path was chosen for, even if it changes before the write
+        let protection = data.get();
+        let render = move || {
+            render_entries(&snapshot)
+                .and_then(|text| History::encode(&protection, text))
+                .map_err(|err| format!("{err:#}"))
+        };
         if let Err(message) = self.writer.write_lazy(path, 0o600, tag, render) {
             self.report_history_failure(message, clearing);
         }

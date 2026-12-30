@@ -246,6 +246,8 @@ pub enum Event {
     KeyringStatus {
         available: bool,
     },
+    /// Whether local data on disk cannot be read, so the owner can be offered to start over.
+    LocalDataUnreadable(bool),
     AuditVerified(AuditStatus),
     AuditRead {
         records: Vec<AuditRecord>,
