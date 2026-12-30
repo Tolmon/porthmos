@@ -1834,7 +1834,7 @@ fn leaving_settings_drops_a_shortcut_being_recorded() {
 
 #[test]
 fn leaving_settings_for_another_view_by_any_route_drops_the_state() {
-    for leave in [Rail::Connections, Rail::Activity] {
+    for leave in [Rail::Servers, Rail::Transfers] {
         let mut harness = Harness::new();
         open(&mut harness);
 
@@ -2025,7 +2025,7 @@ fn the_agent_pages_are_chosen_from_the_side_menu() {
         harness.press(Message::SettingsAgentPageChosen(page));
         assert_eq!(harness.app.settings_state().unwrap().agent_page, page);
         let _ = crate::view::settings::page(&harness.app);
-        let _ = crate::view::settings::side(&harness.app);
+        let _ = crate::view::settings::search_box(&harness.app);
     }
 }
 

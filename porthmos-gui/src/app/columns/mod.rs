@@ -1,4 +1,4 @@
-//! Keyboard movement across the columns of the window: menu, list and content.
+//! Keyboard movement across the columns of the window: menu, list, resource and content.
 
 use iced::Task;
 use iced::keyboard::{self, key::Named};
@@ -14,6 +14,7 @@ use crate::workspace::Workspace;
 pub enum Column {
     Menu(usize),
     List(usize),
+    Resource(usize),
     Content,
 }
 
@@ -37,6 +38,7 @@ impl App {
         let (row, rows) = match self.column {
             Column::Menu(row) => (row, Rail::ALL.len()),
             Column::List(row) => (row, side::items(self).len()),
+            Column::Resource(row) => (row, side::resource_items(self).len()),
             Column::Content => return None,
         };
         if press.key == keyboard::Key::Named(Named::Escape) {
@@ -53,7 +55,8 @@ impl App {
         };
         self.column = match self.column {
             Column::Menu(_) => Column::Menu(row),
-            _ => Column::List(row),
+            Column::List(_) => Column::List(row),
+            _ => Column::Resource(row),
         };
         Some(Task::none())
     }
@@ -65,8 +68,25 @@ impl App {
 
     fn list_column(&self) -> Option<Column> {
         let items = side::items(self);
-        let shown = self.frame().side > 0.0 && !items.is_empty();
+        let shown = self.frame().list > 0.0 && !items.is_empty();
         shown.then(|| Column::List(items.iter().position(|item| item.selected).unwrap_or(0)))
+    }
+
+    fn resource_column(&self) -> Option<Column> {
+        let items = side::resource_items(self);
+        let shown = self.frame().resource > 0.0 && !items.is_empty();
+        // The deepest selected row: a Docker page rather than the Containers row above it.
+        shown.then(|| Column::Resource(items.iter().rposition(|item| item.selected).unwrap_or(0)))
+    }
+
+    /// The column left of the content.
+    fn last_blade(&self) -> Column {
+        self.resource_column().or_else(|| self.list_column()).unwrap_or_else(|| self.menu_column())
+    }
+
+    /// The column right of the menu.
+    fn first_blade(&self) -> Column {
+        self.list_column().or_else(|| self.resource_column()).unwrap_or(Column::Content)
     }
 
     pub(in crate::app) fn column_left(&mut self) {
@@ -76,15 +96,17 @@ impl App {
                 self.active = PanelSide::Local;
                 Column::Content
             }
-            Column::Content => self.list_column().unwrap_or_else(|| self.menu_column()),
+            Column::Content => self.last_blade(),
+            Column::Resource(_) => self.list_column().unwrap_or_else(|| self.menu_column()),
             Column::List(_) | Column::Menu(_) => self.menu_column(),
         };
     }
 
     pub(in crate::app) fn column_right(&mut self) {
         self.column = match self.column {
-            Column::Menu(_) => self.list_column().unwrap_or(Column::Content),
-            Column::List(_) => Column::Content,
+            Column::Menu(_) => self.first_blade(),
+            Column::List(_) => self.resource_column().unwrap_or(Column::Content),
+            Column::Resource(_) => Column::Content,
             Column::Content => {
                 if self.workspace.shows_files() && self.shown_side().is_none() && !self.sessions.is_empty() {
                     self.active = PanelSide::Remote;
@@ -97,16 +119,20 @@ impl App {
     fn open_column_row(&mut self) -> Task<Message> {
         match self.column {
             Column::Menu(row) => {
-                let rail = Rail::ALL[row];
-                let task =
-                    if Rail::of(self.workspace) == Some(rail) { Task::none() } else { self.perform(rail.action()) };
-                self.column = self.list_column().unwrap_or(Column::Content);
+                let task = self.rail_chosen(Rail::ALL[row]);
+                self.column = self.first_blade();
                 task
             }
             Column::List(row) => {
+                let item = side::items(self).into_iter().nth(row).filter(|item| !item.selected);
+                let task = item.map_or_else(Task::none, |item| self.handle(item.press));
+                self.column = self.resource_column().unwrap_or(Column::Content);
+                task
+            }
+            Column::Resource(row) => {
                 self.column = Column::Content;
                 // Pressing the shown page again would toggle some of them closed.
-                match side::items(self).into_iter().nth(row).filter(|item| !item.selected) {
+                match side::resource_items(self).into_iter().nth(row).filter(|item| !item.selected) {
                     Some(item) => self.handle(item.press),
                     None => Task::none(),
                 }
@@ -123,7 +149,8 @@ impl App {
 
     pub(in crate::app) fn column_back(&mut self, press: &KeyPress) -> Task<Message> {
         match self.column {
-            Column::Content => self.column = self.list_column().unwrap_or_else(|| self.menu_column()),
+            Column::Content => self.column = self.last_blade(),
+            Column::Resource(_) => self.column = self.list_column().unwrap_or_else(|| self.menu_column()),
             Column::List(_) => self.column = self.menu_column(),
             // Past the menu, Escape leaves the page as it always has.
             Column::Menu(_) if self.workspace == Workspace::Settings => return self.settings_key(press),

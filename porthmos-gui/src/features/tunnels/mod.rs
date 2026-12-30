@@ -14,6 +14,7 @@ use self::form::{DraftChange, DraftError, Field, TunnelDraft};
 use self::list::stoppable;
 use self::state::TunnelsState;
 use super::{Enter, FeatureAction, FeatureId, FeatureView, ModalContent, Page, RailEntry, RailGroup, Shell};
+use crate::icons::Icon;
 use crate::theme::Palette;
 use crate::view::text_fit::fit;
 
@@ -207,6 +208,7 @@ impl FeatureView for Tunnels {
 
     fn page<'a>(&'a self, palette: &'a Palette, width: f32) -> Option<Page<'a, Message>> {
         Some(Page {
+            icon: Icon::RailTunnels,
             title: porthmos_core::i18n::text("gui.rail.tunnels"),
             summary: list::summary(&self.state),
             controls: list::controls(palette),

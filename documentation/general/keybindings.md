@@ -4,8 +4,9 @@ The defaults below can be changed in the `[gui.keys]` table of `config.toml`.
 
 The window app has one flat table of shortcuts, not one per screen. Settings,
 Connections and Search show inside the main window. The arrows also move
-across its columns: the menu on the left, the list of the chosen section and
-the page. In the menu and the list, `↑` `↓` choose a row and `Enter` opens it.
+across its columns: the main menu, the list column, the column of the chosen
+server's pages and the page. In the first three, `↑` `↓` choose a row and
+`Enter` opens it.
 `Esc` first closes a dialog or clears a filter, then goes back one column, and
 from the menu returns to the files; on Search it closes the page. Text fields
 and the terminal keep their own arrows. Hover a button to see its key. To go to a typed path, click the empty part of a panel's path bar. The

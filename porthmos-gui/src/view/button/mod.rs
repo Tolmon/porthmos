@@ -6,8 +6,8 @@ use porthmos_ui::elevation::{Level, floating};
 use std::time::Duration;
 
 use iced::widget::button::{self, Status};
-use iced::widget::{button as button_widget, container, space, svg, text, tooltip};
-use iced::{Background, Border, Color, Element, Length, Padding};
+use iced::widget::{button as button_widget, container, row, space, svg, text, tooltip};
+use iced::{Alignment, Background, Border, Color, Element, Length, Padding};
 
 use crate::app::Message;
 use crate::icons::{self, Icon};
@@ -35,11 +35,8 @@ fn kind(look: Look) -> Kind {
     }
 }
 
-const NAV_ITEM_HEIGHT: f32 = 30.0;
 const ROUND_SIZE: f32 = 28.0;
 const HOVER_LIFT: f32 = 0.07;
-
-const NAV_PADDING: f32 = 12.0;
 
 fn lifted(palette: &Palette, amount: f32) -> Color {
     mix(palette.surface, palette.fg_bright, amount)
@@ -59,19 +56,14 @@ pub fn nav_face(palette: &Palette, selected: bool, status: Status) -> button::St
     }
 }
 
+const NAV_ITEM_HEIGHT: f32 = 30.0;
+const NAV_PADDING: f32 = 12.0;
+
 pub fn nav_item<'a>(title: &str, selected: bool, press: Message, palette: &Palette) -> Element<'a, Message> {
-    nav_row(title, selected, press, NAV_PADDING, palette)
-}
-
-pub fn nested_nav_item<'a>(title: &str, selected: bool, press: Message, palette: &Palette) -> Element<'a, Message> {
-    nav_row(title, selected, press, NAV_PADDING + crate::view::spacing::LG, palette)
-}
-
-fn nav_row<'a>(title: &str, selected: bool, press: Message, indent: f32, palette: &Palette) -> Element<'a, Message> {
     let palette = *palette;
     let caption = container(text(title.to_string()).size(porthmos_ui::text::BODY).font(SANS)).center_y(Length::Fill);
     button_widget(caption)
-        .padding(Padding { left: indent, right: NAV_PADDING, ..Padding::ZERO })
+        .padding(Padding { left: NAV_PADDING, right: NAV_PADDING, ..Padding::ZERO })
         .width(Length::Fill)
         .height(Length::Fixed(NAV_ITEM_HEIGHT))
         .on_press(press)
@@ -197,6 +189,30 @@ pub fn round_button<'a>(glyph: &'a str, press: Option<Message>, palette: &Palett
 
 pub fn text_button<'a, M: Clone + 'a>(title: &str, press: Option<M>, look: Look, palette: &Palette) -> Element<'a, M> {
     ui::button(title).kind(kind(look)).on_press_maybe(press).view(palette)
+}
+
+/// A flat button of a command bar: an icon in the accent colour and a word.
+pub fn command_button<'a, M: Clone + 'a>(
+    icon: Icon, title: &str, press: Option<M>, palette: &Palette,
+) -> Element<'a, M> {
+    let palette = *palette;
+    let mark = accent_icon(icon, palette.accent);
+    let caption = text(title.to_string()).size(porthmos_ui::text::BODY).font(SANS);
+    let line = row![mark, caption].spacing(SM).align_y(Alignment::Center);
+    button_widget(container(line).center_y(Length::Fill))
+        .padding([0.0, SM])
+        .height(Length::Fixed(porthmos_ui::size::CONTROL_LARGE))
+        .on_press_maybe(press)
+        .style(flat(&palette, palette.fg_bright, true))
+        .into()
+}
+
+/// A line icon drawn in one colour, whatever its file says.
+pub fn accent_icon<'a>(icon: Icon, color: Color) -> svg::Svg<'a> {
+    svg(icons::handle(icon, false))
+        .width(porthmos_ui::size::ICON)
+        .height(porthmos_ui::size::ICON)
+        .style(move |_, _| svg::Style { color: Some(color) })
 }
 
 pub const SMALL_ICON: f32 = 12.0;

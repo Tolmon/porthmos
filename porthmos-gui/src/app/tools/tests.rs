@@ -657,7 +657,7 @@ fn the_transfers_page_asks_for_history_and_its_rows_take_the_arrow_keys() {
     let mut harness = Harness::new();
     harness.sent();
 
-    harness.press(Message::RailChosen(Rail::Activity));
+    harness.press(Message::RailChosen(Rail::Transfers));
 
     assert!(harness.sent().contains(&Command::ListHistory));
     assert!(harness.app.history().is_some());

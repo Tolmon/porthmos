@@ -140,6 +140,7 @@ pub enum Message {
     HeaderClicked(PanelSide, SortKey),
     TabClicked(usize),
     RailChosen(Rail),
+    ServerChosen(usize),
     BottomToggled,
     PanelActionPressed(PanelSide, Action),
     TabClosed(usize),
@@ -1665,6 +1666,7 @@ impl App {
                     self.keep_bottom_panel_on_screen();
                 }
             }
+            Message::ServerChosen(index) => self.server_chosen(index),
             Message::ComputerChosen => {
                 if self.modals.is_empty() && !self.closing {
                     self.set_workspace(Workspace::Files);

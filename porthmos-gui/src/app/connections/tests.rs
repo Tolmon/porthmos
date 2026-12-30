@@ -600,7 +600,7 @@ fn files_with_two_entries(harness: &mut Harness) {
 fn the_rail_opens_connections_in_the_main_window() {
     let mut harness = Harness::new();
 
-    choose(&mut harness, Rail::Connections);
+    choose(&mut harness, Rail::Servers);
 
     assert_eq!(harness.app.workspace(), Workspace::Connections);
     assert!(matches!(harness.app.screen(), Some(Screen::List)));
@@ -614,7 +614,7 @@ fn choosing_connections_again_asks_for_nothing_new() {
     let mut harness = Harness::new();
     open_manager(&mut harness);
 
-    choose(&mut harness, Rail::Connections);
+    choose(&mut harness, Rail::Servers);
 
     assert!(harness.app.manager_open());
     assert!(harness.sent().is_empty());
@@ -629,7 +629,7 @@ fn a_half_filled_form_survives_a_look_at_the_files() {
 
     choose(&mut harness, Rail::Files);
     assert_eq!(harness.app.workspace(), Workspace::Files);
-    choose(&mut harness, Rail::Connections);
+    choose(&mut harness, Rail::Servers);
 
     assert_eq!(form(&harness).draft().host, "example.com");
 }

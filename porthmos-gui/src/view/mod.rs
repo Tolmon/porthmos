@@ -11,7 +11,7 @@ mod drag_overlay;
 pub mod drawer;
 pub mod dropdown;
 pub mod environment;
-mod file_list;
+pub mod file_list;
 pub mod format;
 mod header;
 pub mod health;
@@ -40,11 +40,13 @@ pub mod sync;
 pub mod terminal_grid;
 pub mod toolbar;
 pub mod tools;
+pub mod top_bar;
 mod transfer_queue;
 
 use porthmos_ui::SANS_SEMIBOLD;
 use porthmos_ui::page_header::page_header;
 pub use porthmos_ui::text::body as label;
+use porthmos_ui::text::small;
 use porthmos_ui::{elevation, spacing};
 pub use porthmos_ui::{radius, text_fit};
 
@@ -56,10 +58,12 @@ use porthmos_core::i18n::label as tr;
 
 use crate::app::{App, Message, PanelSide, Resize, offer_label};
 use crate::geometry::{DRAWER_HANDLE, GAP, HAIRLINE};
+use crate::icons::Icon;
 use crate::panel::Panel;
+use crate::shortcuts::Action;
 use crate::theme::Palette;
 use crate::workspace::{HealthSection, Workspace};
-use spacing::{MD, SM};
+use spacing::{LG, MD, SM};
 
 #[cfg(test)]
 pub fn modal_overlay(app: &App) -> Option<Element<'_, Message>> {
@@ -146,6 +150,40 @@ fn titled<'a>(
     column![heading, hairline_across(palette), body].width(Length::Fill).height(Length::Fill).into()
 }
 
+const RESOURCE_TITLE: f32 = 22.0;
+const RESOURCE_ICON: f32 = 28.0;
+const COMMAND_BAR_HEIGHT: f32 = 36.0;
+
+/// A page of the new shell: breadcrumb, the resource's icon and name, its command bar, then the body.
+fn resource_page<'a>(
+    app: &'a App, icon: Icon, title: String, subtitle: Option<String>, commands: Vec<Element<'a, Message>>,
+    body: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let palette = app.palette();
+    let press = Message::ActionRequested(Action::ShowConnections);
+    let servers = iced::widget::button(small(rail::Rail::Servers.title(), palette.accent))
+        .padding(0)
+        .style(button::flat(palette, palette.accent, false))
+        .on_press(press);
+    let crumbs = row![servers, small("\u{203a}", palette.fg_dim), small(title.clone(), palette.fg_dim)].spacing(SM);
+    let name = iced::widget::text(title).size(RESOURCE_TITLE).font(SANS_SEMIBOLD).color(palette.fg_bright);
+    let mut names = column![name];
+    if let Some(subtitle) = subtitle {
+        names = names.push(small(subtitle, palette.fg_dim));
+    }
+    let mark = button::accent_icon(icon, palette.accent).width(RESOURCE_ICON).height(RESOURCE_ICON);
+    let heading = row![mark, names].spacing(MD).align_y(iced::Alignment::Center);
+    let head = column![crumbs, heading].spacing(SM);
+    let commands = container(iced::widget::Row::with_children(commands).spacing(SM))
+        .padding([0.0, SM])
+        .height(Length::Fixed(COMMAND_BAR_HEIGHT))
+        .center_y(COMMAND_BAR_HEIGHT);
+    column![container(head).padding([SM, LG]), hairline_across(palette), commands, hairline_across(palette), body]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
 pub fn server_summary(app: &App) -> Option<String> {
     let target = app.health_target()?;
     app.sessions().names().into_iter().find(|tab| tab.id == target).map(|tab| tab.name)
@@ -179,12 +217,14 @@ fn workspace(app: &App) -> Element<'_, Message> {
         Workspace::Search => search::page(app).unwrap_or_else(|| blank(app)),
         Workspace::Transfers => {
             let title = side::page_title(Workspace::Transfers);
+            let press = Some(Message::ActionRequested(Action::ShowAudit));
+            let audit = button::command_button(Icon::Text, &side::page_title(Workspace::Audit), press, palette);
             let body = column![
                 container(transfer_queue::view(app)).height(Length::Fill),
                 hairline_across(app.palette()),
                 history::page(app),
             ];
-            titled(app, title, app.transfer_summary(), Vec::new(), body.into())
+            titled(app, title, app.transfer_summary(), vec![audit], body.into())
         }
         Workspace::Health(section) => health_page(app, section),
         Workspace::Logs => {
@@ -206,7 +246,7 @@ fn workspace(app: &App) -> Element<'_, Message> {
         Workspace::Feature(id, _) => match app.features().page(id, app.palette(), app.frame().workspace.width) {
             Some(page) => {
                 let controls = page.controls.into_iter().map(|control| control.map(Message::Feature)).collect();
-                titled(app, page.title, page.summary, controls, page.body.map(Message::Feature))
+                resource_page(app, page.icon, page.title, page.summary, controls, page.body.map(Message::Feature))
             }
             None => blank(app),
         },
@@ -229,26 +269,21 @@ pub fn root(app: &App) -> Element<'_, Message> {
     }
     let palette = app.palette();
     let frame = app.frame();
-    let top = iced::Padding { top: GAP, ..iced::Padding::ZERO };
-    let mut body = row![rail::bar(app)].height(Length::Fill);
-    if frame.side > 0.0 {
-        body = body.push(side::panel(app, frame.side));
+    let mut body = row![rail::menu(app, frame.menu)].height(Length::Fill);
+    if frame.list > 0.0 {
+        body = body.push(side::list_blade(app, frame.list));
     }
-    body = body.push(container(workspace(app)).padding(top).width(Length::Fill));
-    let agent = agent::panel(app);
-    let gap: Element<Message> = if agent.is_some() {
-        mouse_area(space().width(Length::Fixed(GAP)).height(Length::Fill))
+    if frame.resource > 0.0 {
+        body = body.push(side::resource_blade(app, frame.resource));
+    }
+    body = body.push(container(workspace(app)).width(Length::Fill));
+    if let Some(agent) = agent::panel(app) {
+        let handle = mouse_area(space().width(Length::Fixed(GAP)).height(Length::Fill))
             .on_press(Message::ResizeStarted(Resize::Agent))
-            .interaction(iced::mouse::Interaction::ResizingHorizontally)
-            .into()
-    } else {
-        space().width(Length::Fixed(GAP)).into()
-    };
-    body = body.push(gap);
-    if let Some(agent) = agent {
-        body = body.push(container(agent).padding(top)).push(space().width(Length::Fixed(GAP)));
+            .interaction(iced::mouse::Interaction::ResizingHorizontally);
+        body = body.push(handle).push(agent);
     }
-    let page = column![body, status::bar(app)];
+    let page = column![top_bar::bar(app), body, status::bar(app)];
     let page = container(page).width(Length::Fill).height(Length::Fill).style(filled(palette.window));
     let mut layers = stack![page];
     if let Some(list) = path_bar::candidates(app) {
