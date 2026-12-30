@@ -14,8 +14,10 @@ use crate::palette::{Entry, Group, PaletteState, Target};
 use crate::settings_view::SettingsCategory;
 use crate::shortcuts::{self, Action, KeyPress};
 use crate::tools::Tool;
+use crate::view::rail::Rail;
+use crate::view::side::page_title;
 use crate::view::tools::list_height;
-use crate::workspace::Workspace;
+use crate::workspace::{HealthSection, Workspace};
 
 type Available = fn(&App) -> bool;
 
@@ -95,6 +97,10 @@ const COMMANDS: &[(Action, Available)] = &[
     (Action::Quit, |_| true),
 ];
 
+fn go_to(page: &str) -> String {
+    i18n::text_with("palette.go_to", &[("page", page)])
+}
+
 fn manager_title() -> String {
     tr("Connection manager")
 }
@@ -123,13 +129,42 @@ impl App {
         }
     }
 
+    /// The page an action opens, for the actions that only navigate.
+    fn page_of(&self, action: Action) -> Option<(Workspace, String)> {
+        let shown = match action {
+            Action::ShowFiles => return Some((Workspace::Files, Rail::Files.title())),
+            Action::Settings => return Some((Workspace::Settings, Rail::Settings.title())),
+            Action::ShowConnections => Workspace::Connections,
+            Action::ShowKeys => Workspace::Keys,
+            Action::ShowLogs => Workspace::Logs,
+            Action::ShowSnippets => Workspace::Snippets,
+            Action::ShowActivity => Workspace::Transfers,
+            Action::ShowAudit => Workspace::Audit,
+            Action::ShowHealth => Workspace::Health(HealthSection::Overview),
+            Action::ShowServices => Workspace::Health(HealthSection::Services),
+            Action::ShowPorts => Workspace::Health(HealthSection::Ports),
+            Action::ShowContainers => Workspace::Health(HealthSection::Containers),
+            _ => return None,
+        };
+        let name = match shown {
+            Workspace::Health(section) => section.title(),
+            other => page_title(other),
+        };
+        Some((shown, name))
+    }
+
     pub(in crate::app) fn palette_entries(&self) -> Vec<Entry> {
         let mut entries = Vec::new();
         for (action, available) in COMMANDS {
+            let page = self.page_of(*action);
+            if page.as_ref().is_some_and(|(shown, _)| *shown == self.workspace) {
+                continue;
+            }
             if available(self) && (self.workspace.shows_files() || !action.needs_files()) {
                 entries.push(Entry {
                     group: Group::Commands,
-                    label: action.title(&crate::features::Features::actions()),
+                    label: page
+                        .map_or_else(|| action.title(&crate::features::Features::actions()), |(_, name)| go_to(&name)),
                     hint: self.shortcuts.label_for(*action).map(|hint| printable(&hint)),
                     target: Target::Command(*action),
                 });
@@ -138,9 +173,17 @@ impl App {
         for (feature, registered) in crate::features::Features::actions() {
             let action = Action::Feature(feature, registered.name);
             if self.features.action_available(feature, registered.name) && !action.needs_files() {
+                let rail = self
+                    .features
+                    .rail_entries()
+                    .into_iter()
+                    .find(|(id, rail)| *id == feature && rail.action == registered.name);
+                if rail.as_ref().is_some_and(|(id, rail)| self.workspace == Workspace::Feature(*id, rail.group)) {
+                    continue;
+                }
                 entries.push(Entry {
                     group: Group::Commands,
-                    label: (registered.title)(),
+                    label: rail.map_or_else(|| (registered.title)(), |(_, rail)| go_to(&rail.title)),
                     hint: self.shortcuts.label_for(action).map(|hint| printable(&hint)),
                     target: Target::Command(action),
                 });

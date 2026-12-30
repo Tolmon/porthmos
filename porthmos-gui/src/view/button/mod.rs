@@ -79,6 +79,17 @@ fn nav_row<'a>(title: &str, selected: bool, press: Message, indent: f32, palette
         .into()
 }
 
+const RING: f32 = 1.5;
+
+/// Marks the row of a navigation column that the keyboard is on.
+pub fn ringed<'a>(body: Element<'a, Message>, focused: bool, palette: &Palette) -> Element<'a, Message> {
+    if !focused {
+        return body;
+    }
+    let border = Border { color: palette.accent, width: RING, radius: radius::CONTROL.into() };
+    container(body).padding(RING).style(move |_| container::Style { border, ..container::Style::default() }).into()
+}
+
 pub fn flat(
     palette: &Palette, text_color: Color, hoverable: bool,
 ) -> impl Fn(&iced::Theme, Status) -> button::Style + use<> {

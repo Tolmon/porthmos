@@ -12,10 +12,10 @@ use porthmos_ui::SANS;
 use porthmos_ui::card::{card, heading};
 use porthmos_ui::form_row::form_row;
 
-use super::button::{Look, hinted, nav_item, text_button};
+use super::button::{Look, hinted, nav_item, ringed, text_button};
 use super::spacing::{LG, MD, SM, XS};
 use super::{hairline_across, label, page_title};
-use crate::app::{App, Message};
+use crate::app::{App, Column, Message};
 use crate::refresh;
 use crate::settings_view::{
     AgentPage, DateFormat, FontRole, LogsField, RowDensity, SettingsCategory, SettingsMessage, SettingsSection,
@@ -24,6 +24,7 @@ use crate::settings_view::{
 use crate::shortcuts::{Action, Platform, Shortcuts};
 use crate::theme::Palette;
 use crate::theme::color_of;
+use crate::view::side::Item as ListItem;
 
 mod agent;
 pub use agent::warned_model_label;
@@ -708,6 +709,21 @@ fn message_line<'a>(state: &SettingsState, palette: &Palette) -> Element<'a, Mes
     container(line).width(Length::Fill).clip(true).into()
 }
 
+pub fn items(app: &App) -> Vec<ListItem> {
+    let Some(state) = app.settings_state() else {
+        return Vec::new();
+    };
+    SettingsCategory::ALL
+        .into_iter()
+        .map(|category| ListItem {
+            title: category.title(),
+            selected: state.search.is_empty() && category == state.category,
+            nested: false,
+            press: Message::SettingsCategoryChosen(category),
+        })
+        .collect()
+}
+
 pub fn side(app: &App) -> Option<Element<'_, Message>> {
     let state = app.settings_state()?;
     let palette = app.palette();
@@ -717,10 +733,9 @@ pub fn side(app: &App) -> Option<Element<'_, Message>> {
         .size(porthmos_ui::text::BODY)
         .font(SANS);
     let mut entries = column![search].spacing(XS);
-    for category in SettingsCategory::ALL {
-        let selected = state.search.is_empty() && category == state.category;
-        let press = Message::SettingsCategoryChosen(category);
-        entries = entries.push(nav_item(&category.title(), selected, press, palette));
+    for (index, item) in items(app).into_iter().enumerate() {
+        let row = nav_item(&item.title, item.selected, item.press, palette);
+        entries = entries.push(ringed(row, app.column() == Column::List(index), palette));
     }
     Some(scrollable(container(entries).padding(SM)).style(crate::view::scroll::style(palette)).into())
 }

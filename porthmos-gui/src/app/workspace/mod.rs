@@ -45,6 +45,7 @@ impl App {
             _ => {}
         }
         self.workspace = next;
+        self.column = super::columns::Column::Content;
     }
 
     pub(in crate::app) fn show_view(&mut self, next: Workspace) {

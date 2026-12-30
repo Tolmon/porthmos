@@ -134,6 +134,7 @@ pub enum Message {
     MainWindowOpened,
     ShutdownFinished,
     ModifiersChanged(keyboard::Modifiers),
+    MousePressed,
     PanelClicked(PanelSide, usize),
     ScrollChanged(PanelSide, f32),
     HeaderClicked(PanelSide, SortKey),
@@ -565,6 +566,7 @@ pub struct App {
     active: PanelSide,
     two_panes: bool,
     modifiers: keyboard::Modifiers,
+    column: columns::Column,
     shortcuts: Shortcuts,
     filtering: Option<PanelSide>,
     filter_text: String,
@@ -675,6 +677,7 @@ impl App {
             active: PanelSide::Local,
             two_panes,
             modifiers: keyboard::Modifiers::empty(),
+            column: columns::Column::Content,
             shortcuts,
             filtering: None,
             filter_text: String::new(),
@@ -2051,6 +2054,7 @@ impl App {
                 }
             }
             Message::RailChosen(rail) => return self.rail_chosen(rail),
+            Message::MousePressed => self.column = columns::Column::Content,
             Message::BottomToggled => {
                 if self.modals.is_empty() && !self.closing {
                     self.toggle_terminal();
@@ -2861,6 +2865,9 @@ impl App {
         if self.tool.is_some() {
             return self.tool_key(&press);
         }
+        if let Some(task) = self.column_key(&press) {
+            return task;
+        }
         if self.connections_has_keys() {
             return self.connections_key(&press);
         }
@@ -2873,9 +2880,8 @@ impl App {
         if self.history_has_keys() {
             return self.history_key(&press);
         }
-        if press.key == keyboard::Key::Named(keyboard::key::Named::Escape) && !self.workspace.shows_files() {
-            self.set_workspace(Workspace::Files);
-            return Task::none();
+        if press.key == keyboard::Key::Named(keyboard::key::Named::Escape) && self.escape_leaves_content() {
+            return self.column_back(&press);
         }
         if let Some(side) = self.filtering {
             self.type_filter(side, &press);
@@ -3022,6 +3028,8 @@ impl App {
                     _ => PanelSide::Local,
                 };
             }
+            Action::ColumnLeft => self.column_left(),
+            Action::ColumnRight => self.column_right(),
             Action::ToggleSelect => {
                 if let Some(pane) = self.side_mut(side) {
                     let row = pane.panel.cursor();
@@ -3191,6 +3199,7 @@ impl App {
                 iced::Event::Mouse(mouse::Event::CursorMoved { position }) => Message::CursorMoved(position),
                 iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Message::MouseReleased,
                 iced::Event::Mouse(mouse::Event::CursorLeft) => Message::WindowLeft,
+                iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => Message::MousePressed,
                 _ => return None,
             };
             Some(Message::FromWindow(window, Box::new(message)))
@@ -3289,6 +3298,8 @@ impl App {
 mod agent;
 pub use agent::{PanelModel, SavedList};
 mod audit;
+mod columns;
+pub use columns::Column;
 mod lock;
 mod plugged;
 pub use audit::AuditSide;

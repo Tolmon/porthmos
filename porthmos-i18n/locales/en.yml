@@ -859,6 +859,7 @@ action:
   session_8: "session_8"
   session_9: "session_9"
 palette:
+  go_to: "Go to %{page}"
   settings_category: "Settings: %{name}"
   group:
     actions: "actions"
@@ -2356,6 +2357,8 @@ label:
   Local: "Local"
   Forward: "Forward"
   Up: "Up"
+  Previous_column: "Previous column"
+  Next_column: "Next column"
   Move_up: "Move up"
   Move_down: "Move down"
   Page_up: "Page up"

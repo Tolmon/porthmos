@@ -175,8 +175,7 @@ impl App {
 
     pub(in crate::app) fn settings_page_key(&mut self, press: &KeyPress) -> Task<Message> {
         let (key, modifiers) = effective(press);
-        let closes = press.key == Key::Named(Named::Escape)
-            || self.shortcuts.action_for(&key, modifiers) == Some(Action::Settings);
+        let closes = self.shortcuts.action_for(&key, modifiers) == Some(Action::Settings);
         if press.key == Key::Named(Named::Escape)
             && !self.recording_shortcut()
             && self.settings_state.as_ref().is_some_and(|state| !state.search.is_empty())
@@ -191,6 +190,9 @@ impl App {
             && let Some(state) = self.settings_state_mut()
         {
             state.unsaved = None;
+        }
+        if press.key == Key::Named(Named::Escape) && !self.recording_shortcut() {
+            return self.column_back(press);
         }
         if closes || self.recording_shortcut() { self.settings_key(press) } else { self.global_shortcut(press) }
     }
@@ -760,7 +762,7 @@ impl App {
         }
     }
 
-    fn settings_key(&mut self, press: &KeyPress) -> Task<Message> {
+    pub(in crate::app) fn settings_key(&mut self, press: &KeyPress) -> Task<Message> {
         let Some(state) = self.settings_state.as_ref() else {
             return Task::none();
         };

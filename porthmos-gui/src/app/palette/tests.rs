@@ -606,9 +606,9 @@ fn the_palette_lists_show_ports() {
     let mut harness = Harness::new();
     open(&mut harness);
 
-    typed(&mut harness, "show ports");
+    typed(&mut harness, "go to ports");
 
-    assert_eq!(labels(&harness).first().map(String::as_str), Some("Show ports"));
+    assert_eq!(labels(&harness).first().map(String::as_str), Some("Go to Ports"));
 }
 
 #[test]
@@ -616,9 +616,9 @@ fn the_palette_lists_show_logs() {
     let mut harness = Harness::new();
     open(&mut harness);
 
-    typed(&mut harness, "show logs");
+    typed(&mut harness, "go to logs");
 
-    assert_eq!(labels(&harness).first().map(String::as_str), Some("Show logs"));
+    assert_eq!(labels(&harness).first().map(String::as_str), Some("Go to Logs"));
 }
 
 #[test]
