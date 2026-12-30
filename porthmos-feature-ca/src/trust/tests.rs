@@ -12,7 +12,7 @@ fn exit(status: u32, stdout: &str) -> CommandOutput {
 fn server(seen: &'static str) -> std::sync::Arc<FakeExec> {
     let exec = FakeExec::new();
     let applied = std::sync::atomic::AtomicBool::new(false);
-    let blueprint = Blueprint::parse(BLUEPRINT).unwrap();
+    let blueprint = blueprint().unwrap();
     let step = blueprint.steps()[0].clone();
     exec.respond_with(move |command| {
         use std::sync::atomic::Ordering::SeqCst;

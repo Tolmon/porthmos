@@ -20,6 +20,7 @@ pub fn problem_text(problem: &DraftProblem) -> String {
         DraftProblem::Name(KeyNameProblem::BadCharacter) => porthmos_core::i18n::text("keys.name.bad_character"),
         DraftProblem::Name(KeyNameProblem::BadStart) => porthmos_core::i18n::text("keys.name.bad_start"),
         DraftProblem::Name(KeyNameProblem::EndsInPub) => porthmos_core::i18n::text("keys.name.ends_in_pub"),
+        DraftProblem::Name(_) => porthmos_core::i18n::text("keys.name.invalid"),
         DraftProblem::Mismatch => tr("The two passphrases are different"),
     }
 }
@@ -167,6 +168,7 @@ pub fn kind_label(kind: KeyKind) -> String {
         KeyKind::Ed25519 => tr("Ed25519 (recommended)"),
         KeyKind::Rsa3072 => tr("RSA 3072"),
         KeyKind::Rsa4096 => tr("RSA 4096"),
+        other => format!("{other:?}"),
     }
 }
 

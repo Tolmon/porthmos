@@ -12,12 +12,12 @@ mod saved;
 mod testing;
 
 use porthmos_kernel::{FeatureId, Forward, Summary};
-pub use porthmos_tunnel::{Endpoint, Kind as TunnelKind, Listen, SpecError, StatsSnapshot as TunnelStats};
+pub use porthmos_tunnel::{Endpoint, Kind as TunnelKind, Listen, StatsSnapshot as TunnelStats};
 
 pub use config::{Tunnels, TunnelsError, spec_error_text};
 pub use message::{TunnelCommand, TunnelEvent, TunnelInfo, TunnelStatus};
 pub use run::TunnelsFeature;
-pub use saved::{TunnelKey, TunnelSpec};
+pub use saved::{SpecError, TunnelKey, TunnelSpec};
 
 pub const ID: FeatureId = FeatureId("tunnels");
 

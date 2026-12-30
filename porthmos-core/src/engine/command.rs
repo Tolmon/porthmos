@@ -419,6 +419,12 @@ pub enum Command {
         connection: String,
         path: Option<String>,
     },
+    /// Sets the identity file and the certificate file of one saved connection.
+    SetConnectionCertificate {
+        connection: String,
+        identity_file: String,
+        certificate_file: String,
+    },
     InstallKey {
         connection: String,
         public_line: String,

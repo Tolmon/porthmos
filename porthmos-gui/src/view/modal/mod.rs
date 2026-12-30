@@ -545,6 +545,7 @@ pub fn production_paste_question(server: &str, why: Caution, text: &str) -> Stri
         Caution::Overwrites => "gui.terminal.paste_why.overwrites",
         Caution::Sends => "gui.terminal.paste_why.sends",
         Caution::Opens => "gui.terminal.paste_why.opens",
+        _ => "gui.terminal.paste_why.other",
     });
     let preview = crate::drawer::paste::paste_preview(text);
     porthmos_core::i18n::text_with(

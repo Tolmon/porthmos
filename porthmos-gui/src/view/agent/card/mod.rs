@@ -112,6 +112,7 @@ fn why(caution: Caution) -> String {
         Caution::Overwrites => "gui.agent.card.why.overwrites",
         Caution::Sends => "gui.agent.card.why.sends",
         Caution::Opens => "gui.agent.card.why.opens",
+        _ => "gui.agent.card.why.other",
     })
 }
 

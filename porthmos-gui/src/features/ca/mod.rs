@@ -3,7 +3,8 @@
 use crate::icons::Icon;
 use iced::Task;
 use porthmos_core::i18n::label as tr;
-use porthmos_core::{Command, Envelope, i18n};
+use porthmos_core::profiles::ConnectionSource;
+use porthmos_core::{Command, Envelope, Severity, i18n};
 use porthmos_feature_ca::{CaState, ID as CA_ID};
 
 use self::form::{Change, Draft, Kind};
@@ -44,6 +45,20 @@ impl Certificates {
             };
             draft.connections = shell.open.clone();
             draft.account = username(shell, &connection);
+            draft.connection = connection;
+        }
+        if kind == Kind::Use {
+            draft.connections = shell
+                .entries
+                .iter()
+                .filter(|entry| entry.source == ConnectionSource::Profile)
+                .filter(|entry| porthmos_core::snippet_protocol_runs_commands(&entry.protocol))
+                .map(|entry| entry.name.clone())
+                .collect();
+            let active = shell.active.clone().filter(|name| draft.connections.contains(name));
+            let Some(connection) = active.or_else(|| draft.connections.first().cloned()) else {
+                return shell.notice(Severity::Warning, i18n::text("gui.keys.no_saved_connection"));
+            };
             draft.connection = connection;
         }
         self.draft = Some(draft);
@@ -117,6 +132,7 @@ impl FeatureView for Certificates {
             Kind::Create => (tr("Create certificate authority"), tr("Create")),
             Kind::Issue => (tr("Issue certificate"), tr("Issue")),
             Kind::Trust => (tr("Trust on a server"), tr("Trust")),
+            Kind::Use => (tr("Use for connection"), tr("Use")),
         };
         Some(ModalContent {
             title,
@@ -130,7 +146,16 @@ impl FeatureView for Certificates {
 
     fn modal_accepted(&mut self, shell: &mut Shell<'_, Modal>, _modal: Modal) -> Task<Message> {
         // Dropping the draft wipes the passphrase.
-        if let Some(Ok(command)) = self.draft.take().map(|draft| draft.build()) {
+        let Some(draft) = self.draft.take() else {
+            return Task::none();
+        };
+        if draft.kind == Kind::Use {
+            shell.send(Command::SetConnectionCertificate {
+                connection: draft.connection,
+                identity_file: self.state.identity_file.clone(),
+                certificate_file: self.state.certificate_file.clone(),
+            });
+        } else if let Ok(command) = draft.build() {
             shell.send(Command::Feature(Envelope::new(CA_ID, command)));
         }
         Task::none()
@@ -140,7 +165,7 @@ impl FeatureView for Certificates {
         let Some(draft) = self.draft.as_mut() else {
             return false;
         };
-        draft.error = draft.build().err();
+        draft.error = if draft.kind == Kind::Use { None } else { draft.build().err() };
         draft.error.is_some()
     }
 

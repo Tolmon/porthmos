@@ -24,6 +24,7 @@ fn name_text(problem: NameProblem) -> String {
         NameProblem::BadCharacter => "keys.name.bad_character",
         NameProblem::BadStart => "keys.name.bad_start",
         NameProblem::EndsInPub => "keys.name.ends_in_pub",
+        _ => "keys.name.invalid",
     };
     i18n::text(key)
 }
@@ -35,6 +36,7 @@ fn import_text(error: ImportError) -> String {
         ImportError::UnsupportedFormat => "keys.import_unsupported",
         ImportError::NeedsPassphrase => "keys.import_needs_passphrase",
         ImportError::WrongPassphrase => "keys.import_wrong_passphrase",
+        other => return other.to_string(),
     };
     i18n::text(key)
 }
@@ -57,6 +59,7 @@ fn read_key_file(path: &std::path::Path) -> Result<Vec<u8>, Message> {
 }
 
 const IDENTITY_FILE: &str = "identity_file";
+const CERTIFICATE_FILE: &str = "certificate_file";
 
 fn remote_failed(reason: &str) -> Message {
     Message::new(i18n::text_with("keys.remote_failed", &[("reason", reason)]))
@@ -150,6 +153,7 @@ impl Engine {
                     local::SaveError::Io(err) => {
                         Message::new(i18n::text_with("keys.save_failed", &[("reason", &err.to_string())]))
                     }
+                    other => Message::new(i18n::text_with("keys.save_failed", &[("reason", &other.to_string())])),
                 })?;
                 Ok::<_, Message>(key.fingerprint.clone())
             })
@@ -196,6 +200,7 @@ impl Engine {
                         local::SaveError::Io(err) => {
                             Message::new(i18n::text_with("keys.save_failed", &[("reason", &err.to_string())]))
                         }
+                        other => Message::new(i18n::text_with("keys.save_failed", &[("reason", &other.to_string())])),
                     },
                 )?;
                 Ok::<_, Message>(imported.fingerprint.clone())
@@ -219,33 +224,55 @@ impl Engine {
     }
 
     pub(crate) fn set_connection_identity(&mut self, connection: &str, path: Option<String>) {
+        let shown = path.clone().unwrap_or_default();
+        let key = if shown.is_empty() { "keys.identity_cleared" } else { "keys.identity_set" };
+        if self.set_key_files(connection, &[(IDENTITY_FILE, path)]) {
+            self.info(i18n::text_with(key, &[("name", connection), ("path", &shown)]));
+        }
+    }
+
+    pub(crate) fn set_connection_certificate(&mut self, connection: &str, identity: String, certificate: String) {
+        let changes = [(IDENTITY_FILE, Some(identity)), (CERTIFICATE_FILE, Some(certificate))];
+        if self.set_key_files(connection, &changes) {
+            self.info(i18n::text_with("keys.certificate_set", &[("name", connection)]));
+        }
+    }
+
+    /// Sets or clears file options of a saved connection, all or none; `false` once the reason was reported.
+    fn set_key_files(&mut self, connection: &str, changes: &[(&str, Option<String>)]) -> bool {
         let profiles = match store::load(&self.host.paths) {
             Ok(profiles) => profiles,
-            Err(err) => return self.report(Severity::Error, format!("{err:#}")),
+            Err(err) => {
+                self.report(Severity::Error, format!("{err:#}"));
+                return false;
+            }
         };
         let Some(mut profile) = profiles.into_iter().find(|profile| profile.name == connection) else {
-            return self.report(Severity::Error, i18n::text_with("keys.identity_unknown", &[("name", connection)]));
+            self.report(Severity::Error, i18n::text_with("keys.identity_unknown", &[("name", connection)]));
+            return false;
         };
-        let uses_key_files = self
+        let form = self
             .host
             .protocols
             .iter()
             .find(|protocol| protocol.id() == profile.protocol)
-            .is_some_and(|protocol| protocol.connection_form().option(IDENTITY_FILE).is_some());
-        if !uses_key_files {
-            return self.report(Severity::Error, i18n::text_with("keys.identity_unsupported", &[("name", connection)]));
+            .map(|protocol| protocol.connection_form());
+        if !form.is_some_and(|form| changes.iter().all(|(option, _)| form.option(option).is_some())) {
+            self.report(Severity::Error, i18n::text_with("keys.identity_unsupported", &[("name", connection)]));
+            return false;
         }
-        let shown = path.clone().unwrap_or_default();
-        match path {
-            Some(path) => profile.options.insert(IDENTITY_FILE.to_string(), path),
-            None => profile.options.remove(IDENTITY_FILE),
-        };
+        for (option, value) in changes {
+            match value {
+                Some(value) => profile.options.insert(option.to_string(), value.clone()),
+                None => profile.options.remove(*option),
+            };
+        }
         if let Err(err) = store::save(&self.host.paths, &profile) {
-            return self.report(Severity::Error, format!("{err:#}"));
+            self.report(Severity::Error, format!("{err:#}"));
+            return false;
         }
         self.list_profiles();
-        let key = if shown.is_empty() { "keys.identity_cleared" } else { "keys.identity_set" };
-        self.info(i18n::text_with(key, &[("name", connection), ("path", &shown)]));
+        true
     }
 
     pub(crate) fn list_authorized_keys(&self, connection: String) {

@@ -444,6 +444,9 @@ impl Engine {
             }
             Command::ImportKey { path, name, passphrase } => self.import_key(path, name, passphrase),
             Command::SetConnectionIdentity { connection, path } => self.set_connection_identity(&connection, path),
+            Command::SetConnectionCertificate { connection, identity_file, certificate_file } => {
+                self.set_connection_certificate(&connection, identity_file, certificate_file)
+            }
             Command::InstallKey { connection, public_line } => self.install_key(connection, public_line),
             Command::ListAuthorizedKeys { connection } => self.list_authorized_keys(connection),
             Command::RemoveAuthorizedKey { connection, fingerprint } => {
