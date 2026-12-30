@@ -1,0 +1,18 @@
+# One version and one tag (vX.Y.Z) for the whole repository. Run through .github/workflows/release.yml.
+[workspace]
+changelog_update = false
+git_tag_enable = false
+git_release_enable = false
+
+[[package]]
+name = "porthmos-lfs"
+version_group = "repo"
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+changelog_update = true
+changelog_path = "./CHANGELOG.md"
+changelog_include = ["porthmos-vfs"]
+
+[[package]]
+name = "porthmos-vfs"
+version_group = "repo"
