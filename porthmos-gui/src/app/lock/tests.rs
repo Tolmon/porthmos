@@ -161,3 +161,22 @@ fn turning_the_lock_off_and_changing_the_time_are_written_to_the_file() {
     assert!(!harness.app.gui_settings().lock.enabled);
     assert_eq!(harness.app.gui_settings().lock.idle_minutes, 60);
 }
+
+#[test]
+fn the_wait_after_wrong_tries_is_still_there_after_a_restart() {
+    let mut harness = locked_harness();
+    let state = harness.scratch().to_path_buf();
+    harness.app.set_state_dir(state.clone());
+    for _ in 0..3 {
+        harness.press(Message::LockChecked(Check::Wrong));
+    }
+
+    let mut restarted = locked_harness();
+    restarted.app.set_state_dir(state.clone());
+    restarted.press(Message::LockTyped("1234".to_string()));
+    restarted.press(Message::LockSubmitted);
+
+    assert!(restarted.app.locked());
+    assert!(restarted.app.lock_state().error.as_deref().is_some_and(|text| text.contains("5") || text.contains("4")));
+    assert!(!restarted.app.lock_state().checking, "nothing is compared while the wait runs");
+}
