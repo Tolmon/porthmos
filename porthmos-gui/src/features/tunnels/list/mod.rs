@@ -13,7 +13,7 @@ use crate::theme::Palette;
 use crate::view::button::{command_button, compact_button, hinted, hinted_if, icon_button};
 use crate::view::file_list::CELL_WIDTH;
 use crate::view::text_fit::fit;
-use crate::view::{bold_label, dot, label, scroll, wrapped_label};
+use crate::view::{bold_label, dot, empty_state_with, label, scroll};
 use porthmos_ui::spacing::{MD, SM, XS};
 
 const STATE_WIDTH: f32 = 144.0;
@@ -217,13 +217,8 @@ pub fn controls<'a>(palette: &Palette) -> Vec<Element<'a, Message>> {
 pub fn view<'a>(state: &'a TunnelsState, width: f32, palette: &Palette) -> Element<'a, Message> {
     let rows = &state.rows;
     let body: Element<Message> = if rows.is_empty() {
-        container(wrapped_label(i18n::text("gui.tunnels.empty"), palette.fg_dim).center())
-            .padding([0.0, MD])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into()
+        let text = i18n::text("gui.tunnels.empty");
+        empty_state_with(text, tr("New tunnel\u{2026}"), Message::FormRequested(None), palette)
     } else {
         let mut list = column![];
         for info in rows {

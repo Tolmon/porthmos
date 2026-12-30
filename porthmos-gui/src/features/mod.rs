@@ -36,6 +36,8 @@ pub enum Effect<Modal> {
     Notice(Severity, String),
     /// Switch the main area to the page of a feature.
     Show(FeatureId),
+    /// Switch the main area to the saved connections.
+    ShowConnections,
     Modal(Modal),
     /// Press the accept button of the dialog in front.
     AcceptModal,
@@ -58,6 +60,10 @@ impl<'a, Modal> Shell<'a, Modal> {
         self.effects.push(Effect::Show(feature));
     }
 
+    pub fn show_connections(&mut self) {
+        self.effects.push(Effect::ShowConnections);
+    }
+
     pub fn modal(&mut self, modal: Modal) {
         self.effects.push(Effect::Modal(modal));
     }
@@ -73,6 +79,7 @@ impl<'a, Modal> Shell<'a, Modal> {
                 Effect::Command(command) => Effect::Command(command),
                 Effect::Notice(severity, text) => Effect::Notice(severity, text),
                 Effect::Show(feature) => Effect::Show(feature),
+                Effect::ShowConnections => Effect::ShowConnections,
                 Effect::Modal(modal) => Effect::Modal(wrap(modal)),
                 Effect::AcceptModal => Effect::AcceptModal,
             })

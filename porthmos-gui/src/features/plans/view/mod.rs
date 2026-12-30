@@ -10,7 +10,7 @@ use porthmos_ui::spacing::{LG, MD, SM, XS};
 use super::{Chosen, Message, Plans};
 use crate::theme::Palette;
 use crate::view::button::{Look, compact_button, text_button};
-use crate::view::{bold_label, filled, label, scroll, wrapped_label};
+use crate::view::{bold_label, empty_state_with, filled, label, scroll, wrapped_label};
 
 const BAR_HEIGHT: f32 = 6.0;
 
@@ -265,7 +265,8 @@ fn undo_review<'a>(chosen: &'a Chosen, state: &PlanState, palette: &Palette) -> 
 
 fn choice<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
     if plans.connections.is_empty() {
-        return wrapped_label(word("connect_first"), palette.fg_dim).into();
+        let text = word("connect_first");
+        return empty_state_with(text, tr("Show connections"), Message::Connections, palette);
     }
     let servers = pick_list(plans.connections.clone(), plans.connection.clone(), Message::Connection)
         .style(crate::view::dropdown::style(palette))

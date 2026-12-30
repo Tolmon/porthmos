@@ -109,13 +109,11 @@ fn snippet_row<'a>(snippet: &'a Snippet, palette: &Palette) -> Element<'a, Messa
 
 fn list<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
     let state = app.snippets();
-    let message = if state.rows.is_empty() {
-        Some(i18n::text("gui.snippets.empty"))
-    } else if state.visible().is_empty() {
-        Some(i18n::text("gui.snippets.no_match"))
-    } else {
-        None
-    };
+    if state.rows.is_empty() {
+        let text = i18n::text("gui.snippets.empty");
+        return super::empty_state_with(text, tr("New snippet\u{2026}"), Message::SnippetFormRequested(None), palette);
+    }
+    let message = if state.visible().is_empty() { Some(i18n::text("gui.snippets.no_match")) } else { None };
     if let Some(message) = message {
         return super::empty_state(message, palette);
     }
