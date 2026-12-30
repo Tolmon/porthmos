@@ -736,7 +736,10 @@ impl Engine {
             *bound.decline_note.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason);
         }
         // Placed before the answer goes out, because the command may start the moment it does.
-        let given = sudo_password.filter(|password| answer != CardAnswer::Decline && !password.as_str().is_empty());
+        let given = sudo_password
+            .filter(|password| answer != CardAnswer::Decline && !password.as_str().is_empty())
+            .zip(bound.cards.command(card))
+            .map(|(password, command)| super::host::sudo::Approved { command, password });
         let place = |value| *bound.sudo_password.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = value;
         place(given);
         let Some(remember) = bound.cards.answer(card, answer) else {
