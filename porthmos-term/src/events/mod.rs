@@ -13,6 +13,7 @@ pub struct WorkingDirectory {
 
 /// Something the program did that the screen does not show.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TerminalEvent {
     /// The bell rang.
     Bell,

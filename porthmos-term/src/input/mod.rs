@@ -28,6 +28,7 @@ impl Modifiers {
 
 /// A key to encode with [`encode_key`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Key {
     /// A character key, with the character it types.
     Char(char),
@@ -147,6 +148,7 @@ pub fn encode_key(key: Key, modifiers: Modifiers, modes: Modes) -> Option<Vec<u8
 
 /// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MouseButton {
     /// The left button.
     Left,
