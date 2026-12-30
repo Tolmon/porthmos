@@ -21,6 +21,7 @@ keyring = ["porthmos-connections/keyring"]
 
 [dependencies]
 porthmos-exec.workspace = true
+porthmos-copy.workspace = true
 porthmos-protocol.workspace = true
 async-trait.workspace = true
 anyhow.workspace = true

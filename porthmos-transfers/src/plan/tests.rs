@@ -736,3 +736,72 @@ async fn a_file_and_a_folder_that_clean_to_the_same_name_are_kept_apart() {
     destinations.sort();
     assert_eq!(destinations, ["/dst/p/a_b (1)", "/dst/p/a_b/x.txt"]);
 }
+
+fn entry(path: &str, name: &str, is_dir: bool) -> Entry {
+    Entry { name: name.to_string(), path: VfsPath::from(path), is_dir, ..Default::default() }
+}
+
+#[tokio::test]
+async fn a_listed_name_that_leads_elsewhere_is_refused_and_nothing_is_written_outside() {
+    let dir = tempfile::tempdir().unwrap();
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    let absolute = dir.path().join("absolute");
+    for name in ["../../escaped", "..", absolute.to_str().unwrap()] {
+        let remote = FakeFs::new();
+        remote.file(VfsPath::from_segments(true, ["logs", name]), b"x", None);
+
+        let planned = plan_copy(
+            &remote,
+            &local(),
+            vec![entry("/logs", "logs", true)],
+            &from_os_path(&downloads),
+            &AtomicBool::new(false),
+        )
+        .await;
+
+        assert!(planned.is_err(), "{name}");
+    }
+    for is_dir in [false, true] {
+        let planned = plan_copy(
+            &FakeFs::new(),
+            &local(),
+            vec![entry("/x", "../x", is_dir)],
+            &from_os_path(&downloads),
+            &AtomicBool::new(false),
+        )
+        .await;
+
+        assert!(planned.is_err(), "selected entry, folder: {is_dir}");
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_download_does_not_go_through_a_link_already_in_the_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let (downloads, elsewhere) = (dir.path().join("downloads"), dir.path().join("elsewhere"));
+    std::fs::create_dir_all(downloads.join("logs")).unwrap();
+    std::fs::create_dir(&elsewhere).unwrap();
+    let remote = FakeFs::new();
+    remote.file("/logs/sub/file", b"x", None);
+    let download = async || {
+        plan_download(
+            &remote,
+            &local(),
+            vec![entry("/logs", "logs", true)],
+            &from_os_path(&downloads),
+            &AtomicBool::new(false),
+        )
+        .await
+    };
+
+    symlink(&elsewhere, downloads.join("logs/sub")).unwrap();
+    assert!(download().await.is_err(), "linked folder");
+
+    std::fs::remove_file(downloads.join("logs/sub")).unwrap();
+    std::fs::create_dir(downloads.join("logs/sub")).unwrap();
+    symlink(elsewhere.join("target"), downloads.join("logs/sub/file.part")).unwrap();
+    assert!(download().await.is_err(), "linked part file");
+}

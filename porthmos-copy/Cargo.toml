@@ -11,6 +11,7 @@ repository.workspace = true
 porthmos-i18n.workspace = true
 porthmos-vfs.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 porthmos-vfs = { workspace = true, features = ["testing"] }

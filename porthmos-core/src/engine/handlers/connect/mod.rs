@@ -127,7 +127,13 @@ impl Engine {
         let name = entry.name.clone();
         self.book.sessions.insert(
             session,
-            LiveSession { name: name.clone(), entry, protocol, fs: connected.fs, exec: connected.exec },
+            LiveSession {
+                name: name.clone(),
+                entry,
+                protocol,
+                fs: porthmos_copy::contained(connected.fs),
+                exec: connected.exec,
+            },
         );
         let shell_available = self.shell_target(session).is_some_and(|target| {
             self.book.sessions[&session].protocol.shell_command(&target, &self.host.env).is_some()

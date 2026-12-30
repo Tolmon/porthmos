@@ -85,8 +85,16 @@ impl Transfers {
             let planned = async {
                 let (entries, skipped_selected) =
                     if moving { without_symlinks(source.as_ref(), entries).await? } else { (entries, 0) };
-                let outcome =
-                    crate::plan::plan_copy(source.as_ref(), destination.as_ref(), entries, &dest_dir, &cancel).await?;
+                let plan = match direction {
+                    Direction::Download => {
+                        crate::plan::plan_download(source.as_ref(), destination.as_ref(), entries, &dest_dir, &cancel)
+                            .await
+                    }
+                    Direction::Upload => {
+                        crate::plan::plan_copy(source.as_ref(), destination.as_ref(), entries, &dest_dir, &cancel).await
+                    }
+                };
+                let outcome = plan?;
                 Ok::<_, ProtocolError>((outcome, skipped_selected))
             }
             .await;

@@ -12,6 +12,7 @@ impl Engine {
             return;
         };
         let (entry, protocol) = (live.entry.clone(), live.protocol.clone());
+        let fs = porthmos_copy::contained(fs);
         let child = self.book.allocate_id();
         self.book.container_sessions.insert(child, parent);
         self.book.container_names.insert(name.clone());

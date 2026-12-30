@@ -191,3 +191,11 @@ fn paths_are_the_expected_names_under_the_root_in_order() {
 
     assert_eq!(staging.paths(), vec![staging.root().join("z"), staging.root().join("a")]);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_dragged_name_that_windows_reads_as_a_drive_stays_inside_the_staging_folder() {
+    let parent = tempfile::tempdir().unwrap();
+    let staging = staging_with(parent.path(), &["C:outside"]);
+    assert_eq!(staging.paths(), [staging.root().join("C_outside")]);
+}

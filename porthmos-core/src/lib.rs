@@ -98,8 +98,8 @@ pub use porthmos_protocol::{
 };
 pub use porthmos_provider::{CHATGPT_USAGE_URL, Locality, ModelInfo, ProviderId, ProviderKind, Usage};
 pub use porthmos_vfs::{
-    DirItem, Entry, Environment, ErrorKind, FileKind, FileSystem, Metadata, ProtocolError, SearchEvent, SearchQuery,
-    ShellInvocation, ShellSize, ShellStream, VfsPath, glob_match,
+    DirItem, Entry, Environment, ErrorKind, FileKind, FileSystem, Metadata, NameRules, ProtocolError, SearchEvent,
+    SearchQuery, ShellInvocation, ShellSize, ShellStream, VfsPath, glob_match,
 };
 pub use profiles::{EnvironmentTier, ServerColor};
 pub use protocol_info::ProtocolInfo;
