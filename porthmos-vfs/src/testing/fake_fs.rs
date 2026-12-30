@@ -97,6 +97,7 @@ fn not_found(path: &VfsPath) -> ProtocolError {
     ProtocolError::new(ErrorKind::NotFound, format!("No such file: {}", path))
 }
 
+/// An in-memory [`FileSystem`] with switches for failures. Times are in seconds since 1970.
 #[derive(Clone)]
 pub struct FakeFs {
     tree: Arc<Mutex<Tree>>,
@@ -120,6 +121,7 @@ impl Default for FakeFs {
 }
 
 impl FakeFs {
+    /// A file system with an empty `/home/user`.
     pub fn new() -> Self {
         let fs = Self {
             tree: Arc::default(),
@@ -139,78 +141,94 @@ impl FakeFs {
         fs
     }
 
+    /// Adds terminals that echo what is written.
     pub fn with_shell(mut self) -> Self {
         self.shell_sizes = Some(Arc::default());
         self
     }
 
+    /// Adds port forwarding.
     pub fn with_forwarder(mut self, forwarder: Arc<dyn PortForwarder>) -> Self {
         self.forwarder = Some(forwarder);
         self
     }
 
+    /// The sizes shells were resized to.
     pub fn shell_sizes(&self) -> Vec<ShellSize> {
         self.shell_sizes.as_ref().map(|sizes| sizes.lock().unwrap().clone()).unwrap_or_default()
     }
 
+    /// The commands opened in terminals.
     pub fn shell_commands(&self) -> Vec<String> {
         self.shell_commands.lock().unwrap().clone()
     }
 
+    /// Makes `stat` of `path` fail with permission denied.
     pub fn denying_stat(&self, path: impl Into<VfsPath>) -> &Self {
         self.tree.lock().unwrap().denied_stats.insert(path.into());
         self
     }
 
+    /// Makes `stat` of `path` never return.
     pub fn hanging_stat(&self, path: impl Into<VfsPath>) -> &Self {
         self.tree.lock().unwrap().hanging_stats.insert(path.into());
         self
     }
 
+    /// How many clones of this file system are alive.
     pub fn handles(&self) -> usize {
         Arc::strong_count(&self.tree)
     }
 
+    /// Sets the server description.
     pub fn with_server_info(&self, text: &str) -> &Self {
         self.tree.lock().unwrap().server_info = Some(text.to_string());
         self
     }
 
+    /// Sets the reported free space.
     pub fn with_free_space(&self, bytes: u64) -> &Self {
         self.tree.lock().unwrap().free_space = Some(bytes);
         self
     }
 
+    /// Makes `free_space` fail.
     pub fn fail_free_space(&self) -> &Self {
         self.tree.lock().unwrap().failing_free_space = true;
         self
     }
 
+    /// Makes it report a connection state.
     pub fn holding_connection(mut self) -> Self {
         self.holds_connection = true;
         self
     }
 
+    /// Reports the connection as lost.
     pub fn lose_connection(&self) -> &Self {
         self.tree.lock().unwrap().connection_lost = true;
         self
     }
 
+    /// Reports the connection as alive again.
     pub fn restore_connection(&self) -> &Self {
         self.tree.lock().unwrap().connection_lost = false;
         self
     }
 
+    /// Makes `free_space` never return.
     pub fn hanging_free_space(&self) -> &Self {
         self.tree.lock().unwrap().hanging_free_space = true;
         self
     }
 
+    /// Sets the owner and group of `path`.
     pub fn with_owner(&self, path: impl Into<VfsPath>, owner: &str, group: &str) -> &Self {
         self.tree.lock().unwrap().owners.insert(path.into(), (owner.to_string(), group.to_string()));
         self
     }
 
+    /// Adds a folder and its parents.
     pub fn dir(&self, path: impl Into<VfsPath>) -> &Self {
         let path = path.into();
         let mut tree = self.tree.lock().unwrap();
@@ -219,6 +237,7 @@ impl FakeFs {
         self
     }
 
+    /// Adds a file and its parent folders.
     pub fn file(&self, path: impl Into<VfsPath>, data: &[u8], modified: Option<u64>) -> &Self {
         let path = path.into();
         let mut tree = self.tree.lock().unwrap();
@@ -227,6 +246,7 @@ impl FakeFs {
         self
     }
 
+    /// Adds a file with permission bits.
     pub fn file_with_mode(&self, path: impl Into<VfsPath>, data: &[u8], modified: Option<u64>, mode: u32) -> &Self {
         let path = path.into();
         let mut tree = self.tree.lock().unwrap();
@@ -235,6 +255,7 @@ impl FakeFs {
         self
     }
 
+    /// The permission bits of `path`.
     pub fn mode_of(&self, path: impl Into<VfsPath>) -> Option<u32> {
         let path = path.into();
         let tree = self.tree.lock().unwrap();
@@ -245,26 +266,31 @@ impl FakeFs {
         }
     }
 
+    /// Makes changing the permissions of `path` fail.
     pub fn refuse_permissions(&self, path: impl Into<VfsPath>) -> &Self {
         self.tree.lock().unwrap().refused_permissions.insert(path.into());
         self
     }
 
+    /// Makes deleting `path` fail.
     pub fn refusing_delete(&self, path: impl Into<VfsPath>) -> &Self {
         self.tree.lock().unwrap().refused_deletes.insert(path.into());
         self
     }
 
+    /// Makes `remove_dir` unsupported.
     pub fn without_remove_dir(mut self) -> Self {
         self.remove_dir_support = false;
         self
     }
 
+    /// Sets whether permissions can be changed.
     pub fn with_permission_support(mut self, supported: bool) -> Self {
         self.permission_support = supported;
         self
     }
 
+    /// Adds a symbolic link.
     pub fn symlink(&self, path: impl Into<VfsPath>, target: impl Into<VfsPath>) -> &Self {
         let path = path.into();
         let mut tree = self.tree.lock().unwrap();
@@ -273,64 +299,77 @@ impl FakeFs {
         self
     }
 
+    /// Makes reading the folder fail with permission denied.
     pub fn fail_read_dir(&self, path: impl Into<VfsPath>) -> &Self {
         self.fail_read_dir_with(path, ErrorKind::PermissionDenied)
     }
 
+    /// Makes reading the folder fail with `kind`.
     pub fn fail_read_dir_with(&self, path: impl Into<VfsPath>, kind: ErrorKind) -> &Self {
         self.tree.lock().unwrap().failing_read_dirs.insert(path.into(), kind);
         self
     }
 
+    /// Makes reading `path` stall after `after` bytes.
     pub fn hanging_reads(&self, path: impl Into<VfsPath>, after: usize) -> &Self {
         self.tree.lock().unwrap().hanging_reads.insert(path.into(), after);
         self
     }
 
+    /// Makes opening `path` for reading fail.
     pub fn deny_open(&self, path: impl Into<VfsPath>) -> &Self {
         self.tree.lock().unwrap().unopenable.insert(path.into());
         self
     }
 
+    /// Makes reads of `path` fail after it opens.
     pub fn fail_reads(&self, path: impl Into<VfsPath>) -> &Self {
         self.tree.lock().unwrap().failing_reads.insert(path.into());
         self
     }
 
+    /// The sizes announced to `open_write_sized`.
     pub fn written_sizes(&self) -> Vec<(VfsPath, u64)> {
         self.tree.lock().unwrap().written_sizes.clone()
     }
 
+    /// Makes finishing a write to `path` fail.
     pub fn fail_shutdown(&self, path: impl Into<VfsPath>) -> &Self {
         self.tree.lock().unwrap().failing_shutdowns.insert(path.into());
         self
     }
 
+    /// Makes `home` fail.
     pub fn fail_home(&self) -> &Self {
         self.tree.lock().unwrap().failing_home = true;
         self
     }
 
+    /// Sets the resume backoff.
     pub fn with_resume_backoff(mut self, bytes: u64) -> Self {
         self.resume_backoff = bytes;
         self
     }
 
+    /// Sets the name rules.
     pub fn with_name_rules(mut self, rules: NameRules) -> Self {
         self.name_rules = rules;
         self
     }
 
+    /// Sets whether modification times can be set.
     pub fn with_time_support(mut self, supported: bool) -> Self {
         self.time_support = supported;
         self
     }
 
+    /// Sets the time resolution.
     pub fn with_time_resolution(mut self, seconds: u64) -> Self {
         self.time_resolution = seconds;
         self
     }
 
+    /// The modification time of the file at `path`.
     pub fn modified_of(&self, path: impl Into<VfsPath>) -> Option<u64> {
         match self.tree.lock().unwrap().nodes.get(&path.into() as &VfsPath) {
             Some(Node::File { modified, .. }) => *modified,
@@ -338,6 +377,7 @@ impl FakeFs {
         }
     }
 
+    /// Sets the home folder, creating it.
     pub fn with_home(mut self, home: impl Into<VfsPath>) -> Self {
         let home = home.into();
         self.dir(&home);
@@ -345,6 +385,7 @@ impl FakeFs {
         self
     }
 
+    /// The content of the file at `path`.
     pub fn contents(&self, path: impl Into<VfsPath>) -> Option<Vec<u8>> {
         match self.tree.lock().unwrap().nodes.get(&path.into() as &VfsPath) {
             Some(Node::File { data, .. }) => Some(data.clone()),
@@ -352,6 +393,7 @@ impl FakeFs {
         }
     }
 
+    /// Whether anything is at `path`.
     pub fn exists(&self, path: impl Into<VfsPath>) -> bool {
         self.tree.lock().unwrap().nodes.contains_key(&path.into() as &VfsPath)
     }

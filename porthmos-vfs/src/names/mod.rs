@@ -4,18 +4,26 @@ const RESERVED_STEMS: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 const FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 const REPLACEMENT: char = '_';
 
+/// Which file names a backend accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NameRules {
+    /// Any name.
     #[default]
     Permissive,
+    /// Names Windows accepts; case is ignored.
     Windows,
 }
 
+/// Why a name is refused. `Display` completes the sentence "the name …".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NameProblem {
+    /// The name is empty.
     Empty,
+    /// The name has a character that is not allowed.
     ForbiddenCharacter(char),
+    /// The name belongs to a device, such as `CON`.
     ReservedDeviceName(String),
+    /// The name ends with a dot or a space.
     TrailingDotOrSpace,
 }
 
@@ -44,6 +52,7 @@ fn is_reserved_device(name: &str) -> bool {
 }
 
 impl NameRules {
+    /// What is wrong with `name`, if anything.
     pub fn problem(self, name: &str) -> Option<NameProblem> {
         match self {
             NameRules::Permissive => None,
@@ -62,6 +71,7 @@ impl NameRules {
         }
     }
 
+    /// `name` changed as little as needed to be accepted.
     pub fn sanitize(self, name: &str) -> String {
         match self {
             NameRules::Permissive => name.to_string(),
@@ -77,6 +87,7 @@ impl NameRules {
         }
     }
 
+    /// The form of `name` to compare by: equal results mean the same file.
     pub fn fold(self, name: &str) -> String {
         match self {
             NameRules::Permissive => name.to_string(),
@@ -84,6 +95,7 @@ impl NameRules {
         }
     }
 
+    /// Whether names differing only in case are different files.
     pub fn is_case_sensitive(self) -> bool {
         self == NameRules::Permissive
     }

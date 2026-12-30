@@ -5,11 +5,16 @@ use crate::{FileKind, Metadata};
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const SECONDS_PER_DAY: i64 = 86_400;
 
+/// One line of a long listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
+    /// The name, as printed.
     pub name: String,
+    /// Kind, size, time and permissions.
     pub metadata: Metadata,
+    /// The owner, as printed.
     pub owner: String,
+    /// The group, as printed.
     pub group: String,
 }
 
@@ -103,6 +108,7 @@ fn fields(line: &str) -> Vec<(usize, &str)> {
     found
 }
 
+/// Parses one line; `now` (seconds since 1970) supplies the year of recent dates.
 pub fn parse_line(line: &str, now: u64) -> Option<Line> {
     let words = fields(line);
     let mode = words.first()?.1;
@@ -132,6 +138,7 @@ pub fn parse_line(line: &str, now: u64) -> Option<Line> {
     Some(Line { name, metadata, owner: words.get(2)?.1.to_string(), group: words.get(3)?.1.to_string() })
 }
 
+/// The free bytes in `df -Pk` output.
 pub fn parse_free_space(output: &str) -> Option<u64> {
     output.lines().find_map(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -147,6 +154,7 @@ pub fn parse_free_space(output: &str) -> Option<u64> {
     })
 }
 
+/// Parses a whole listing, leaving out `.` and `..`.
 pub fn parse(output: &str, now: u64) -> Vec<Line> {
     output
         .lines()

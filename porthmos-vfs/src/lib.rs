@@ -12,6 +12,8 @@
 //! }
 //! ```
 
+#![warn(missing_docs)]
+
 mod entry;
 mod environment;
 mod error;
@@ -19,12 +21,16 @@ mod forward;
 mod fs;
 mod names;
 mod path;
+/// Shell commands and listing parsers for backends that reach files through a POSIX shell.
 pub mod posix;
 mod quote;
+/// Searching a tree by file name.
 pub mod search;
 mod server_text;
 mod shell;
 
+/// The traits here are `async`; use this attribute to implement them, so that your version of
+/// `async-trait` cannot drift from the one the traits were declared with.
 pub use async_trait::async_trait;
 pub use entry::{Entry, FileKind, Metadata, PART_SUFFIX};
 pub use environment::{Environment, ShellInvocation};
@@ -39,5 +45,6 @@ pub use search::{
 };
 pub use server_text::{SERVER_INFO_CELLS, clean_server_text};
 pub use shell::{Shell, ShellSize, ShellStream};
+/// Fake backends for tests.
 #[cfg(feature = "testing")]
 pub mod testing;

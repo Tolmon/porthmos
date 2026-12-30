@@ -23,6 +23,7 @@ struct State {
 
 type Shared = Arc<Mutex<State>>;
 
+/// A [`PortForwarder`] that only listens, for testing remote forwards.
 pub struct FakeRemote {
     state: Shared,
 }
@@ -43,6 +44,7 @@ impl ListenerCloser for Closer {
 }
 
 impl FakeRemote {
+    /// A remote with nothing listening.
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             state: Arc::new(Mutex::new(State {
@@ -59,6 +61,7 @@ impl FakeRemote {
         locked(&self.state)
     }
 
+    /// Delivers a connection to the current listener.
     pub fn push(&self, stream: ForwardStream, origin: &str) {
         let sender = self.state().sender.clone();
         if let Some(sender) = sender {
@@ -66,22 +69,27 @@ impl FakeRemote {
         }
     }
 
+    /// Ends the stream of incoming connections.
     pub fn end_incoming(&self) {
         self.state().sender = None;
     }
 
+    /// Whether the listener was closed.
     pub fn closed(&self) -> bool {
         self.state().closed
     }
 
+    /// The addresses asked to listen on.
     pub fn requests(&self) -> Vec<(IpAddr, u16)> {
         self.state().requests.clone()
     }
 
+    /// Makes later `listen` calls fail with `message`.
     pub fn refuse_with(&self, message: &str) {
         self.state().refusal = Some(message.to_string());
     }
 
+    /// Sets the port given when 0 is asked for.
     pub fn allocate(&self, port: u16) {
         self.state().allocated = port;
     }
