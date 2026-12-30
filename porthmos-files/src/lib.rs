@@ -1,5 +1,5 @@
 //! File browsing without a UI: the engine feature that serves a panel, its bookmarks, what a file looks like when
-//! previewed, compared or edited, and what is said before deleting or about its properties.
+//! previewed, compared or edited, how two folders differ, and what is said before deleting or about its properties.
 
 use porthmos_i18n as i18n;
 
@@ -8,6 +8,7 @@ pub mod delete_prompt;
 pub mod diff;
 pub mod edit;
 pub mod feature;
+pub mod folder_compare;
 pub mod listing;
 pub mod path_completion;
 pub mod path_text;
