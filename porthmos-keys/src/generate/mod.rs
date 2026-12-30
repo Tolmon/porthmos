@@ -6,6 +6,7 @@ use crate::KeyError;
 
 /// The type and size of a key to generate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeyKind {
     /// Ed25519.
     Ed25519,

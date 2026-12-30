@@ -11,6 +11,7 @@ const FOREIGN_PEM_MARKERS: [&str; 3] = ["BEGIN RSA PRIVATE KEY", "BEGIN EC PRIVA
 
 /// Why [`convert`] refused a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ImportError {
     /// The file is larger than [`MAX_IMPORT_BYTES`].
     TooLarge,
@@ -23,6 +24,20 @@ pub enum ImportError {
     /// The passphrase does not open the PuTTY key.
     WrongPassphrase,
 }
+
+impl std::fmt::Display for ImportError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            ImportError::TooLarge => "the key file is too large",
+            ImportError::NotAKey => "not a readable private key",
+            ImportError::UnsupportedFormat => "PEM private keys are not supported",
+            ImportError::NeedsPassphrase => "the key needs a passphrase",
+            ImportError::WrongPassphrase => "wrong passphrase",
+        })
+    }
+}
+
+impl std::error::Error for ImportError {}
 
 /// A private key converted to OpenSSH format. Its `Debug` form leaves the private key out.
 pub struct Imported {

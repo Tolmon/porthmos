@@ -41,6 +41,7 @@ pub struct LocalKey {
 
 /// Why a key pair was not saved.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum SaveError {
     /// The file name is not allowed.
     Name(NameProblem),
@@ -60,7 +61,14 @@ impl std::fmt::Display for SaveError {
     }
 }
 
-impl std::error::Error for SaveError {}
+impl std::error::Error for SaveError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            SaveError::Io(err) => Some(err),
+            SaveError::Name(_) | SaveError::Exists(_) => None,
+        }
+    }
+}
 
 impl From<io::Error> for SaveError {
     fn from(err: io::Error) -> Self {
@@ -174,19 +182,30 @@ pub fn save_pair(directory: &Path, name: &str, private_text: &str, public_line: 
             return Err(SaveError::Exists(path.clone()));
         }
     }
-    let mut private = create_private(&private_path).map_err(|err| exists_or(err, &private_path))?;
-    let written = private.write_all(private_text.as_bytes()).and_then(|()| private.sync_all());
-    let public = written.and_then(|()| {
-        let mut public = create_public(&public_path)?;
-        public.write_all(public_line.as_bytes())?;
-        public.write_all(b"\n")
-    });
-    if let Err(err) = public {
-        let _ = fs::remove_file(&private_path);
-        let _ = fs::remove_file(&public_path);
-        return Err(SaveError::Io(err));
-    }
+    write_new_pair(&private_path, &public_path, private_text, public_line)?;
     Ok(private_path)
+}
+
+/// Creates both files. On failure it removes only the ones it created, never one that was already there.
+fn write_new_pair(
+    private_path: &Path, public_path: &Path, private_text: &str, public_line: &str,
+) -> Result<(), SaveError> {
+    let mut private = create_private(private_path).map_err(|err| exists_or(err, private_path))?;
+    let written =
+        private.write_all(private_text.as_bytes()).and_then(|()| private.sync_all()).map_err(SaveError::Io).and_then(
+            |()| {
+                let mut public = create_public(public_path).map_err(|err| exists_or(err, public_path))?;
+                let line = public.write_all(public_line.as_bytes()).and_then(|()| public.write_all(b"\n"));
+                line.map_err(|err| {
+                    let _ = fs::remove_file(public_path);
+                    SaveError::Io(err)
+                })
+            },
+        );
+    if written.is_err() {
+        let _ = fs::remove_file(private_path);
+    }
+    written
 }
 
 fn exists_or(err: io::Error, path: &Path) -> SaveError {
