@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Porthmos
+Comment=Connect to servers and move files
+Exec=porthmos-gui
+Icon=porthmos-gui
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=sftp;ftp;ssh;scp;s3;webdav;
+StartupWMClass=porthmos-gui

@@ -156,6 +156,22 @@ jobs:
           --license LICENSE
           ${{ needs.plan.outputs.product == 'gui' && '--icon assets/icon/porthmos.svg' || '' }}
           --out dist
+      # Kept out of dist-* so that nothing publishes them until package hosting and signing are decided.
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        env:
+          PROGRAM: ${{ needs.plan.outputs.program }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq rpm > /dev/null
+          target=${{ matrix.target }}
+          bash scripts/release/linux-packages.sh "target/$target/release/$PROGRAM" "$VERSION" "${target%%-*}" packages
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: packages-${{ matrix.target }}
+          path: packages/*
+          if-no-files-found: error
       - name: Windows installer
         if: matrix.exe == '.exe' && needs.plan.outputs.product == 'gui'
         shell: pwsh

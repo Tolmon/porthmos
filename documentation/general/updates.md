@@ -23,6 +23,28 @@ file beside the program (`installer`), and Settings > Updates shows it. A packag
 ships that file with `package` in it, which makes Porthmos leave updating to the
 package manager wherever the program is. A copy without the file is portable.
 
+### Linux packages
+
+The `.deb` and `.rpm` packages install the program in `/usr/lib/porthmos`, link it
+from `/usr/bin` and add a menu entry. They are not published yet and there is no
+package repository, so a newer version is installed by hand with the same
+command:
+
+```sh
+sudo apt install ./porthmos-gui_<version>_amd64.deb   # Debian, Ubuntu
+sudo dnf install ./porthmos-gui-<version>-1.x86_64.rpm   # Fedora
+```
+
+They need glibc 2.35 or newer (Debian 12, Ubuntu 22.04, current Fedora). A copy
+that `install.sh` put in your home folder comes first on `PATH` and in the
+applications menu; remove it with `uninstall.sh` when you switch to a package.
+
+To build them from a release build, with `dpkg-deb` and `rpmbuild` installed:
+
+```sh
+scripts/release/linux-packages.sh target/release/porthmos-gui <version> x86_64 dist
+```
+
 Set `mode` in the `[update]` table of `config.toml`: `"auto"` (the default),
 `"notify"` (show the badge, download and install nothing) or `"off"` (never
 check). `interval_hours` sets how often it checks. "Check for updates" in the

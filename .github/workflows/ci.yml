@@ -203,6 +203,26 @@ jobs:
           ./installer/build.ps1 -Exe target\debug\porthmos-gui.exe -Version $version -Out dist-installer
           ./installer/check.ps1 -Setup "dist-installer\porthmos-gui-$version-setup.exe" -Version $version
 
+  linux-packages:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # The release builds on 22.04, which sets the oldest glibc the packages run on.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
+      - name: Build the packages
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq rpm > /dev/null
+          cargo build -p porthmos-gui
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' porthmos-gui/Cargo.toml)
+          bash scripts/release/linux-packages.sh target/debug/porthmos-gui "$version" x86_64 dist-linux
+      - name: Install and remove them on Debian and Fedora
+        run: sh scripts/release/test-linux-packages.sh dist-linux
+
   macos:
     # macOS runners are scarce, so it runs after the merge and on demand, not on pull requests.
     needs: changes
@@ -224,7 +244,7 @@ jobs:
   ci:
     # The one check to require. A skipped job passes; a failed or cancelled one does not.
     if: always()
-    needs: [changes, lint, test, windows-lint, windows, windows-package, macos]
+    needs: [changes, lint, test, windows-lint, windows, windows-package, linux-packages, macos]
     runs-on: ubuntu-latest
     steps:
       # Only success or skipped pass: a job no runner picked up reports neither failure nor cancelled.
