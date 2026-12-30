@@ -5,7 +5,7 @@
 
 use std::{
     collections::HashSet,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex, MutexGuard},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -40,29 +40,30 @@ pub(crate) struct Credential {
     refusal: Refusal,
 }
 
-/// `None` when the target names no certificate.
-pub(crate) fn load(target: &Target) -> Result<Option<Credential>, ProtocolError> {
+pub(crate) struct Checked {
+    pub(crate) path: PathBuf,
+    identity: PathBuf,
+    certificate: Certificate,
+    refusal: Refusal,
+}
+
+fn unusable(target: &Target, path: &Path, reason: &str) -> ProtocolError {
+    let message = format!("Can't log in to {} with the certificate {}: {reason}", target.name, path.display());
+    ProtocolError::new(ErrorKind::Auth, message)
+}
+
+/// Everything about the certificate that can be checked without the private key. `None` when the target names none.
+pub(crate) fn check(target: &Target) -> Result<Option<Checked>, ProtocolError> {
     let Some(path) = target.option("certificate_file") else {
         return Ok(None);
     };
     let home = std::env::home_dir();
     let path = identity_path(path, home.as_deref());
-    let fail = |reason: String| {
-        let message = format!("Can't log in to {} with the certificate {}: {reason}", target.name, path.display());
-        ProtocolError::new(ErrorKind::Auth, message)
-    };
+    let fail = |reason: String| unusable(target, &path, &reason);
 
     let identity = target.option("identity_file").ok_or_else(|| fail("no key file is set for it".to_string()))?;
     let identity = identity_path(identity, home.as_deref());
-    let key = PrivateKey::read_openssh_file(&identity)
-        .map_err(|err| fail(format!("can't read the key {}: {err}", identity.display())))?;
-    if key.is_encrypted() {
-        return Err(fail(format!("the key {} has a passphrase, which is not supported", identity.display())));
-    }
     let certificate = keys::load_openssh_certificate(&path).map_err(|err| fail(format!("can't read it: {err}")))?;
-    if certificate.public_key() != key.public_key().key_data() {
-        return Err(fail(format!("it belongs to another key than {}", identity.display())));
-    }
     if certificate.cert_type() != CertType::User {
         return Err(fail("it is a host certificate".to_string()));
     }
@@ -77,6 +78,23 @@ pub(crate) fn load(target: &Target) -> Result<Option<Credential>, ProtocolError>
     let refusal = (target.host.clone(), target.port, target.username.clone(), text);
     if refused().contains(&refusal) {
         return Err(fail("the server already refused it. Get a new one".to_string()));
+    }
+    Ok(Some(Checked { path, identity, certificate, refusal }))
+}
+
+/// [`check`], and the key the certificate is for.
+pub(crate) fn load(target: &Target) -> Result<Option<Credential>, ProtocolError> {
+    let Some(Checked { path, identity, certificate, refusal }) = check(target)? else {
+        return Ok(None);
+    };
+    let fail = |reason: String| unusable(target, &path, &reason);
+    let key = PrivateKey::read_openssh_file(&identity)
+        .map_err(|err| fail(format!("can't read the key {}: {err}", identity.display())))?;
+    if key.is_encrypted() {
+        return Err(fail(format!("the key {} has a passphrase, which is not supported", identity.display())));
+    }
+    if certificate.public_key() != key.public_key().key_data() {
+        return Err(fail(format!("it belongs to another key than {}", identity.display())));
     }
     Ok(Some(Credential { path, key, certificate, refusal }))
 }

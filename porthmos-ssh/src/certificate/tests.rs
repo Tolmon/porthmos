@@ -1,11 +1,12 @@
 use std::{path::Path, process::Command};
 
-use porthmos_vfs::ErrorKind;
+use porthmos_vfs::{Environment, ErrorKind};
 use tokio::net::TcpListener;
 
 use crate::{
-    Answer, Target, connect,
+    Answer, Target, connect, shell_command, test_certificate_login,
     testing::{Options, SshServer, answers},
+    try_shell_command,
 };
 
 fn keygen(args: &[&str], dir: &Path) {
@@ -69,4 +70,66 @@ async fn a_refused_certificate_is_not_offered_again_and_no_password_is_asked() {
     assert!(first.to_string().contains("refused the certificate"), "{first}");
     assert!(second.to_string().contains("already refused"), "{second}");
     assert_eq!(prompter.asked.len(), 1, "only the host key");
+}
+
+fn web() -> Target {
+    Target {
+        name: "web".to_string(),
+        host: "192.0.2.1".to_string(),
+        port: 22,
+        username: "u".to_string(),
+        password: None,
+        options: Default::default(),
+    }
+}
+
+fn arguments(invocation: porthmos_vfs::ShellInvocation) -> Vec<String> {
+    invocation.args.into_iter().map(|arg| arg.into_string().unwrap()).collect()
+}
+
+#[test]
+fn the_system_ssh_gets_a_usable_certificate() {
+    // A space and a `%` in the path, as `ssh` itself reads them.
+    let dir = tempfile::Builder::new().prefix("a %h b").tempdir().unwrap();
+    let target = certified(web(), dir.path(), "-5m:+1h");
+
+    let args = arguments(try_shell_command(&target, &Environment::default()).unwrap());
+
+    assert_eq!(args, arguments(shell_command(&target, &Environment::default())));
+    assert_eq!(args.last().unwrap(), "u@192.0.2.1");
+    let output = Command::new("ssh").args(["-F", "none", "-G"]).args(&args).output().unwrap();
+    let config = String::from_utf8(output.stdout).unwrap();
+    let certificate = dir.path().join("id-cert.pub").display().to_string().replace('%', "%%");
+    assert!(config.lines().any(|line| line == format!("certificatefile {certificate}")), "{config}");
+    assert!(config.lines().any(|line| line == "identitiesonly yes"), "{config}");
+}
+
+#[test]
+fn the_system_ssh_offers_no_key_when_the_certificate_has_expired() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = certified(web(), dir.path(), "-2h:-1h");
+
+    let error = try_shell_command(&target, &Environment::default()).unwrap_err();
+    let args = arguments(shell_command(&target, &Environment::default()));
+
+    assert!(error.to_string().contains("expired"), "{error}");
+    assert!(args.contains(&"PubkeyAuthentication=no".to_string()), "{args:?}");
+    assert!(!args.iter().any(|arg| arg.starts_with("CertificateFile")), "{args:?}");
+}
+
+#[tokio::test]
+async fn a_login_test_needs_a_certificate_and_fails_when_it_is_refused() {
+    let server = SshServer::start(Options::default()).await;
+    let mut target = server.target();
+    target.password = Some("secret".to_string());
+    let options = server.connect_options();
+
+    let without = test_certificate_login(&target, &mut answers(Vec::new()), &options).await.unwrap_err();
+    assert!(without.to_string().contains("no certificate is set"), "{without}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let target = certified(target, dir.path(), "-5m:+1h");
+    let mut prompter = answers(vec![Some(Answer::Confirmed)]);
+    let refused = test_certificate_login(&target, &mut prompter, &options).await.unwrap_err();
+    assert!(refused.to_string().contains("refused the certificate"), "{refused}");
 }

@@ -19,8 +19,8 @@ mod target;
 pub mod testing;
 mod version;
 
-pub use connect::{ConnectOptions, Session, connect};
-pub use discovery::{DEFAULT_PORT, discover, identity_path, shell_command};
+pub use connect::{ConnectOptions, Session, connect, test_certificate_login};
+pub use discovery::{DEFAULT_PORT, discover, identity_path, shell_command, try_shell_command};
 pub use exec::{ExecChannel, ExecInput, Output, exec, open_exec};
 pub use forward::SshForwarder;
 pub use jump::jump_hops;
