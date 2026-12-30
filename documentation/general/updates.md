@@ -27,8 +27,8 @@ package manager wherever the program is. A copy without the file is portable.
 
 The `.deb` and `.rpm` packages install the program in `/usr/lib/porthmos`, link it
 from `/usr/bin` and add a menu entry. Each release page carries them, with a
-`SHA256SUMS` file for checking a download
-(`sha256sum -c --ignore-missing SHA256SUMS`). There is no package repository yet,
+signed `SHA256SUMS` file for
+[verifying a download](#verifying-a-download). There is no package repository yet,
 so a newer version is installed by hand with the same command:
 
 ```sh
@@ -60,6 +60,41 @@ The program is not code-signed, so macOS Gatekeeper and Windows SmartScreen may
 warn the first time you run a downloaded copy, and for the Windows installer.
 The installer is only for the first install: updates download the program
 archive, never the installer, and replace the installed program in place.
+
+## Verifying a download
+
+Each release carries `SHA256SUMS` and its Ed25519 signature `SHA256SUMS.sig`.
+The public key is [`scripts/release/checksums.pub`](../../scripts/release/checksums.pub)
+in the repository; take it from there, not from the place you downloaded from.
+It is not the key the app uses for updates. Releases published before the key
+was added have no signature.
+
+Download your file, `SHA256SUMS`, `SHA256SUMS.sig` and `checksums.pub` into one
+folder, then run (needs OpenSSL 3; the `openssl` that comes with macOS is not
+enough):
+
+```sh
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA%s\n-----END PUBLIC KEY-----\n' "$(cat checksums.pub)" > checksums.pem
+base64 -d SHA256SUMS.sig > SHA256SUMS.sig.bin
+openssl pkeyutl -verify -pubin -inkey checksums.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig.bin &&
+  sha256sum -c --ignore-missing SHA256SUMS
+```
+
+It must print `Signature Verified Successfully` and then `OK` for your file. If
+either is missing, do not install the file.
+
+### Signing the checksums (maintainers)
+
+The release job fails, and publishes nothing, until this is set up once:
+
+1. On a machine you trust, run `scripts/release/porthmos-release.sh keygen`. It
+   prints a `private:` and a `public:` line. Make a new pair; never reuse the
+   update key (`PORTHMOS_SIGNING_KEY`).
+2. Keep an offline backup of the private key.
+3. Run `gh secret set PORTHMOS_CHECKSUMS_KEY --env release --repo Tolmon/porthmos`
+   and paste the private key at the prompt.
+4. Put the public key, alone on one line, in `scripts/release/checksums.pub` and
+   commit it. A tag can only be released if its commit has this file.
 
 ## Release channels
 
