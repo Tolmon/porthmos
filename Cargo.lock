@@ -1183,7 +1183,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-monitor"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64",
  "porthmos-error",
@@ -1195,8 +1195,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-ssh"
-version = "0.12.0"
-source = "git+https://github.com/Tolmon/porthmos-access?tag=v0.12.0#c53f66155497c23af52a835d37eee1459ae4c0e2"
+version = "0.12.1"
+source = "git+https://github.com/Tolmon/porthmos-access?tag=v0.12.1#5379ebc5d7ec3d6e8662c9679c6737e0c945a855"
 dependencies = [
  "anyhow",
  "base64",
@@ -1214,8 +1214,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-vfs"
-version = "0.3.0"
-source = "git+https://github.com/Tolmon/porthmos-vfs?tag=v0.3.0#248ff926d8b7385df51654222bc6061249a20249"
+version = "0.3.1"
+source = "git+https://github.com/Tolmon/porthmos-vfs?tag=v0.3.1#a63ed27c8769507eca14f0a21a69f038faf19c89"
 dependencies = [
  "async-trait",
  "serde",
