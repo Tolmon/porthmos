@@ -2,7 +2,9 @@
 //!
 //! It sits below the feature crates, so transfers and external editing copy the same way.
 
+pub mod contain;
 pub mod execute;
 pub mod limit;
 
+pub use contain::{contained, is_plain_name};
 pub use execute::{Executed, TransferOutcome, execute as run, execute_preserving};

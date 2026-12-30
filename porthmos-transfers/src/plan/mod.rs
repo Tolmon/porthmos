@@ -4,6 +4,7 @@ use std::{
 };
 
 use futures_util::future::BoxFuture;
+use porthmos_copy::is_plain_name;
 use porthmos_vfs::{Entry, ErrorKind, FileKind, FileSystem, Metadata, NameRules, PART_SUFFIX, ProtocolError, VfsPath};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +129,7 @@ fn discover_tree_into<'a>(
             if cancel.load(Ordering::Relaxed) {
                 return Ok(Walk::Cancelled);
             }
+            check_name(&item.name)?;
             let entry_relative = relative.join(&item.name);
 
             match item.metadata.kind {
@@ -164,6 +166,46 @@ pub async fn ensure_directory(fs: &dyn FileSystem, path: &VfsPath) -> Result<boo
     Ok(true)
 }
 
+/// The names become local paths below, so one that is not a single component is refused.
+fn check_name(name: &str) -> Result<(), ProtocolError> {
+    if is_plain_name(name) {
+        return Ok(());
+    }
+    Err(ProtocolError::new(ErrorKind::Other, format!("{name:?} is not a file name, so nothing was copied")))
+}
+
+fn link_in_the_way(path: &VfsPath) -> ProtocolError {
+    let message = format!("{path} is a link, so copying there could write outside the chosen folder");
+    ProtocolError::new(ErrorKind::Other, message)
+}
+
+async fn is_link(fs: &dyn FileSystem, path: &VfsPath, rules: NameRules) -> bool {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let name = rules.fold(&name.to_string_lossy());
+    fs.read_dir(&parent).await.is_ok_and(|items| {
+        items.iter().any(|item| item.metadata.kind == FileKind::Symlink && rules.fold(&item.name) == name)
+    })
+}
+
+/// A link at a part file would be written through; the finished file replaces a link instead.
+async fn check_part_links(fs: &dyn FileSystem, files: &[PlannedFile], rules: NameRules) -> Result<(), ProtocolError> {
+    for (parent, names) in names_by_parent(files) {
+        let Ok(items) = fs.read_dir(&parent).await else {
+            continue;
+        };
+        let parts: HashSet<String> = names.iter().map(|name| rules.fold(&format!("{name}{PART_SUFFIX}"))).collect();
+        let link = items
+            .iter()
+            .find(|item| item.metadata.kind == FileKind::Symlink && parts.contains(&rules.fold(&item.name)));
+        if let Some(link) = link {
+            return Err(link_in_the_way(&parent.join(&link.name)));
+        }
+    }
+    Ok(())
+}
+
 fn planned_file_for_loose_entry(entry: &Entry, dest_dir: &VfsPath) -> PlannedFile {
     PlannedFile {
         source: entry.path.clone(),
@@ -197,6 +239,28 @@ pub async fn plan_copy(
     source: &dyn FileSystem, destination: &dyn FileSystem, source_entries: Vec<Entry>, dest_dir: &VfsPath,
     cancel: &AtomicBool,
 ) -> Result<PlanOutcome, ProtocolError> {
+    plan(source, destination, source_entries, dest_dir, Links::Follow, cancel).await
+}
+
+/// [`plan_copy`] onto this computer: it also refuses to write through a link that is already inside a copied
+/// folder, since the server chose the names that would lead through it.
+pub async fn plan_download(
+    source: &dyn FileSystem, destination: &dyn FileSystem, source_entries: Vec<Entry>, dest_dir: &VfsPath,
+    cancel: &AtomicBool,
+) -> Result<PlanOutcome, ProtocolError> {
+    plan(source, destination, source_entries, dest_dir, Links::Refuse, cancel).await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Links {
+    Follow,
+    Refuse,
+}
+
+async fn plan(
+    source: &dyn FileSystem, destination: &dyn FileSystem, source_entries: Vec<Entry>, dest_dir: &VfsPath,
+    links: Links, cancel: &AtomicBool,
+) -> Result<PlanOutcome, ProtocolError> {
     let rules = destination.name_rules();
     let mut renames = Renames::default();
     let mut files = Vec::new();
@@ -208,6 +272,7 @@ pub async fn plan_copy(
         if cancel.load(Ordering::Relaxed) {
             return Ok(PlanOutcome::Cancelled);
         }
+        check_name(&entry.name)?;
         if !entry.is_dir {
             let mut file = planned_file_for_loose_entry(&entry, dest_dir);
             file.destination = renames.sanitize_under(dest_dir, &file.destination, rules);
@@ -228,6 +293,11 @@ pub async fn plan_copy(
                 return Ok(PlanOutcome::Cancelled);
             }
             let directory = renames.sanitize_folder(dest_dir, &directory, rules);
+            // The folder the user picked may be a link of their own; the ones below it are the server's choice.
+            let nested = directory.strip_prefix(dest_dir).is_some_and(|below| below.segments().count() > 1);
+            if links == Links::Refuse && nested && is_link(destination, &directory, rules).await {
+                return Err(link_in_the_way(&directory));
+            }
             folders.push(directory.clone());
             if ensure_directory(destination, &directory).await? {
                 created.insert(directory);
@@ -241,6 +311,9 @@ pub async fn plan_copy(
         files.extend(tree_files);
     }
     renames.push(dedupe_names(&mut files, &folders, rules));
+    if links == Links::Refuse {
+        check_part_links(destination, &files, rules).await?;
+    }
 
     let names_by_parent = names_by_parent(&files);
     let mut listings = HashMap::new();

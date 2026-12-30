@@ -5107,6 +5107,7 @@ dependencies = [
  "porthmos-vfs",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5123,6 +5124,7 @@ dependencies = [
  "porthmos-audit",
  "porthmos-broker",
  "porthmos-connections",
+ "porthmos-copy",
  "porthmos-error",
  "porthmos-exec",
  "porthmos-files",

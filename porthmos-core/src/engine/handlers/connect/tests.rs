@@ -1375,3 +1375,17 @@ async fn session_capabilities_report_embedded_shell_support() {
     assert_eq!(embedded(with.drain()), Some(true));
     assert_eq!(embedded(without.drain()), Some(false));
 }
+
+#[tokio::test]
+async fn a_server_listing_never_carries_a_name_that_leads_elsewhere() {
+    let (mut t, remote) = with_fake_profile(FakeProtocol::new);
+    for name in ["notes.txt", "../../escaped", ".."] {
+        remote.file(VfsPath::from_segments(true, ["home", "user", name]), b"x", None);
+    }
+
+    t.engine.handle_command(Command::Connect { profile: "srv".into() });
+    t.run_internal().await;
+
+    let (_, names) = first_session_listing(&mut t).await;
+    assert_eq!(names, ["notes.txt"]);
+}
