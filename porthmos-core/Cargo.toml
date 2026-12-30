@@ -35,7 +35,7 @@ porthmos-kernel.workspace = true
 porthmos-server-tools.workspace = true
 porthmos-storage.workspace = true
 porthmos-transfers.workspace = true
-porthmos-error = { workspace = true, features = ["ops"] }
+porthmos-error = { workspace = true }
 porthmos-lfs.workspace = true
 porthmos-vfs.workspace = true
 porthmos-monitor.workspace = true
