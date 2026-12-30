@@ -218,13 +218,25 @@ fn no_terminal_found_is_an_error_with_the_hint() {
 }
 
 #[test]
-fn windows_wraps_in_cmd_start_with_and_without_wait() {
-    let waited = run(Platform::Windows, true, &[], None);
-    assert_eq!(waited.spec.program, OsString::from("cmd.exe"));
-    assert_eq!(argv(&waited), ["/c", "start", "Porthmos", "/wait", "ssh", "-p", "22", "host"]);
+fn windows_starts_the_program_itself_so_no_shell_reads_its_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let hostile = CommandSpec { program: OsString::from("vim"), args: vec![OsString::from("a&calc")] };
 
-    let free = run(Platform::Windows, false, &[], None);
-    assert_eq!(argv(&free), ["/c", "start", "Porthmos", "ssh", "-p", "22", "host"]);
+    for wait in [true, false] {
+        let launched = launch(
+            hostile.clone(),
+            Vec::new(),
+            wait,
+            Platform::Windows,
+            &only(&[]),
+            &TerminalChoice::default(),
+            dir.path(),
+        )
+        .unwrap();
+
+        assert_eq!(launched.spec, hostile);
+        assert!(launched.new_console);
+    }
 }
 
 #[test]

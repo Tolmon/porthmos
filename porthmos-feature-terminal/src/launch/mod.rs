@@ -12,7 +12,6 @@ const TERMINAL_TABLE: [&str; 8] =
 const WRAPPER: &str = r#". "$1" || exit 1; rm -f -- "$1"; shift; exec "$@""#;
 #[cfg(unix)]
 const HANDOVER_DIRECTORY: &str = "handover";
-const WINDOW_TITLE: &str = "Porthmos";
 const COMMAND_PLACEHOLDER: &str = "{command}";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -26,6 +25,9 @@ pub struct TerminalLaunch {
     pub env: Vec<(OsString, OsString)>,
     pub cleanup: Vec<PathBuf>,
     pub wait: bool,
+    /// Windows: the program is started itself, in a console window of its own. Its arguments hold names a server
+    /// chose, so `cmd.exe` must not read them.
+    pub new_console: bool,
 }
 
 impl fmt::Debug for TerminalLaunch {
@@ -37,6 +39,7 @@ impl fmt::Debug for TerminalLaunch {
             .field("env", &env)
             .field("cleanup", &self.cleanup)
             .field("wait", &self.wait)
+            .field("new_console", &self.new_console)
             .finish()
     }
 }
@@ -158,16 +161,6 @@ fn on_macos(inner: &CommandSpec, wait: bool) -> CommandSpec {
     CommandSpec { program: OsString::from("osascript"), args }
 }
 
-fn on_windows(inner: CommandSpec, wait: bool) -> CommandSpec {
-    let mut args: Vec<OsString> = ["/c", "start", WINDOW_TITLE].map(OsString::from).into();
-    if wait {
-        args.push(OsString::from("/wait"));
-    }
-    args.push(inner.program);
-    args.extend(inner.args);
-    CommandSpec { program: OsString::from("cmd.exe"), args }
-}
-
 #[cfg(unix)]
 fn io_error(error: std::io::Error) -> TerminalError {
     TerminalError::Io(error.to_string())
@@ -253,18 +246,18 @@ pub fn launch(
 ) -> Result<TerminalLaunch, TerminalError> {
     match platform {
         Platform::Windows => {
-            let spec = chosen_by_setting(&inner, wait, platform, choice).unwrap_or_else(|| on_windows(inner, wait));
-            Ok(TerminalLaunch { spec, env: inner_env, cleanup: Vec::new(), wait })
+            let spec = chosen_by_setting(&inner, wait, platform, choice).unwrap_or(inner);
+            Ok(TerminalLaunch { spec, env: inner_env, cleanup: Vec::new(), wait, new_console: true })
         }
         Platform::MacOs => {
             let (inner, cleanup) = unix_inner(inner, &inner_env, state_dir)?;
             let spec = chosen_by_setting(&inner, wait, platform, choice).unwrap_or_else(|| on_macos(&inner, wait));
-            Ok(TerminalLaunch { spec, env: Vec::new(), cleanup, wait })
+            Ok(TerminalLaunch { spec, env: Vec::new(), cleanup, wait, new_console: false })
         }
         Platform::Linux => {
             let (inner, cleanup) = unix_inner(inner, &inner_env, state_dir)?;
             match on_linux(&inner, wait, lookup, choice) {
-                Ok(spec) => Ok(TerminalLaunch { spec, env: Vec::new(), cleanup, wait }),
+                Ok(spec) => Ok(TerminalLaunch { spec, env: Vec::new(), cleanup, wait, new_console: false }),
                 Err(error) => {
                     for file in &cleanup {
                         let _ = std::fs::remove_file(file);
