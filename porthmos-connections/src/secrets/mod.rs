@@ -158,9 +158,12 @@ impl Secrets {
     }
 
     /// Reads the data key, making one only when the keyring says there is none and `may_make` agrees.
-    /// `lock` keeps two instances from making one each.
-    pub async fn data_key(&self, lock: PathBuf, may_make: impl Fn() -> bool + Send + 'static) -> DataKeyFound {
-        let found = self.call(move |backend| data_key(backend, &lock, &may_make)).await;
+    /// `lock` keeps two instances from making one each. `replace_unusable` also makes one in place of an entry
+    /// that is not a key; the entry is kept under another account.
+    pub async fn data_key(
+        &self, lock: PathBuf, replace_unusable: bool, may_make: impl Fn() -> bool + Send + 'static,
+    ) -> DataKeyFound {
+        let found = self.call(move |backend| data_key(backend, &lock, replace_unusable, &may_make)).await;
         found.unwrap_or_else(|error| DataKeyFound::NoKeyring(error.to_string()))
     }
 
@@ -313,14 +316,14 @@ impl Secrets {
 }
 
 fn data_key(
-    backend: &dyn SecretBackend, lock: &Path, may_make: &dyn Fn() -> bool,
+    backend: &dyn SecretBackend, lock: &Path, replace_unusable: bool, may_make: &dyn Fn() -> bool,
 ) -> Result<DataKeyFound, SecretError> {
-    let stored = |text: String| DataKey::from_hex(&Zeroizing::new(text)).map_or(DataKeyFound::Lost, DataKeyFound::Key);
-    if let Some(text) = backend.get(DATA_KEY_ACCOUNT)? {
-        return Ok(stored(text));
-    }
-    if !may_make() {
-        return Ok(DataKeyFound::Lost);
+    let stored = |text: &str| DataKey::from_hex(text).map_or(DataKeyFound::Lost, DataKeyFound::Key);
+    let replaced = |text: &str| replace_unusable && DataKey::from_hex(text).is_none();
+    match backend.get(DATA_KEY_ACCOUNT)?.map(Zeroizing::new) {
+        Some(text) if !replaced(&text) => return Ok(stored(&text)),
+        None if !may_make() => return Ok(DataKeyFound::Lost),
+        _ => {}
     }
     let failed = |error: std::io::Error| SecretError::Backend(format!("{}: {error}", lock.display()));
     if let Some(parent) = lock.parent() {
@@ -328,16 +331,29 @@ fn data_key(
     }
     let held = private_file_options(0o600).truncate(false).open(lock).map_err(failed)?;
     held.lock().map_err(failed)?;
-    if let Some(text) = backend.get(DATA_KEY_ACCOUNT)? {
-        return Ok(stored(text));
+    if let Some(text) = backend.get(DATA_KEY_ACCOUNT)?.map(Zeroizing::new) {
+        if !replaced(&text) {
+            return Ok(stored(&text));
+        }
+        keep_unusable(backend, &text)?;
     }
     let key = DataKey::random().map_err(|error| SecretError::Backend(error.to_string()))?;
     backend.set(DATA_KEY_ACCOUNT, &key.to_hex())?;
     // nothing is sealed with a key the keyring does not give back
     match backend.get(DATA_KEY_ACCOUNT)? {
-        Some(text) => Ok(stored(text)),
+        Some(text) => Ok(stored(&Zeroizing::new(text))),
         None => Err(SecretError::Backend("the keyring did not keep the key".into())),
     }
+}
+
+fn keep_unusable(backend: &dyn SecretBackend, text: &str) -> Result<(), SecretError> {
+    for index in 0..100 {
+        let account = format!("{DATA_KEY_ACCOUNT}.lost-{index}");
+        if backend.get(&account)?.is_none() {
+            return backend.set(&account, text);
+        }
+    }
+    Err(SecretError::Backend("too many set-aside data keys".into()))
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

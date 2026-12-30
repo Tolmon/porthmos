@@ -97,3 +97,29 @@ async fn starting_over_keeps_the_unreadable_files_under_another_name() {
     test.engine.writer_flush().await;
     assert!(state.join("history.toml.enc").exists());
 }
+
+#[tokio::test]
+async fn starting_over_with_an_entry_that_is_not_a_key_still_works() {
+    let backend = Arc::new(TestBackend::new());
+    let mut test = test_engine_with_secrets(backend.clone());
+    let state = test.dir.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(state.join("history.toml.enc"), "sealed by another").unwrap();
+    backend.put(DATA_KEY_ACCOUNT, "not a key");
+    test.engine.history.store.data().set(Protection::Locked);
+    probe(&mut test).await;
+    test.engine.start_over_local_data();
+    loop {
+        let done = test.internal.recv().await.expect("a result");
+        let last = matches!(done, Internal::LocalDataSealed { .. });
+        test.engine.handle_internal(done);
+        if last {
+            break;
+        }
+    }
+    assert!(DataKey::from_hex(&backend.stored(DATA_KEY_ACCOUNT).unwrap()).is_some());
+    assert_eq!(fs::read_to_string(state.join("history.toml.enc.lost-0")).unwrap(), "sealed by another");
+    test.engine.store_entry(sample("new", HistoryResult::Done));
+    test.engine.writer_flush().await;
+    assert!(state.join("history.toml.enc").exists());
+}
