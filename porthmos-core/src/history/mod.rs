@@ -219,7 +219,10 @@ impl History {
     }
 
     pub fn clear_memory(&mut self) {
-        self.cleared_before = Some(Utc::now());
+        // while locked the sealed entries are not cleared, so unlocking must not drop them
+        if !matches!(self.data.get(), Protection::Locked) {
+            self.cleared_before = Some(Utc::now());
+        }
         self.entries = Arc::new(Vec::new());
     }
 

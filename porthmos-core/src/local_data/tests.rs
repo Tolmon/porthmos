@@ -62,6 +62,19 @@ fn a_plain_history_is_sealed_and_comes_back() {
 }
 
 #[test]
+fn a_clear_refused_while_locked_loses_nothing_on_unlock() {
+    let (_dir, paths) = setup();
+    let key = key();
+    plain_history(&paths, &["kept"]);
+    unlocked(&paths, &key);
+    let mut history = History::load(&paths).0;
+    history.clear_memory();
+    history.data().set(Protection::Sealed(key.clone()));
+    history.unlock(&key).unwrap();
+    assert_eq!(labels(&history), ["kept"]);
+}
+
+#[test]
 fn a_crash_between_sealing_and_removing_is_finished_without_doubling() {
     let (_dir, paths) = setup();
     let key = key();
