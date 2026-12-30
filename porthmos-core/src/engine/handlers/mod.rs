@@ -2,7 +2,6 @@ mod agent;
 mod audit;
 mod connect;
 mod containers;
-mod edit;
 mod fs;
 mod health;
 mod history;
@@ -21,7 +20,6 @@ mod ui_state;
 mod update;
 
 pub(crate) use agent::{AgentRun, DeskAction, KeyedProvider, Question};
-pub(crate) use edit::{EditEvent, EditState};
 pub(crate) use history::HistoryLog;
 pub(crate) use last_used::LastUsedLog;
 #[cfg(test)]

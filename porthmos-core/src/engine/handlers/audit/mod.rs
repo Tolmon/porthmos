@@ -3,7 +3,7 @@ use porthmos_broker::Details;
 use porthmos_monitor::hides_or_reorders_text;
 use porthmos_redact::{PathRules, redact_text};
 
-use super::super::{AuditStatus, Engine, Event, Internal, Location, SessionId};
+use super::super::{AuditStatus, Engine, Event, Internal, SessionId};
 use crate::{
     EnvironmentTier, Message, Severity,
     config::file_edit::{self, Edit},
@@ -68,13 +68,6 @@ impl Engine {
             trail.environment = self.trail(self.session_name(*parent)).environment;
         }
         trail
-    }
-
-    pub(crate) fn trail_at(&self, location: Location) -> Option<OwnerTrail> {
-        match location {
-            Location::Local => None,
-            Location::Session(session) => Some(self.trail_of(session)),
-        }
     }
 
     pub(crate) fn open_audit(&mut self) {

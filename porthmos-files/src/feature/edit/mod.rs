@@ -1,4 +1,4 @@
-use crate::i18n;
+use porthmos_i18n as i18n;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -6,41 +6,38 @@ use std::{
 };
 
 use chrono::DateTime;
+use porthmos_copy::{self as copy, TransferOutcome};
+use porthmos_kernel::{Context, Envelope, Location, Message, Severity, tasks::Scope};
 use porthmos_lfs::{checked_os_path, from_os_path};
-use porthmos_vfs::{ErrorKind, FileSystem, ProtocolError, VfsPath};
+use porthmos_storage::persist::{create_private_dir, restrict_to_owner};
+use porthmos_vfs::{Environment, ErrorKind, FileSystem, ProtocolError, VfsPath};
 use tokio::io::AsyncWriteExt;
 
-use super::super::{Engine, Event, Internal, Location};
+use super::{Files, FilesEvents, ID, Internal, Output};
 use crate::{
-    Message, Severity,
-    config::settings::EditSettings,
     diff::DiffOutcome,
     edit::{
-        EditChoice, EditQuestionKind, EditorCommand, EditorExit, MAX_EDIT_BYTES, conflict_copy_name, hash_file,
-        printable, resolve_editor,
+        EditChoice, EditQuestionKind, EditSettings, EditorCommand, EditorExit, MAX_EDIT_BYTES, conflict_copy_name,
+        hash_file, printable, resolve_editor,
     },
-    persist::{create_private_dir, restrict_to_owner},
-    tasks::Scope,
-    transfer::{self, TransferOutcome},
-    user_message,
 };
 
 mod diff;
 
 #[derive(Clone)]
-pub(crate) struct TempCopy {
+pub(super) struct TempCopy {
     dir: PathBuf,
     file: PathBuf,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Baseline {
+pub(super) struct Baseline {
     size: u64,
     modified: Option<u64>,
     hash: u64,
 }
 
-pub(crate) struct EditSession {
+pub(super) struct EditSession {
     location: Location,
     remote_path: VfsPath,
     name: String,
@@ -62,13 +59,13 @@ impl EditSession {
     }
 }
 
-pub(crate) enum Prepared {
+pub(super) enum Prepared {
     Ready { temp: TempCopy, baseline: Baseline },
     Cancelled,
     Failed(String),
 }
 
-pub(crate) enum EditEvent {
+pub(super) enum EditEvent {
     Prepared { edit_id: u64, result: Prepared },
     Inspected { edit_id: u64, result: Result<bool, String>, aborted: Option<i32> },
     Conflict { edit_id: u64 },
@@ -83,21 +80,45 @@ enum UploadMode {
     Copy,
 }
 
-pub(crate) struct EditState {
+/// What editing is built from.
+pub struct EditSetup {
+    pub settings: EditSettings,
+    pub env: Environment,
+    pub dir: PathBuf,
+    pub clock: fn() -> DateTime<chrono::Utc>,
+    pub local_offset: fn() -> chrono::FixedOffset,
+}
+
+pub(super) struct EditState {
     sessions: HashMap<u64, EditSession>,
     next_id: u64,
     settings: EditSettings,
     busy: bool,
+    env: Environment,
+    /// Where the temporary copies of server files are made.
+    dir: PathBuf,
+    clock: fn() -> DateTime<chrono::Utc>,
+    local_offset: fn() -> chrono::FixedOffset,
 }
 
 impl EditState {
-    pub(crate) fn new(settings: EditSettings) -> Self {
-        Self { sessions: HashMap::new(), next_id: 0, settings, busy: false }
+    pub(super) fn new(setup: EditSetup) -> Self {
+        let EditSetup { settings, env, dir, clock, local_offset } = setup;
+        Self { sessions: HashMap::new(), next_id: 0, settings, busy: false, env, dir, clock, local_offset }
     }
 }
 
 fn editor_failure(message: &str) -> String {
     i18n::text_with("edit.editor_failed", &[("cause", message)])
+}
+
+fn failure_text(context: String, err: &dyn std::fmt::Display) -> String {
+    Message::with_cause(context, err).to_string()
+}
+
+/// Whether the message is how an upload ended, which the engine applies even while it shuts down.
+pub fn is_upload_result(envelope: &Envelope) -> bool {
+    matches!(envelope.payload::<Internal>(), Some(Internal::Edit(EditEvent::Uploaded { .. })))
 }
 
 fn remove_dir(dir: &Path) {
@@ -110,7 +131,7 @@ async fn prepare(
 ) -> Prepared {
     let shown = printable(&name);
     let failed = |err: &dyn std::fmt::Display| {
-        Prepared::Failed(user_message(i18n::text_with("edit.failed", &[("name", &shown)]), err))
+        Prepared::Failed(failure_text(i18n::text_with("edit.failed", &[("name", &shown)]), err))
     };
     let before = match fs.stat(&remote).await {
         Ok(metadata) => metadata,
@@ -126,7 +147,7 @@ async fn prepare(
         return Prepared::Failed(i18n::text_with("edit.temp_dir_failed", &[("cause", &err.to_string())]));
     }
     let file = dir.join(local.name_rules().sanitize(&name));
-    match transfer::run(fs.as_ref(), &remote, local.as_ref(), &from_os_path(&file), &cancel, false, |_| {}).await {
+    match copy::run(fs.as_ref(), &remote, local.as_ref(), &from_os_path(&file), &cancel, false, |_| {}).await {
         Ok(TransferOutcome::Completed) => {}
         Ok(TransferOutcome::Cancelled) => {
             remove_dir(&dir);
@@ -185,7 +206,7 @@ async fn upload(job: UploadJob, fs: Arc<dyn FileSystem>, local: Arc<dyn FileSyst
     let UploadJob { edit_id, remote, file, baseline, name, mode, at } = job;
     let failed = |err: &dyn std::fmt::Display| EditEvent::Uploaded {
         edit_id,
-        result: Err(user_message(i18n::text_with("edit.upload_failed", &[("name", &printable(&name))]), err)),
+        result: Err(failure_text(i18n::text_with("edit.upload_failed", &[("name", &printable(&name))]), err)),
     };
     if mode == UploadMode::Checked {
         let changed = match fs.stat(&remote).await {
@@ -213,18 +234,18 @@ async fn upload(job: UploadJob, fs: Arc<dyn FileSystem>, local: Arc<dyn FileSyst
     }
 }
 
-impl Engine {
-    pub(crate) fn edit_file(&mut self, location: Location, path: VfsPath) {
-        let editor = match resolve_editor(self.edit.settings.editor.as_deref(), &self.host.env) {
+impl<E: FilesEvents> Files<E> {
+    pub fn edit_file(&mut self, cx: &Context<'_>, location: Location, path: VfsPath) {
+        let editor = match resolve_editor(self.edit.settings.editor.as_deref(), &self.edit.env) {
             Ok(editor) => editor,
             Err(message) => {
-                self.report(Severity::Error, editor_failure(&message));
+                cx.report(Severity::Error, editor_failure(&message));
                 return;
             }
         };
         match location {
-            Location::Local => self.edit_local_file(path, editor),
-            Location::Session(session_id) => self.edit_remote_file(session_id, path, editor),
+            Location::Local => self.edit_local_file(cx, path, editor),
+            Location::Session(session_id) => self.edit_remote_file(cx, session_id, path, editor),
         }
     }
 
@@ -251,51 +272,51 @@ impl Engine {
         edit_id
     }
 
-    fn edit_local_file(&mut self, path: VfsPath, editor: EditorCommand) {
+    fn edit_local_file(&mut self, cx: &Context<'_>, path: VfsPath, editor: EditorCommand) {
         let os_path = match checked_os_path(&path) {
             Ok(os_path) => os_path,
             Err(err) => {
-                self.report(Severity::Error, err.to_string());
+                cx.report(Severity::Error, err.to_string());
                 return;
             }
         };
         if os_path.is_dir() {
-            self.report(Severity::Warning, i18n::text("edit.is_folder"));
+            cx.report(Severity::Warning, i18n::text("edit.is_folder"));
             return;
         }
         let edit_id = self.new_edit_session(Location::Local, path.clone(), editor.clone());
         if let Some(session) = self.edit.sessions.get_mut(&edit_id) {
             session.awaiting_editor = true;
         }
-        self.emit(Event::EditReady { edit_id, file: os_path, editor });
+        self.emit(Output::EditReady { edit_id, file: os_path, editor });
     }
 
-    fn edit_remote_file(&mut self, session_id: u64, path: VfsPath, editor: EditorCommand) {
-        let Some(fs) = self.fs_for(Location::Session(session_id)) else {
-            self.report(Severity::Error, i18n::text("edit.session_gone"));
+    fn edit_remote_file(&mut self, cx: &Context<'_>, session_id: u64, path: VfsPath, editor: EditorCommand) {
+        let Some(fs) = self.fs_for(cx, Location::Session(session_id)) else {
+            cx.report(Severity::Error, i18n::text("edit.session_gone"));
             return;
         };
         let edit_id = self.new_edit_session(Location::Session(session_id), path.clone(), editor);
         let name = self.edit.sessions[&edit_id].name.clone();
-        let dir = self.host.paths.edit_dir().join(format!("{}-{edit_id}", self.now().timestamp_millis()));
-        let local = self.host.local_fs.clone();
-        let internal = self.internal.clone();
-        self.info(i18n::text_with("edit.downloading", &[("name", &printable(&name))]));
-        self.tasks.spawn("edit-download", Scope::Edit(edit_id), move |cancel| async move {
+        let dir = self.edit.dir.join(format!("{}-{edit_id}", (self.edit.clock)().timestamp_millis()));
+        let local = self.local_fs.clone();
+        let internal = cx.outbox();
+        cx.info(i18n::text_with("edit.downloading", &[("name", &printable(&name))]));
+        cx.tasks().spawn("edit-download", Scope::Edit(edit_id), move |cancel| async move {
             let result = prepare(fs, local, path, dir, name, cancel).await;
-            let _ = internal.send(Internal::Edit(EditEvent::Prepared { edit_id, result }));
+            internal(Envelope::new(ID, Internal::Edit(EditEvent::Prepared { edit_id, result })));
         });
     }
 
-    pub(crate) fn cancel_edit_downloads(&mut self) {
+    pub fn cancel_edit_downloads(&mut self, cx: &Context<'_>) {
         let ids: Vec<u64> = self.edit.sessions.keys().copied().collect();
         for id in ids {
-            self.tasks.cancel(Scope::Edit(id));
+            cx.tasks().cancel(Scope::Edit(id));
         }
     }
 
-    fn drop_edit(&mut self, edit_id: u64) {
-        self.tasks.forget(Scope::Edit(edit_id));
+    fn drop_edit(&mut self, cx: &Context<'_>, edit_id: u64) {
+        cx.tasks().forget(Scope::Edit(edit_id));
         if let Some(session) = self.edit.sessions.remove(&edit_id) {
             session.stop_diff();
             if let Some(temp) = session.temp {
@@ -304,27 +325,27 @@ impl Engine {
         }
     }
 
-    pub(crate) fn handle_edit_event(&mut self, event: EditEvent) {
+    pub(super) fn handle_edit_event(&mut self, cx: &Context<'_>, event: EditEvent) {
         match event {
-            EditEvent::Prepared { edit_id, result } => self.finish_prepare(edit_id, result),
-            EditEvent::Inspected { edit_id, result, aborted } => self.finish_inspect(edit_id, result, aborted),
+            EditEvent::Prepared { edit_id, result } => self.finish_prepare(cx, edit_id, result),
+            EditEvent::Inspected { edit_id, result, aborted } => self.finish_inspect(cx, edit_id, result, aborted),
             EditEvent::Conflict { edit_id } => self.ask_edit(edit_id, EditQuestionKind::Conflict),
             EditEvent::Diffed { edit_id, result } => self.finish_diff(edit_id, result),
-            EditEvent::Uploaded { edit_id, result } => self.finish_upload(edit_id, result),
+            EditEvent::Uploaded { edit_id, result } => self.finish_upload(cx, edit_id, result),
         }
     }
 
-    fn finish_prepare(&mut self, edit_id: u64, result: Prepared) {
+    fn finish_prepare(&mut self, cx: &Context<'_>, edit_id: u64, result: Prepared) {
         match result {
             Prepared::Ready { temp, baseline } => {
                 if !self.edit.sessions.contains_key(&edit_id) {
                     remove_dir(&temp.dir);
                     return;
                 }
-                if self.tasks.take_cancelled(Scope::Edit(edit_id)) {
+                if cx.tasks().take_cancelled(Scope::Edit(edit_id)) {
                     self.edit.sessions.remove(&edit_id);
                     remove_dir(&temp.dir);
-                    self.info(i18n::text("edit.cancelled"));
+                    cx.info(i18n::text("edit.cancelled"));
                     return;
                 }
                 let Some(session) = self.edit.sessions.get_mut(&edit_id) else {
@@ -335,22 +356,22 @@ impl Engine {
                 let editor = session.editor.clone();
                 let file = temp.file.clone();
                 session.temp = Some(temp);
-                self.emit(Event::EditReady { edit_id, file, editor });
+                self.emit(Output::EditReady { edit_id, file, editor });
             }
             Prepared::Cancelled => {
-                self.tasks.forget(Scope::Edit(edit_id));
+                cx.tasks().forget(Scope::Edit(edit_id));
                 self.edit.sessions.remove(&edit_id);
-                self.info(i18n::text("edit.cancelled"));
+                cx.info(i18n::text("edit.cancelled"));
             }
             Prepared::Failed(message) => {
-                self.tasks.forget(Scope::Edit(edit_id));
+                cx.tasks().forget(Scope::Edit(edit_id));
                 self.edit.sessions.remove(&edit_id);
-                self.report(Severity::Error, message);
+                cx.report(Severity::Error, message);
             }
         }
     }
 
-    pub(crate) fn finish_edit(&mut self, edit_id: u64, exit: EditorExit) {
+    pub fn finish_edit(&mut self, cx: &Context<'_>, edit_id: u64, exit: EditorExit) {
         let Some(session) = self.edit.sessions.get_mut(&edit_id) else {
             return;
         };
@@ -361,106 +382,111 @@ impl Engine {
         let location = session.location;
         match (location, exit) {
             (_, EditorExit::LaunchFailed(message)) => {
-                self.drop_edit(edit_id);
-                self.report(Severity::Error, editor_failure(&message));
+                self.drop_edit(cx, edit_id);
+                cx.report(Severity::Error, editor_failure(&message));
             }
             (Location::Local, EditorExit::Status(code)) => {
-                self.drop_edit(edit_id);
-                self.report(Severity::Warning, i18n::text_with("edit.editor_status", &[("code", &code.to_string())]));
-                self.emit(Event::LocationChanged { location: Location::Local });
+                self.drop_edit(cx, edit_id);
+                cx.report(Severity::Warning, i18n::text_with("edit.editor_status", &[("code", &code.to_string())]));
+                cx.location_changed(Location::Local);
             }
             (Location::Local, EditorExit::Success) => {
-                self.drop_edit(edit_id);
-                self.emit(Event::LocationChanged { location: Location::Local });
+                self.drop_edit(cx, edit_id);
+                cx.location_changed(Location::Local);
             }
-            (Location::Session(_), EditorExit::Status(code)) => self.inspect_edit(edit_id, Some(code)),
-            (Location::Session(_), EditorExit::Success) => self.inspect_edit(edit_id, None),
+            (Location::Session(_), EditorExit::Status(code)) => self.inspect_edit(cx, edit_id, Some(code)),
+            (Location::Session(_), EditorExit::Success) => self.inspect_edit(cx, edit_id, None),
         }
     }
 
-    fn inspect_edit(&mut self, edit_id: u64, aborted: Option<i32>) {
+    fn inspect_edit(&mut self, cx: &Context<'_>, edit_id: u64, aborted: Option<i32>) {
         let Some(session) = self.edit.sessions.get_mut(&edit_id) else {
             return;
         };
         session.saving = true;
         let (Some(temp), Some(baseline)) = (session.temp.clone(), session.baseline) else {
-            self.drop_edit(edit_id);
-            self.report(Severity::Error, i18n::text("edit.temp_missing"));
+            self.drop_edit(cx, edit_id);
+            cx.report(Severity::Error, i18n::text("edit.temp_missing"));
             return;
         };
-        let internal = self.internal.clone();
-        self.tasks.spawn("edit-inspect", Scope::Edit(edit_id), move |_| async move {
+        let internal = cx.outbox();
+        cx.tasks().spawn("edit-inspect", Scope::Edit(edit_id), move |_| async move {
             let file = temp.file.clone();
             let result = match tokio::task::spawn_blocking(move || hash_file(&file)).await {
                 Ok(Ok(hash)) => Ok(hash != baseline.hash),
                 Ok(Err(err)) => Err(err.to_string()),
                 Err(err) => Err(err.to_string()),
             };
-            let _ = internal.send(Internal::Edit(EditEvent::Inspected { edit_id, result, aborted }));
+            internal(Envelope::new(ID, Internal::Edit(EditEvent::Inspected { edit_id, result, aborted })));
         });
     }
 
-    fn finish_inspect(&mut self, edit_id: u64, result: Result<bool, String>, aborted: Option<i32>) {
+    fn finish_inspect(&mut self, cx: &Context<'_>, edit_id: u64, result: Result<bool, String>, aborted: Option<i32>) {
         let Some(session) = self.edit.sessions.get(&edit_id) else {
             return;
         };
         let name = printable(&session.name);
         match (result, aborted) {
             (Err(message), _) => self.keep_edit(
+                cx,
                 edit_id,
                 Severity::Error,
                 &i18n::text_with("edit.read_failed", &[("name", &name), ("cause", &message)]),
             ),
             (Ok(false), None) => {
-                self.drop_edit(edit_id);
-                self.info(i18n::text_with("edit.no_changes", &[("name", &name)]));
+                self.drop_edit(cx, edit_id);
+                cx.info(i18n::text_with("edit.no_changes", &[("name", &name)]));
             }
             (Ok(false), Some(code)) => {
-                self.drop_edit(edit_id);
-                self.report(Severity::Warning, i18n::text_with("edit.not_uploaded", &[("code", &code.to_string())]));
+                self.drop_edit(cx, edit_id);
+                cx.report(Severity::Warning, i18n::text_with("edit.not_uploaded", &[("code", &code.to_string())]));
             }
             (Ok(true), Some(code)) => self.keep_edit(
+                cx,
                 edit_id,
                 Severity::Warning,
                 &i18n::text_with("edit.not_uploaded", &[("code", &code.to_string())]),
             ),
-            (Ok(true), None) if self.edit.settings.auto_upload => self.start_upload(edit_id, UploadMode::Checked),
+            (Ok(true), None) if self.edit.settings.auto_upload => self.start_upload(cx, edit_id, UploadMode::Checked),
             (Ok(true), None) => self.ask_edit(edit_id, EditQuestionKind::Upload),
         }
     }
 
-    pub(crate) fn edit_in_progress(&self, edit_id: u64) -> bool {
-        self.edit.sessions.contains_key(&edit_id)
+    /// Whether one of the edit tasks that panicked was taken over.
+    pub(super) fn edit_task_panicked(&mut self, cx: &Context<'_>, name: &'static str, scope: Scope) -> bool {
+        match scope {
+            Scope::Edit(edit_id) if self.edit.sessions.contains_key(&edit_id) => {
+                self.keep_edit(cx, edit_id, Severity::Error, &i18n::text_with("engine.task_failed", &[("name", name)]));
+                true
+            }
+            _ => false,
+        }
     }
 
-    pub(crate) fn fail_edit(&mut self, edit_id: u64, reason: &str) {
-        self.keep_edit(edit_id, Severity::Error, reason);
-    }
-
-    fn keep_edit(&mut self, edit_id: u64, severity: Severity, reason: &str) {
-        self.tasks.forget(Scope::Edit(edit_id));
+    fn keep_edit(&mut self, cx: &Context<'_>, edit_id: u64, severity: Severity, reason: &str) {
+        cx.tasks().forget(Scope::Edit(edit_id));
         let Some(session) = self.edit.sessions.remove(&edit_id) else {
             return;
         };
         session.stop_diff();
         let reason = printable(&reason.replace('\n', " "));
         match session.temp {
-            Some(temp) => self.report(
+            Some(temp) => cx.report(
                 severity,
                 i18n::text_with(
                     "edit.changes_kept",
                     &[("reason", &reason), ("path", &printable(&temp.file.display().to_string()))],
                 ),
             ),
-            None => self.report(severity, reason),
+            None => cx.report(severity, reason),
         }
     }
 
-    pub(crate) fn publish_edit_busy(&mut self) {
+    pub(super) fn publish_edit_busy(&mut self) {
         let busy = self.edit.sessions.values().any(|session| session.saving);
         if busy != self.edit.busy {
             self.edit.busy = busy;
-            self.emit(Event::EditsBusy(busy));
+            self.emit(Output::EditsBusy(busy));
         }
     }
 
@@ -471,10 +497,10 @@ impl Engine {
         session.pending = Some(kind);
         session.saving = false;
         let name = session.name.clone();
-        self.emit(Event::EditQuestion { edit_id, name, kind });
+        self.emit(Output::EditQuestion { edit_id, name, kind });
     }
 
-    pub(crate) fn resolve_edit(&mut self, edit_id: u64, choice: EditChoice) {
+    pub fn resolve_edit(&mut self, cx: &Context<'_>, edit_id: u64, choice: EditChoice) {
         let Some(kind) = self.edit.sessions.get_mut(&edit_id).and_then(|session| {
             session.diffing = false;
             session.stop_diff();
@@ -483,16 +509,16 @@ impl Engine {
             return;
         };
         match (kind, choice) {
-            (EditQuestionKind::Upload, EditChoice::Upload) => self.start_upload(edit_id, UploadMode::Checked),
-            (EditQuestionKind::Conflict, EditChoice::Upload) => self.start_upload(edit_id, UploadMode::Forced),
-            (EditQuestionKind::Conflict, EditChoice::KeepCopy) => self.start_upload(edit_id, UploadMode::Copy),
+            (EditQuestionKind::Upload, EditChoice::Upload) => self.start_upload(cx, edit_id, UploadMode::Checked),
+            (EditQuestionKind::Conflict, EditChoice::Upload) => self.start_upload(cx, edit_id, UploadMode::Forced),
+            (EditQuestionKind::Conflict, EditChoice::KeepCopy) => self.start_upload(cx, edit_id, UploadMode::Copy),
             (_, EditChoice::Cancel) | (EditQuestionKind::Upload, EditChoice::KeepCopy) => {
-                self.keep_edit(edit_id, Severity::Warning, &i18n::text("edit.cancelled"))
+                self.keep_edit(cx, edit_id, Severity::Warning, &i18n::text("edit.cancelled"))
             }
         }
     }
 
-    fn start_upload(&mut self, edit_id: u64, mode: UploadMode) {
+    fn start_upload(&mut self, cx: &Context<'_>, edit_id: u64, mode: UploadMode) {
         let Some(session) = self.edit.sessions.get_mut(&edit_id) else {
             return;
         };
@@ -501,16 +527,17 @@ impl Engine {
         };
         session.saving = true;
         let (location, remote, name) = (session.location, session.remote_path.clone(), session.name.clone());
-        let Some(fs) = self.fs_for(location) else {
+        let Some(fs) = self.fs_for(cx, location) else {
             self.keep_edit(
+                cx,
                 edit_id,
                 Severity::Error,
                 &i18n::text_with("edit.upload_gone", &[("name", &printable(&name))]),
             );
             return;
         };
-        let local = self.host.local_fs.clone();
-        let internal = self.internal.clone();
+        let local = self.local_fs.clone();
+        let internal = cx.outbox();
         let job = UploadJob {
             edit_id,
             remote,
@@ -518,30 +545,30 @@ impl Engine {
             baseline,
             name,
             mode,
-            at: self.now().with_timezone(&(self.host.local_offset)()),
+            at: (self.edit.clock)().with_timezone(&(self.edit.local_offset)()),
         };
-        self.tasks.spawn("edit-upload", Scope::Edit(edit_id), move |_| async move {
+        cx.tasks().spawn("edit-upload", Scope::Edit(edit_id), move |_| async move {
             let event = upload(job, fs, local).await;
-            let _ = internal.send(Internal::Edit(event));
+            internal(Envelope::new(ID, Internal::Edit(event)));
         });
     }
 
-    fn finish_upload(&mut self, edit_id: u64, result: Result<String, String>) {
+    fn finish_upload(&mut self, cx: &Context<'_>, edit_id: u64, result: Result<String, String>) {
         let Some(location) = self.edit.sessions.get(&edit_id).map(|session| session.location) else {
             return;
         };
-        if let Some(trail) = self.trail_at(location) {
+        if let Location::Session(session) = location {
             let remote =
                 self.edit.sessions.get(&edit_id).map(|session| session.remote_path.to_string()).unwrap_or_default();
-            trail.result("save_edit", &remote, &result);
+            cx.trail(session)("save_edit", result.is_ok(), &remote);
         }
         match result {
             Ok(name) => {
-                self.drop_edit(edit_id);
-                self.emit(Event::LocationChanged { location });
-                self.info(i18n::text_with("edit.uploaded", &[("name", &printable(&name))]));
+                self.drop_edit(cx, edit_id);
+                cx.location_changed(location);
+                cx.info(i18n::text_with("edit.uploaded", &[("name", &printable(&name))]));
             }
-            Err(message) => self.keep_edit(edit_id, Severity::Error, &message),
+            Err(message) => self.keep_edit(cx, edit_id, Severity::Error, &message),
         }
     }
 }

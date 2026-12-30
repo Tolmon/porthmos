@@ -81,6 +81,10 @@ impl From<files::Output> for Event {
             }
             Output::Checksummed { request_id, path, result } => Event::Checksummed { request_id, path, result },
             Output::Bookmarks(bookmarks) => Event::Bookmarks(bookmarks),
+            Output::EditReady { edit_id, file, editor } => Event::EditReady { edit_id, file, editor },
+            Output::EditQuestion { edit_id, name, kind } => Event::EditQuestion { edit_id, name, kind },
+            Output::EditDiff { edit_id, result } => Event::EditDiff { edit_id, result },
+            Output::EditsBusy(busy) => Event::EditsBusy(busy),
             Output::Notice { severity, message } => porthmos_kernel::Notice::notice(severity, message),
         }
     }

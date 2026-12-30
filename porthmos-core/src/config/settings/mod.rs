@@ -16,29 +16,7 @@ pub struct PanelSettings {
     pub sort: SortSpec,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EditSettings {
-    pub auto_upload: bool,
-    pub editor: Option<String>,
-    pub compare_limit_mib: u64,
-}
-
-pub const DEFAULT_COMPARE_LIMIT_MIB: u64 = 1;
-pub const MIN_COMPARE_LIMIT_MIB: u64 = 1;
-pub const MAX_COMPARE_LIMIT_MIB: u64 = 64;
-const BYTES_PER_MIB: u64 = 1024 * 1024;
-
-impl Default for EditSettings {
-    fn default() -> Self {
-        Self { auto_upload: true, editor: None, compare_limit_mib: DEFAULT_COMPARE_LIMIT_MIB }
-    }
-}
-
-impl EditSettings {
-    pub fn compare_limit_bytes(&self) -> u64 {
-        self.compare_limit_mib * BYTES_PER_MIB
-    }
-}
+pub use porthmos_files::edit::{DEFAULT_COMPARE_LIMIT_MIB, EditSettings, MAX_COMPARE_LIMIT_MIB, MIN_COMPARE_LIMIT_MIB};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSettings {

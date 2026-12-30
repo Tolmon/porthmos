@@ -11,6 +11,7 @@ repository.workspace = true
 testing = []
 
 [dependencies]
+porthmos-copy.workspace = true
 porthmos-i18n.workspace = true
 porthmos-kernel.workspace = true
 porthmos-lfs.workspace = true

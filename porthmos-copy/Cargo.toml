@@ -1,0 +1,18 @@
+[package]
+name = "porthmos-copy"
+description = "Porthmos's file copy loop and its speed limit, shared by transfers and editing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+porthmos-i18n.workspace = true
+porthmos-vfs.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+porthmos-vfs = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
