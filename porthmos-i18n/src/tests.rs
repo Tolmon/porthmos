@@ -109,6 +109,69 @@ fn every_text_key_the_code_asks_for_exists_in_the_english_file() {
     }
 }
 
+fn labels_in(source: &str) -> Vec<String> {
+    let mut labels = Vec::new();
+    for call in ["tr(", "i18n::label("] {
+        for (offset, _) in source.match_indices(call) {
+            if source[..offset].ends_with(|before: char| before.is_alphanumeric() || before == '_') {
+                continue;
+            }
+            let Some(literal) = source[offset + call.len()..].trim_start().strip_prefix('"') else {
+                continue;
+            };
+            let mut label = String::new();
+            let mut characters = literal.chars();
+            while let Some(character) = characters.next() {
+                match character {
+                    '"' => break,
+                    '\\' => match characters.next() {
+                        Some('u') => {
+                            let code: String = characters.by_ref().skip(1).take_while(|digit| *digit != '}').collect();
+                            label.extend(u32::from_str_radix(&code, 16).ok().and_then(char::from_u32));
+                        }
+                        escaped => label.extend(escaped),
+                    },
+                    other => label.push(other),
+                }
+            }
+            labels.push(label);
+        }
+    }
+    labels
+}
+
+#[test]
+fn a_label_is_read_from_the_source_as_the_compiler_reads_it() {
+    let source = r#"tr("Rename\u{2026}"); i18n::label(
+        "Say \"hi\"",
+    ); attr("no"); tr(name)"#;
+
+    assert_eq!(labels_in(source), ["Rename\u{2026}", "Say \"hi\""]);
+}
+
+#[test]
+fn every_label_the_code_shows_has_an_english_entry() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the workspace root");
+    let own = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for member in std::fs::read_dir(workspace).expect("the workspace").flatten() {
+        if member.path() != own {
+            source_files(&member.path().join("src"), &mut files);
+        }
+    }
+    files.retain(|file| !file.ends_with("tests.rs"));
+    let mut missing = Vec::new();
+    for file in files {
+        let source = std::fs::read_to_string(&file).expect("a source file");
+        for label in labels_in(&source) {
+            if lookup("en", &label_key(&label)).is_none() {
+                missing.push(format!("{label:?} in {}", file.display()));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "add these under `label` in en.yml and el.yml:\n{}", missing.join("\n"));
+}
+
 #[test]
 fn every_plural_key_the_code_asks_for_has_both_forms() {
     for (file, key) in keys_asked_for("i18n::plural") {

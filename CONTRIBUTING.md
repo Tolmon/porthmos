@@ -46,6 +46,7 @@ New behaviour and bug fixes come with a test.
 - **No comments.** No `//`, `///` or `//!` in `src/` or `tests/`. Use names and types that explain themselves.
 - **Tests live next to the code.** A module with tests is a folder: code in `thing/mod.rs`, tests in `thing/tests.rs`. A crate's `tests/` directory holds integration tests only.
 - **Dependencies point one way.** The core crates must not depend on a frontend. CI enforces this, so check the workspace layout before adding a dependency.
+- **Visible text goes through `porthmos-i18n`**, with an English and a Greek entry. Tests fail when a literal passed to `tr`, or a key, has none.
 - **Secrets stay out of logs and `Debug` output.** Code that touches passwords, keys or the keyring needs strict tests: every failure path, and a check that nothing leaks.
 
 ## Commit messages
