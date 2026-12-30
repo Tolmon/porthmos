@@ -66,6 +66,8 @@ porthmos-redact = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0
 porthmos-ops = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.10.0" }
 porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.10.0" }
 porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.10.0" }
+porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.10.0" }
+porthmos-ca = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.10.0" }
 porthmos-protocol = { path = "porthmos-protocol" }
 porthmos-broker = { path = "porthmos-broker" }
 porthmos-provider = { path = "porthmos-provider" }
@@ -83,6 +85,7 @@ porthmos-connections = { path = "porthmos-connections", default-features = false
 porthmos-files = { path = "porthmos-files" }
 porthmos-server-tools = { path = "porthmos-server-tools" }
 porthmos-storage = { path = "porthmos-storage" }
+porthmos-feature-ca = { path = "porthmos-feature-ca" }
 porthmos-feature-tunnels = { path = "porthmos-feature-tunnels" }
 porthmos-feature-terminal = { path = "porthmos-feature-terminal" }
 porthmos-feature-settings = { path = "porthmos-feature-settings" }

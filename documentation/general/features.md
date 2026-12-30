@@ -230,6 +230,15 @@ not supported yet.
 - **SSH keys** — generate Ed25519 or RSA keys, import OpenSSH and PuTTY `.ppk`
   keys, install a public key on a server, choose the key a connection uses, and
   view or remove the keys a server accepts.
+- **SSH certificates** — the Certificates page makes your own certificate
+  authority, kept encrypted on this computer, and issues certificates that
+  expire after 8 hours (24 at most). "Trust on a server" sets up a Debian 13 or
+  Ubuntu 26.04 server to accept them next to ordinary keys, tests a login and
+  undoes the change if it fails. It needs root or sudo without a password, and
+  an offline recovery key already in root's `authorized_keys`. To log in, set
+  the "Identity file" and "Certificate file" of an SFTP or SCP connection to
+  the two paths on that page. There is no revocation: a certificate works until
+  it expires. Issued serials are listed in `ca/issued.log` next to the settings.
 
 ## Agent
 
