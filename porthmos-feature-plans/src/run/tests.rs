@@ -50,6 +50,7 @@ struct Engine {
     events: UnboundedSender<Envelope>,
     internal: UnboundedSender<Envelope>,
     exec: Arc<dyn Exec>,
+    audit: Arc<Mutex<Vec<(String, bool, String)>>>,
 }
 
 impl Services for Engine {
@@ -58,7 +59,8 @@ impl Services for Engine {
     fn announce(&self, _: porthmos_kernel::Severity, _: Message) {}
     fn location_changed(&self, _: porthmos_kernel::Location) {}
     fn trail(&self, _: SessionId) -> Trail {
-        Box::new(|_, _, _| {})
+        let audit = self.audit.clone();
+        Box::new(move |action, ok, summary| audit.lock().unwrap().push((action.into(), ok, summary.into())))
     }
     fn record_history(&self, _: Box<dyn Any + Send>) {}
     fn emit(&self, event: Envelope) {
@@ -103,7 +105,7 @@ impl Run {
         let (events_in, events) = unbounded_channel();
         let (internal_in, internal) = unbounded_channel();
         let tasks = Tasks::new(|name, _, message| panic!("{name} panicked: {message}"));
-        let engine = Engine { tasks, events: events_in, internal: internal_in, exec };
+        let engine = Engine { tasks, events: events_in, internal: internal_in, exec, audit: Arc::default() };
         Self { engine, events, internal, feature: PlansFeature::default(), state: None }
     }
 
@@ -228,6 +230,15 @@ async fn only_an_approved_plan_changes_anything_and_a_failure_says_what_changed(
     assert_eq!(state.phase, Phase::Reverted);
     assert_eq!(state.steps[0], StepState::Reverted);
     assert_eq!(lines(&exec.calls()[before..]), ["undo-one", "check-one"]);
+
+    // Every run is approved in the log before its result, all under one plan id, with no output in it.
+    let audit = run.engine.audit.lock().unwrap().clone();
+    let said: Vec<(&str, bool)> = audit.iter().map(|(action, ok, _)| (action.as_str(), *ok)).collect();
+    let approve = ("plan.approve", true);
+    assert_eq!(said, [approve, ("plan.apply", false), approve, ("plan.apply", false), approve, ("plan.revert", true)]);
+    let summary = &audit[0].2;
+    assert!(summary.starts_with("plan=") && summary.ends_with(" version=1 blueprint=two"), "{summary}");
+    assert!(audit.iter().all(|entry| entry.2 == *summary), "{audit:?}");
 }
 
 #[tokio::test]

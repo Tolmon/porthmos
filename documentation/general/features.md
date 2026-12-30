@@ -237,7 +237,10 @@ not supported yet.
   approve the changes. Output appears as it arrives, each step is verified, and
   a failure says what was changed and what was not. Steps that can be undone
   are rolled back only after you approve the commands. Steps that need root
-  need root or sudo without a password.
+  need root or sudo without a password. The page's Activity list shows past
+  plans with who approved them and how they ended, and opens the audit log
+  entries of each. It is read from the audit log, so it goes back as far as
+  that log does.
 - **SSH certificates** — the Certificates page makes your own certificate
   authority, kept encrypted on this computer, and issues certificates that
   expire after 8 hours (24 at most). "Trust on a server" sets up a Debian 13 or

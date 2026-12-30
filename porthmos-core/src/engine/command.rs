@@ -299,6 +299,8 @@ pub enum Command {
     ListProfiles,
     VerifyAudit,
     ReadAudit,
+    /// Every audit entry of a plan, however far back; answered by `Event::PlanAudit`.
+    ReadPlanAudit,
     SetAgentPolicies {
         policies: crate::AgentPolicies,
     },

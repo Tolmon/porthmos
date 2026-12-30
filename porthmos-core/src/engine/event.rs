@@ -253,6 +253,11 @@ pub enum Event {
         records: Vec<AuditRecord>,
         status: AuditStatus,
     },
+    /// The audit entries of plans, newest first.
+    PlanAudit {
+        records: Vec<AuditRecord>,
+        status: AuditStatus,
+    },
     KeyringWaiting {
         waiting: bool,
     },

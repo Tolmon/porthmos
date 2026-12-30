@@ -366,5 +366,11 @@ impl<'a> Inputs<'a> {
 
 features! { tunnels: Tunnels(tunnels::Tunnels), ca: Certificates(ca::Certificates), plans: Plans(plans::Plans) }
 
+impl Features {
+    pub fn plan_audit_arrived(&mut self, records: Vec<porthmos_core::AuditRecord>, status: porthmos_core::AuditStatus) {
+        self.plans.audit_arrived(records, status);
+    }
+}
+
 #[cfg(test)]
 mod tests;

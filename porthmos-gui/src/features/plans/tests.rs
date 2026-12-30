@@ -1,7 +1,8 @@
 use iced::Task;
-use porthmos_core::{Command, Envelope};
+use porthmos_core::{AuditRecord, AuditStatus, Command, Envelope};
 use porthmos_feature_plans::{BUILT_IN, Phase, PlanCommand, PlanState, Problem, StepState};
 
+use super::history::Outcome;
 use super::*;
 use crate::features::Effect;
 
@@ -109,4 +110,48 @@ fn every_built_in_blueprint_but_the_certificate_one_is_offered_under_its_own_nam
         sent(&mut plans, Message::Bundled(at));
         assert_eq!(plans.chosen.unwrap().blueprint.name(), blueprint.name());
     }
+}
+
+fn record(seq: u64, action: &str, ok: bool, payload: serde_json::Value) -> AuditRecord {
+    serde_json::from_value(serde_json::json!({
+        "v": 2, "seq": seq, "time": "1970-01-01T00:00:00Z", "actor": "user", "action": action,
+        "outcome": if ok { "ok" } else { "failed" }, "payload": payload, "prev": "", "hash": "",
+    }))
+    .expect("a record")
+}
+
+fn entry(seq: u64, action: &str, ok: bool, server: &str, summary: &str) -> AuditRecord {
+    record(seq, action, ok, serde_json::json!({ "connection": server, "summary": summary }))
+}
+
+#[test]
+fn the_history_is_one_row_per_plan_with_how_it_last_ended() {
+    let one = "plan=1 version=1 blueprint=caddy";
+    let two = "plan=2 version=1 blueprint=my own plan";
+    let mut plans = Plans::default();
+    // Newest first, as the engine reads the log.
+    let records = vec![
+        entry(5, "plan.revert", true, "web", one),
+        entry(4, "plan.approve", true, "web", one),
+        entry(3, "plan.approve", true, "db", two),
+        entry(2, "plan.apply", false, "web", one),
+        entry(1, "plan.approve", true, "web", one),
+    ];
+    plans.audit_arrived(records, AuditStatus::Intact { records: 5 });
+
+    let rows: Vec<_> =
+        plans.history.plans.iter().map(|plan| (plan.name.as_str(), plan.server.as_str(), plan.result)).collect();
+    assert_eq!(rows, [("caddy", "web", Outcome::Undone), ("my own plan", "db", Outcome::Unknown)]);
+    let seqs: Vec<u64> = plans.history.plans[0].entries.iter().map(|record| record.seq).collect();
+    assert_eq!(seqs, [1, 2, 4, 5]);
+    assert!(sent(&mut plans, Message::Entries(0)).is_empty());
+    assert!(plans.history.open.contains(&0));
+}
+
+#[test]
+fn sealed_entries_are_not_guessed_at() {
+    let mut plans = Plans::default();
+    let sealed = record(1, "plan.apply", true, serde_json::json!({ "summary": "sealed" }));
+    plans.audit_arrived(vec![sealed], AuditStatus::Intact { records: 1 });
+    assert!(plans.history.locked && plans.history.plans.is_empty());
 }

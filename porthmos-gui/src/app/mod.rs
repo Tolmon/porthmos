@@ -1262,6 +1262,7 @@ impl App {
             Event::LocalDataUnreadable(unreadable) => self.local_data_unreadable = unreadable,
             Event::AuditVerified(_) => {}
             Event::AuditRead { records, status } => self.audit_arrived(records, status),
+            Event::PlanAudit { records, status } => self.features.plan_audit_arrived(records, status),
             Event::KeyringWaiting { waiting } => self.keyring_waiting = waiting,
             Event::SaveChoice { save } => self.save_choice = save,
             Event::TestFinished { test_id, outcome } => self.test_finished(test_id, outcome),
