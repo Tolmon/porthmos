@@ -1,5 +1,5 @@
+use crate::SpecError;
 use porthmos_error::Error;
-use porthmos_tunnel::SpecError;
 
 use crate::TunnelsError;
 

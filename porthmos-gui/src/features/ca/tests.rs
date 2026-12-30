@@ -1,4 +1,5 @@
 use porthmos_core::Passphrase;
+use porthmos_core::profiles::{ConnectionEntry, ConnectionSource};
 
 use super::*;
 use crate::features::Effect;
@@ -32,4 +33,39 @@ fn a_dialog_is_refused_until_it_is_complete_and_forgets_what_was_typed() {
     assert!(certificates.draft.is_none());
     let effects = shell.into_effects(|modal| modal);
     assert!(matches!(effects.last(), Some(Effect::Command(Command::Feature(_)))));
+}
+
+#[test]
+fn using_the_certificate_sets_both_files_on_a_saved_connection() {
+    let entries = [ConnectionEntry {
+        name: "web".to_string(),
+        protocol: "sftp".to_string(),
+        host: "example.test".to_string(),
+        port: 22,
+        username: "ada".to_string(),
+        password: None,
+        options: Default::default(),
+        group: None,
+        tags: Vec::new(),
+        saved_password: false,
+        in_keyring: Vec::new(),
+        environment: None,
+        local_model_only: false,
+        color: None,
+        source: ConnectionSource::Profile,
+        policy: Default::default(),
+    }];
+    let mut certificates = Certificates::default();
+    certificates.state.identity_file = "/ca/key".to_string();
+    certificates.state.certificate_file = "/ca/key-cert.pub".to_string();
+    let mut shell: Shell<'_, Modal> = Shell::new(Vec::new(), None, &entries);
+    let _ = certificates.update(&mut shell, Message::Open(Kind::Use));
+    assert!(!certificates.modal_refuses(&mut Modal));
+    let _ = certificates.modal_accepted(&mut shell, Modal);
+    let sent = Command::SetConnectionCertificate {
+        connection: "web".to_string(),
+        identity_file: "/ca/key".to_string(),
+        certificate_file: "/ca/key-cert.pub".to_string(),
+    };
+    assert_eq!(shell.into_effects(|modal| modal).last(), Some(&Effect::Command(sent)));
 }

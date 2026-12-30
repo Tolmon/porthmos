@@ -252,7 +252,7 @@ impl TunnelsFeature {
                 self.run.live.remove(&key);
                 let text = match error {
                     StartError::Invalid(error) => {
-                        let values = [("name", key.name.as_str()), ("reason", &spec_error_text(error))];
+                        let values = [("name", key.name.as_str()), ("reason", &spec_error_text(error.into()))];
                         i18n::text_with("tunnels.invalid", &values)
                     }
                     StartError::Bind { address, reason } => {
@@ -261,6 +261,7 @@ impl TunnelsFeature {
                     StartError::RemoteListen { address, reason } => {
                         i18n::text_with("tunnels.remote_listen_failed", &[("address", &address), ("reason", &reason)])
                     }
+                    other => other.to_string(),
                 };
                 self.tunnel_failed(context, &key, Message::new(text));
             }

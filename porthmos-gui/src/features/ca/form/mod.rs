@@ -12,6 +12,8 @@ pub enum Kind {
     Create,
     Issue,
     Trust,
+    /// Set the certificate's two files on a saved connection; only `connections` and `connection` are used.
+    Use,
 }
 
 #[derive(Debug, Clone)]

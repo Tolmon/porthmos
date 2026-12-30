@@ -236,10 +236,10 @@ not supported yet.
   expire after 8 hours (24 at most). "Trust on a server" sets up a Debian 13 or
   Ubuntu 26.04 server to accept them next to ordinary keys, tests a login and
   undoes the change if it fails. It needs root or sudo without a password, and
-  an offline recovery key already in root's `authorized_keys`. To log in, set
-  the "Identity file" and "Certificate file" of an SFTP or SCP connection to
-  the two paths on that page. There is no revocation: a certificate works until
-  it expires. Issued serials are listed in `ca/issued.log` next to the settings.
+  an offline recovery key already in root's `authorized_keys`. To log in,
+  "Use for connection…" on that page sets the "Identity file" and "Certificate
+  file" of a saved SFTP or SCP connection. There is no revocation: a certificate
+  works until it expires. Issued serials are listed in `ca/issued.log` next to the settings.
 
 ## Agent
 

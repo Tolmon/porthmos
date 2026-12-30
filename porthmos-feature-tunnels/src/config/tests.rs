@@ -198,11 +198,11 @@ fn upsert_refuses_duplicates_and_invalid_specs() {
     assert_eq!(tunnels.upsert(Some(&key("a", "y")), dynamic("a", "x", "127.0.0.1:3")), Err(TunnelsError::Duplicate));
     assert_eq!(
         tunnels.upsert(None, dynamic("a", "", "127.0.0.1:3")),
-        Err(TunnelsError::Invalid(porthmos_tunnel::SpecError::EmptyName))
+        Err(TunnelsError::Invalid(crate::SpecError::EmptyName))
     );
     assert_eq!(
         tunnels.upsert(None, dynamic("a", "z", "0.0.0.0:3")),
-        Err(TunnelsError::Invalid(porthmos_tunnel::SpecError::ExternalNotAllowed))
+        Err(TunnelsError::Invalid(crate::SpecError::ExternalNotAllowed))
     );
     assert_eq!(names(&tunnels), ["a/x", "a/y"]);
 }

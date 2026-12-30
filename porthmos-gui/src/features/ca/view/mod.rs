@@ -88,6 +88,12 @@ pub fn body<'a>(state: &CaState, palette: &Palette) -> Element<'a, Message> {
                 .push(wrapped_label(i18n::text("gui.ca.how_to_use"), palette.fg_dim))
                 .push(copyable(tr("Identity file"), &state.identity_file, palette))
                 .push(copyable(tr("Certificate file"), &state.certificate_file, palette))
+                .push(text_button(
+                    &tr("Use for connection\u{2026}"),
+                    (!state.busy).then_some(Message::Open(Kind::Use)),
+                    Look::Normal,
+                    palette,
+                ))
         }
         None => page.push(wrapped_label(i18n::text("gui.ca.no_certificate"), palette.fg_dim)),
     };
@@ -113,7 +119,20 @@ pub fn dialog<'a>(draft: &Draft, palette: &Palette) -> Element<'a, Message> {
     let mut form = column![].spacing(SM);
     let passphrase = secret(&draft.passphrase, |typed| Change::Passphrase(Passphrase::new(typed)), palette)
         .id(crate::app::App::dialog_input_id());
+    let connections = || {
+        pick_list(draft.connections.clone(), Some(draft.connection.clone()), |chosen| {
+            Message::Draft(Change::Connection(chosen))
+        })
+        .text_size(porthmos_ui::text::BODY)
+        .padding([SM, SM])
+        .style(crate::view::dropdown::style(palette))
+        .menu_style(crate::view::dropdown::menu_style(palette))
+        .width(Length::Fill)
+    };
     match draft.kind {
+        Kind::Use => {
+            form = form.push(line(tr("Connection"), connections().into(), palette));
+        }
         Kind::Create => {
             form = form.push(wrapped_label(i18n::text("gui.ca.create_note"), palette.fg)).push(line(
                 tr("Passphrase"),
@@ -130,18 +149,10 @@ pub fn dialog<'a>(draft: &Draft, palette: &Palette) -> Element<'a, Message> {
                 .push(line(tr("Hours"), input(&draft.hours, Change::Hours, palette).into(), palette));
         }
         Kind::Trust => {
-            let connections = pick_list(draft.connections.clone(), Some(draft.connection.clone()), |chosen| {
-                Message::Draft(Change::Connection(chosen))
-            })
-            .text_size(porthmos_ui::text::BODY)
-            .padding([SM, SM])
-            .style(crate::view::dropdown::style(palette))
-            .menu_style(crate::view::dropdown::menu_style(palette))
-            .width(Length::Fill);
             let recovery = input(&draft.recovery_key, Change::RecoveryKey, palette);
             form = form
                 .push(wrapped_label(i18n::text("gui.ca.trust_note"), palette.fg))
-                .push(line(tr("Connection"), connections.into(), palette))
+                .push(line(tr("Connection"), connections().into(), palette))
                 .push(line(tr("Account"), input(&draft.account, Change::Account, palette).into(), palette))
                 .push(line(tr("Roles"), input(&draft.roles, Change::Roles, palette).into(), palette))
                 .push(line(tr("Recovery public key"), recovery.into(), palette))

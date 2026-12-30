@@ -3,13 +3,9 @@
 
 use std::future::Future;
 
-use porthmos_blueprint::{Blueprint, Checks, apply, plan};
+use porthmos_blueprint::{Blueprint, Checks, SSH_CA, apply, plan};
 use porthmos_exec::{Command, Exec, Privilege};
 use ssh_key::PublicKey;
-
-/// shortcut: a copy of porthmos-common v0.9.2 `porthmos-blueprint/blueprints/ssh-ca.toml`, which the crate does not
-/// export. Update both together, or use the crate's text once it has one.
-const BLUEPRINT: &str = include_str!("../../blueprints/ssh-ca.toml");
 
 const INPUTS: &str = "/etc/porthmos/ssh-ca";
 const BEFORE: &str = "/etc/porthmos/ssh-ca.before";
@@ -47,8 +43,13 @@ async fn root(exec: &dyn Exec, line: String) -> Result<String, String> {
     Err(said)
 }
 
+/// Line endings are normalised: a Windows checkout of the crate can carry CRLF, which the parser refuses.
+fn blueprint() -> Result<Blueprint, String> {
+    Blueprint::parse(&SSH_CA.replace("\r\n", "\n")).map_err(|error| error.to_string())
+}
+
 async fn run_blueprint(exec: &dyn Exec) -> Result<(), String> {
-    let blueprint = Blueprint::parse(BLUEPRINT).map_err(|error| error.to_string())?;
+    let blueprint = blueprint()?;
     // The checks are this program's own file; the person approved the change in the dialog.
     let planned = plan(exec, &blueprint, Checks::Approved).await.map_err(|error| error.to_string())?;
     let report = apply(exec, &planned).await;
@@ -79,7 +80,7 @@ async fn undo(exec: &dyn Exec, trusted_before: bool) -> Result<(), String> {
     if trusted_before {
         return run_blueprint(exec).await;
     }
-    let blueprint = Blueprint::parse(BLUEPRINT).map_err(|error| error.to_string())?;
+    let blueprint = blueprint()?;
     let reverse = blueprint.steps().iter().filter_map(|step| step.reverse.clone()).collect::<Vec<_>>().join("\n");
     // Nothing to reverse when the step refused or rolled itself back.
     root(exec, format!("[ ! -e {CONFIG} ] || {{\n{reverse}\n}}")).await.map(drop)

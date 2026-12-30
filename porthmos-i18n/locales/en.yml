@@ -137,9 +137,11 @@ tunnels:
     bad_host: "the host is not valid"
     bad_port: "the port must be a number from 1 to 65535"
     external_not_allowed: "listening beyond this computer needs the explicit opt-in"
+    other: "the tunnel is not valid"
 keys:
   no_home: "Your home folder isn't known, so the .ssh folder can't be found"
   name:
+    invalid: "That file name can't be used"
     empty: "Give the key a file name"
     too_long: "The file name is too long"
     bad_character: "A key file name may only use letters, digits, dot, dash and underscore"
@@ -166,6 +168,7 @@ keys:
   identity_unknown: "%{name} isn't a connection saved in Porthmos, so its key can't be set here"
   identity_unsupported: "%{name} doesn't log in with a key file"
   identity_set: "%{name} will use %{path} the next time it connects"
+  certificate_set: "\"%{name}\" now logs in with the certificate"
   identity_cleared: "%{name} no longer uses a chosen key file"
   removed:
     one: "Removed %{count} key from %{name}"
@@ -1407,6 +1410,7 @@ gui:
         overwrites: "It replaces a file, so it always asks"
         sends: "It moves a file to or from this computer, so it always asks"
         opens: "It opens a way through the connection, so it always asks"
+        other: "It could do damage, so it always asks"
       heading: "%{connection} · Production"
       position: "1 of %{count}"
       command: "Run this command on the server?"
@@ -1877,6 +1881,7 @@ gui:
       overwrites: "This text replaces a file"
       sends: "This text moves a file off or onto this computer"
       opens: "This text opens a way through the connection"
+      other: "This text could do damage"
     change_unsafe: "The terminal wasn't moved because this folder's name has control characters"
     open_failed: "Couldn't open a terminal: %{error}"
     empty_unbound: "Open the command palette to open a terminal here"
@@ -2651,6 +2656,7 @@ label:
   Import_SSH_key: "Import SSH key"
   Import: "Import"
   Only_for_protected_PuTTY_keys: "Only for protected PuTTY keys"
+  Use_for_connection: "Use for connection"
   Use_for_connection_: "Use for connection…"
   Use_key: "Use key"
   Stop_using_a_chosen_key: "Stop using a chosen key"

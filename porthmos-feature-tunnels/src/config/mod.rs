@@ -1,10 +1,10 @@
 use std::path::Path;
 
 use anyhow::Result;
-use porthmos_tunnel::{Endpoint, Kind, Listen, SpecError};
+use porthmos_tunnel::{Endpoint, Kind, Listen};
 use serde::{Deserialize, Serialize};
 
-use crate::{TunnelKey, TunnelSpec};
+use crate::{SpecError, TunnelKey, TunnelSpec};
 use porthmos_core::{
     Paths,
     config::StartupWarning,
@@ -123,7 +123,7 @@ struct TunnelsFile {
     tunnel: Vec<RawTunnel>,
 }
 
-fn problem_text(error: SpecError) -> String {
+fn problem_text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
@@ -139,6 +139,7 @@ pub fn spec_error_text(error: SpecError) -> String {
         SpecError::BadHost => "bad_host",
         SpecError::BadPort => "bad_port",
         SpecError::ExternalNotAllowed => "external_not_allowed",
+        SpecError::Other => "other",
     };
     porthmos_core::i18n::text(&format!("tunnels.problem.{key}"))
 }
