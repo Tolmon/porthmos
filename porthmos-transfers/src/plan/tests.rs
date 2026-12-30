@@ -747,7 +747,9 @@ async fn a_listed_name_that_leads_elsewhere_is_refused_and_nothing_is_written_ou
     let downloads = dir.path().join("downloads");
     std::fs::create_dir(&downloads).unwrap();
     let absolute = dir.path().join("absolute");
-    for name in ["../../escaped", "..", absolute.to_str().unwrap()] {
+    // With `/` on every system: a `\` is part of the name and is renamed, which the test below covers.
+    let absolute = absolute.to_str().unwrap().replace('\\', "/");
+    for name in ["../../escaped", "..", absolute.as_str()] {
         let remote = FakeFs::new();
         remote.file(VfsPath::from_segments(true, ["logs", name]), b"x", None);
 
