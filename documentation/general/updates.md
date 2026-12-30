@@ -26,9 +26,10 @@ package manager wherever the program is. A copy without the file is portable.
 ### Linux packages
 
 The `.deb` and `.rpm` packages install the program in `/usr/lib/porthmos`, link it
-from `/usr/bin` and add a menu entry. They are not published yet and there is no
-package repository, so a newer version is installed by hand with the same
-command:
+from `/usr/bin` and add a menu entry. Each release page carries them, with a
+`SHA256SUMS` file for checking a download
+(`sha256sum -c --ignore-missing SHA256SUMS`). There is no package repository yet,
+so a newer version is installed by hand with the same command:
 
 ```sh
 sudo apt install ./porthmos-gui_<version>_amd64.deb   # Debian, Ubuntu

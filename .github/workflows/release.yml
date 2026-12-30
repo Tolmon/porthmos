@@ -156,7 +156,7 @@ jobs:
           --license LICENSE
           ${{ needs.plan.outputs.product == 'gui' && '--icon assets/icon/porthmos.svg' || '' }}
           --out dist
-      # Kept out of dist-* so that nothing publishes them until package hosting and signing are decided.
+      # Kept out of dist-*: they go on the version's release only, not in latest.json or a feed.
       - name: Linux packages
         if: runner.os == 'Linux'
         env:
@@ -205,6 +205,24 @@ jobs:
           path: dist
           pattern: dist-*
           merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          pattern: packages-*
+          merge-multiple: true
+      - name: Checksums of the downloads
+        env:
+          PROGRAM: ${{ needs.plan.outputs.program }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          # GitHub turns a ~ in an asset name into a dot, which would break the names listed here.
+          for file in packages/*~*; do
+            [ -e "$file" ] || continue
+            mv "$file" "${file//\~/.}"
+          done
+          (cd dist && sha256sum -- "$PROGRAM-$VERSION-"*) > SHA256SUMS
+          (cd packages && sha256sum -- *) >> SHA256SUMS
+          cat SHA256SUMS
       - name: Release notes
         env:
           TAG: ${{ needs.plan.outputs.tag }}
@@ -236,6 +254,8 @@ jobs:
           path: |
             latest.json
             notes.txt
+            SHA256SUMS
+            packages/*
           if-no-files-found: error
       - name: Sign and verify with a throwaway key (dry run)
         if: github.event_name == 'workflow_dispatch'
@@ -256,6 +276,8 @@ jobs:
             dist/*
             latest.json
             latest.json.sig
+            SHA256SUMS
+            packages/*
             scripts/install/install.sh
             scripts/install/uninstall.sh
 
@@ -311,6 +333,10 @@ jobs:
               *aarch64-apple-darwin*) echo "macOS Apple Silicon" ;;
               *x86_64-apple-darwin*) echo "macOS Intel" ;;
               *-setup.exe) echo "Windows x86_64 installer" ;;
+              *_amd64.deb) echo "Debian, Ubuntu x86_64" ;;
+              *_arm64.deb) echo "Debian, Ubuntu ARM64" ;;
+              *.x86_64.rpm) echo "Fedora x86_64" ;;
+              *.aarch64.rpm) echo "Fedora ARM64" ;;
               *x86_64-pc-windows-msvc*) echo "Windows x86_64" ;;
               *) echo "Other" ;;
             esac
@@ -344,12 +370,14 @@ jobs:
             echo
             echo "| Platform | File |"
             echo "| --- | --- |"
-            for file in dist/"$PROGRAM-$VERSION-"*; do
+            for file in dist/"$PROGRAM-$VERSION-"* packages/*; do
               name=${file##*/}
               echo "| $(platform "$name") | [\`$name\`](https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name) |"
             done
             echo
-            echo "Every download is listed in the signed \`latest.json\` (\`latest.json.sig\`), checked against the key built into the app."
+            echo "The archives are listed in the signed \`latest.json\` (\`latest.json.sig\`), checked against the key built into the app. \`SHA256SUMS\` lists every download; it is not signed."
+            echo
+            echo "A \`.deb\` or \`.rpm\` does not update itself: install a newer one the same way."
             echo
             echo "**Full changes:** https://github.com/$GITHUB_REPOSITORY/commits/$TAG"
           } > page-notes.md
@@ -367,7 +395,7 @@ jobs:
           case $PRODUCT in
             gui) label="Porthmos window app" ;;
           esac
-          assets=(dist/* latest.json latest.json.sig scripts/install/install.sh scripts/install/uninstall.sh)
+          assets=(dist/* packages/* SHA256SUMS latest.json latest.json.sig scripts/install/install.sh scripts/install/uninstall.sh)
           page_flags=(--latest=false)
           [ "$CHANNEL" = stable ] && page_flags=(--latest)
           title="$label $VERSION"
