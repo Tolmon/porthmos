@@ -52,20 +52,22 @@ alacritty_terminal = "=0.26.0"
 portable-pty = "0.9"
 porthmos-vfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.3.0" }
 porthmos-lfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.3.0" }
-porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.8.1" }
+porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.9.0" }
 porthmos-tls = { path = "porthmos-tls" }
 porthmos-term = { git = "https://github.com/Tolmon/porthmos-term", tag = "v0.1.0" }
 porthmos-ui = { git = "https://github.com/Tolmon/porthmos-ui", tag = "v0.2.0" }
 porthmos-monitor = { git = "https://github.com/Tolmon/porthmos-monitor", tag = "v0.2.1" }
 porthmos-highlight = { path = "porthmos-highlight" }
-porthmos-keys = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.8.1" }
-porthmos-tunnel = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.8.1" }
+porthmos-keys = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.9.0" }
+porthmos-tunnel = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.9.0" }
 porthmos-update = { git = "https://github.com/Tolmon/porthmos-update", tag = "v0.2.1" }
 porthmos-audit = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.2" }
 porthmos-redact = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.2" }
 porthmos-ops = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.2" }
 porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.2" }
 porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.2" }
+porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.2" }
+porthmos-ca = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.9.2" }
 porthmos-protocol = { path = "porthmos-protocol" }
 porthmos-broker = { path = "porthmos-broker" }
 porthmos-provider = { path = "porthmos-provider" }
@@ -83,6 +85,7 @@ porthmos-connections = { path = "porthmos-connections", default-features = false
 porthmos-files = { path = "porthmos-files" }
 porthmos-server-tools = { path = "porthmos-server-tools" }
 porthmos-storage = { path = "porthmos-storage" }
+porthmos-feature-ca = { path = "porthmos-feature-ca" }
 porthmos-feature-tunnels = { path = "porthmos-feature-tunnels" }
 porthmos-feature-terminal = { path = "porthmos-feature-terminal" }
 porthmos-feature-settings = { path = "porthmos-feature-settings" }

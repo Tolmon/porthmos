@@ -11,6 +11,7 @@ use porthmos_exec::Exec;
 use porthmos_files::feature::{self as files, Files};
 use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session, Trail};
 use porthmos_monitor::{Container, Privilege};
+use porthmos_protocol::Target;
 use porthmos_server_tools::{self as server_tools, ContainerChildren, Request};
 use porthmos_transfers::feature::{self as transfers, Output, Transfers};
 use porthmos_vfs::{FileSystem, PortForwarder};
@@ -203,6 +204,10 @@ impl Services for Engine {
         }
         if wanted == TypeId::of::<Arc<dyn Exec>>() {
             return live.exec.clone().map(|exec| Box::new(exec) as Box<dyn Any + Send>);
+        }
+        // without saved secrets: a feature that logs in again gets none
+        if wanted == TypeId::of::<Target>() {
+            return Some(Box::new(live.entry.target()));
         }
         if wanted == TypeId::of::<ListedContainers>() {
             let listed = self.listed_containers.lock().unwrap_or_else(PoisonError::into_inner);

@@ -94,7 +94,7 @@ impl fmt::Display for Choice {
     }
 }
 
-const SIGN_IN: [&str; 5] = ["username", "password", "identity_file", "key", "token"];
+const SIGN_IN: [&str; 6] = ["username", "password", "identity_file", "certificate_file", "key", "token"];
 const ORGANIZE: [&str; 6] = ["group", "tags", "environment", "color", "policy", "local_model_only"];
 const ADVANCED: [&str; 7] =
     ["remote_path", "passive", "proxy", "proxy_user", "proxy_password", "proxy_command", "proxy_jump"];
