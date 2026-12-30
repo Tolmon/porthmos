@@ -113,7 +113,14 @@ impl ShellInvocation {
     fn local_in(directory: &VfsPath, shell: Option<&str>, windows: bool) -> Self {
         let directory = directory.to_string_lossy();
         if windows {
-            let quoted = directory.replace('\'', "''");
+            // PowerShell ends a quoted string at the typographic single quotes too; each is escaped by doubling it.
+            let quoted: String = directory
+                .chars()
+                .flat_map(|c| {
+                    let quote = matches!(c, '\'' | '\u{2018}'..='\u{201B}');
+                    std::iter::repeat_n(c, if quote { 2 } else { 1 })
+                })
+                .collect();
             return Self {
                 program: "powershell.exe".into(),
                 args: ["-NoLogo", "-NoExit", "-Command"]
