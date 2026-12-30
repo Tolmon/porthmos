@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{ConfigMigration, Paths};
+use porthmos_core::{ConfigMigration, Paths};
 
 fn paths_with_config_home(config_home: &Path) -> Paths {
     Paths::resolve(Some(config_home.as_os_str().to_owned()), Some(config_home.join("state").into_os_string()), None)
@@ -39,7 +39,7 @@ fn a_failed_move_is_reported_and_leaves_an_empty_new_config() {
     assert!(matches!(&outcome, ConfigMigration::Failed { from, .. } if *from == old));
     assert!(old_file.exists());
     assert!(!paths.config_dir.exists());
-    let (settings, warnings) = crate::config::load(&paths).unwrap();
-    assert_eq!(settings, crate::config::Settings::default());
+    let (settings, warnings) = super::load(&paths).unwrap();
+    assert_eq!(settings, porthmos_core::config::Settings::default());
     assert!(warnings.is_empty());
 }

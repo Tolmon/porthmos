@@ -1,8 +1,11 @@
+use std::fs;
+
 use porthmos_agent::AgentConfig;
 use porthmos_provider::ProviderKind;
 
 use super::*;
-use crate::listing::{SortKey, SortOrder};
+use porthmos_core::config::default_agent_model;
+use porthmos_core::listing::{SortKey, SortOrder};
 
 #[test]
 fn settings_from_file_uses_defaults_when_panel_is_absent() {
@@ -201,7 +204,7 @@ fn an_unknown_on_conflict_falls_back_to_ask_with_a_warning() {
 
 #[test]
 fn the_example_config_parses_without_warnings() {
-    let file: SettingsFile = toml::from_str(include_str!("../../../../config/config.example.toml")).unwrap();
+    let file: SettingsFile = toml::from_str(include_str!("../../../config/config.example.toml")).unwrap();
 
     let (settings, warnings) = settings_from_file(file);
 
@@ -775,7 +778,7 @@ fn the_logs_table_does_not_leak_into_the_frontend_settings() {
 
 #[test]
 fn the_example_config_documents_both_logs_keys() {
-    let example = include_str!("../../../../config/config.example.toml");
+    let example = include_str!("../../../config/config.example.toml");
 
     assert!(example.contains("\n[logs]\n"));
     assert!(example.contains("\nmax_lines = 20000\n"));
@@ -1024,10 +1027,12 @@ fn the_agent_table_is_not_left_in_the_frontend_settings() {
 fn agent_settings_round_trip_through_a_save() {
     let original = "# mine\n[agent]\nprovider = \"openai\"\nmodel = \"gpt-test\"\nmax_turns = 9\nfuture_option = 1\n\n\
                     [gui.keys]\nquit = \"ctrl+q\"\n";
-    let edit =
-        crate::config::file_edit::Edit::SetKey { action: "palette".to_string(), chords: vec!["ctrl+o".to_string()] };
+    let edit = porthmos_core::config::file_edit::Edit::SetKey {
+        action: "palette".to_string(),
+        chords: vec!["ctrl+o".to_string()],
+    };
 
-    let saved = crate::config::file_edit::apply(original, &edit).unwrap();
+    let saved = porthmos_core::config::file_edit::apply(original, &edit).unwrap();
 
     assert!(saved.contains("future_option = 1"), "{saved}");
     assert!(saved.contains("# mine"), "{saved}");
@@ -1041,7 +1046,7 @@ fn agent_settings_round_trip_through_a_save() {
 
 #[test]
 fn the_example_config_documents_the_agent_table() {
-    let example = include_str!("../../../../config/config.example.toml");
+    let example = include_str!("../../../config/config.example.toml");
 
     assert!(example.contains("[agent]"));
     for key in
@@ -1080,7 +1085,7 @@ fn a_valid_provider_alongside_a_bad_model_keeps_the_provider() {
 
 #[test]
 fn agent_provider_and_model_edits_round_trip_through_the_settings_parser() {
-    use crate::config::file_edit::{Edit, apply};
+    use porthmos_core::config::file_edit::{Edit, apply};
 
     let text = "[agent]\n# keep me\nmax_turns = 5\n";
     let text = apply(text, &Edit::SetAgentProvider(ProviderKind::OpenAi.into())).unwrap();
@@ -1116,10 +1121,10 @@ fn policies_are_read_and_a_damaged_one_always_asks() {
     );
 
     let policies = &settings.agent.policies;
-    assert_eq!(policies["Web servers"].mode, crate::AgentMode::Auto);
+    assert_eq!(policies["Web servers"].mode, porthmos_core::AgentMode::Auto);
     assert_eq!(policies["Web servers"].rules.deny, ["reboot"]);
-    assert_eq!(policies["broken"].mode, crate::AgentMode::Ask);
-    assert_eq!(policies["listless"].mode, crate::AgentMode::Ask);
+    assert_eq!(policies["broken"].mode, porthmos_core::AgentMode::Ask);
+    assert_eq!(policies["listless"].mode, porthmos_core::AgentMode::Ask);
     assert_eq!(warnings.len(), 2, "{warnings:?}");
 }
 
@@ -1127,11 +1132,11 @@ fn policies_are_read_and_a_damaged_one_always_asks() {
 fn the_lock_is_off_with_five_minutes_until_the_file_says_otherwise() {
     let (settings, warnings) = parsed("");
     assert!(warnings.is_empty());
-    assert_eq!(settings.lock, crate::LockSettings { enabled: false, idle_minutes: 30 });
+    assert_eq!(settings.lock, porthmos_core::LockSettings { enabled: false, idle_minutes: 30 });
 
     let (settings, warnings) = parsed("[lock]\nenabled = true\nidle_minutes = 15\n");
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(settings.lock, crate::LockSettings { enabled: true, idle_minutes: 15 });
+    assert_eq!(settings.lock, porthmos_core::LockSettings { enabled: true, idle_minutes: 15 });
 }
 
 #[test]
@@ -1141,4 +1146,102 @@ fn a_lock_timeout_out_of_range_falls_back_with_a_warning() {
         assert_eq!(settings.lock.idle_minutes, 30, "{text}");
         assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
+}
+
+#[test]
+fn load_from_a_missing_file_returns_defaults_and_no_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+
+    let (settings, warnings) = load_from(&path).unwrap();
+
+    assert_eq!(settings, Settings::default());
+    assert!(warnings.is_empty());
+}
+
+#[test]
+fn load_from_parses_a_valid_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(
+        &path,
+        r#"
+[panel]
+show_hidden = true
+sort_key = "size"
+
+[keys]
+quit = "ctrl+q"
+"#,
+    )
+    .unwrap();
+
+    let (settings, warnings) = load_from(&path).unwrap();
+
+    assert!(warnings.is_empty());
+    assert!(settings.panel.show_hidden);
+    assert_eq!(settings.panel.sort.key, porthmos_core::listing::SortKey::Size);
+    assert_eq!(settings.frontend["keys"]["quit"].as_str(), Some("ctrl+q"));
+}
+
+#[test]
+fn load_from_recovers_to_defaults_on_malformed_toml() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "this is not [ valid toml").unwrap();
+
+    let (settings, warnings) = load_from(&path).unwrap();
+
+    assert_eq!(settings, Settings::default());
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].0.contains("config.toml"));
+}
+
+#[test]
+fn agent_policies_are_rewritten_whole_and_leave_the_other_agent_settings() {
+    let before = "[agent]\nmodel = \"m\"\n\n[agent.policies.old]\nmode = \"ask\"\n";
+    let rules = porthmos_core::CommandRules { allow: Vec::new(), deny: vec!["reboot".to_string()] };
+    let policy = porthmos_core::AgentPolicy { mode: porthmos_core::AgentMode::Auto, rules };
+    let policies = porthmos_core::AgentPolicies::from([("Web servers".to_string(), policy)]);
+
+    let after = porthmos_core::config::file_edit::apply(
+        before,
+        &porthmos_core::config::file_edit::Edit::SetAgentPolicies(policies.clone()),
+    )
+    .unwrap();
+    let (settings, warnings) = settings_from_file(toml::from_str(&after).unwrap());
+
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!((settings.agent.model.as_str(), &settings.agent.policies), ("m", &policies));
+    let cleared = porthmos_core::config::file_edit::apply(
+        &after,
+        &porthmos_core::config::file_edit::Edit::SetAgentPolicies(Default::default()),
+    )
+    .unwrap();
+    assert!(!cleared.contains("policies") && cleared.contains("model"), "{cleared}");
+}
+
+#[test]
+fn never_send_paths_round_trip_and_leave_other_settings() {
+    let before = "[redaction]\nnever_send_paths = [\"old\"]\n\n[panel]\nshow_hidden = true\n";
+    let redaction = porthmos_core::RedactionSettings {
+        never_send_paths: vec!["*.vault".to_string()],
+        hosts: [("my box".to_string(), vec!["/srv/**".to_string()])].into(),
+    };
+
+    let after = porthmos_core::config::file_edit::apply(
+        before,
+        &porthmos_core::config::file_edit::Edit::SetRedaction(redaction.clone()),
+    )
+    .unwrap();
+    let (settings, warnings) = settings_from_file(toml::from_str(&after).unwrap());
+
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(settings.redaction, redaction);
+    let cleared = porthmos_core::config::file_edit::apply(
+        &after,
+        &porthmos_core::config::file_edit::Edit::SetRedaction(Default::default()),
+    )
+    .unwrap();
+    assert!(!cleared.contains("never_send") && cleared.contains("show_hidden"), "{cleared}");
 }
