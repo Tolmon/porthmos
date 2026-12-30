@@ -488,6 +488,7 @@ impl Broker {
         }
         let by_rule = (ruling == Ruling::Allowed || executes && is_read_only(&command))
             && caution.is_none()
+            && !elevated
             && self.mode_for(&call.subject, call.mode) == Some(Mode::Auto)
             && call.tier != Some(Tier::Prod);
         if by_rule {

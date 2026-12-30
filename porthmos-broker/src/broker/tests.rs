@@ -190,6 +190,10 @@ impl Tool for FakeTool {
         r#"{"type":"object"}"#
     }
 
+    fn elevated(&self, _arguments: &Value) -> bool {
+        self.name == "fake_elevated"
+    }
+
     fn preview(&self, arguments: &Value) -> Result<String, ArgumentError> {
         Ok(format!("cat -- {}", path_of(arguments)?))
     }
@@ -1174,6 +1178,28 @@ async fn a_destructive_command_asks_under_allow() {
     assert!(!asked[0].rememberable);
     assert_eq!(asked[0].command, "rm -rf /tmp/x");
     assert_eq!(commands.dispatched(), [ApprovedBy::Owner]);
+}
+
+#[tokio::test]
+async fn an_elevated_command_asks_even_when_a_rule_or_auto_mode_would_run_it() {
+    let base = harness(Setup { script: Script::Answer(false), ..Setup::default() });
+    let mut registry = Registry::empty();
+    registry.register(Arc::new(FakeTool {
+        name: "fake_elevated",
+        risk: Risk::Execute,
+        behaviour: Behaviour::Run,
+        events: base.events.clone(),
+    }));
+    let broker = Broker::new(registry, Policy::default(), base.sink.clone(), base.consent.clone(), CONSENT_TIMEOUT);
+    broker.set_command_rules(crate::CommandRules { allow: vec!["cat -- *".into()], deny: Vec::new() });
+    let harness = Harness { broker, ..base };
+    let request = Request { mode: Some(Mode::Auto), ..Request::agent("fake_elevated", read_path(), &*harness.runner) };
+
+    let outcome = run(&harness, request).await;
+
+    assert_eq!(outcome, Err(BrokerError::Declined));
+    assert!(harness.consent.requests.lock().unwrap()[0].elevated);
+    assert!(harness.runner.calls().is_empty());
 }
 
 #[tokio::test]
