@@ -117,12 +117,7 @@ fn list<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
         None
     };
     if let Some(message) = message {
-        return container(label(message, palette.fg_dim))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into();
+        return super::empty_state(message, palette);
     }
     let mut rows = column![];
     for (folder, members) in state.grouped() {

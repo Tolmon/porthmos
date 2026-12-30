@@ -444,18 +444,11 @@ fn body<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
     }
     match &state.state {
         None => centered(label(i18n::text("gui.ports.loading"), palette.fg_dim)),
-        Some(PortsEvent::Unavailable(message)) => centered(label(message.to_string(), palette.fg_dim)),
+        Some(PortsEvent::Unavailable(message)) => super::error_state(message.to_string(), None, palette),
         Some(PortsEvent::Snapshot(snapshot)) => snapshot_page(app, state, snapshot, None, palette),
         Some(PortsEvent::Failing(message)) => match state.snapshot() {
             Some(snapshot) => snapshot_page(app, state, snapshot, Some(message.to_string()), palette),
-            None => centered(
-                column![
-                    label(message.to_string(), palette.err),
-                    text_button(&tr("Retry"), Some(Message::PortsRetry), Look::Primary, palette),
-                ]
-                .spacing(MD)
-                .align_x(Alignment::Center),
-            ),
+            None => super::error_state(message.to_string(), Some(Message::PortsRetry), palette),
         },
     }
 }
@@ -547,7 +540,7 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     if app.health_target().is_none() {
-        return centered(label(tr("Connect to a server first"), palette.fg_dim));
+        return super::empty_state(tr("Connect to a server first"), palette);
     }
     column![
         header(app, palette),
