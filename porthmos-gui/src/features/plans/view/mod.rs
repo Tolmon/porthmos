@@ -3,16 +3,23 @@
 use iced::widget::{column, container, pick_list, progress_bar, row, scrollable, text};
 use iced::{Background, Border, Element, Length, alignment};
 use porthmos_core::i18n::{self, label as tr};
+use porthmos_core::{AuditRecord, AuditStatus};
 use porthmos_feature_plans::{Phase, PlanState, Problem, Step, StepState};
 use porthmos_ui::MONO;
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
+use super::history::{History, Outcome};
 use super::{BUNDLED, Chosen, Message, Plans};
+use crate::app::audit_field;
 use crate::theme::Palette;
+use crate::view::audit;
 use crate::view::button::{Look, compact_button, text_button};
+use crate::view::text_fit::fit;
 use crate::view::{bold_label, empty_state_with, filled, label, scroll, wrapped_label};
 
 const BAR_HEIGHT: f32 = 6.0;
+const STATUS_WIDTH: f32 = 140.0;
+const NAME_CELLS: usize = 40;
 
 fn words(key: &str, values: &[(&str, &str)]) -> String {
     i18n::text_with(&format!("gui.plans.{key}"), values)
@@ -183,7 +190,7 @@ fn step<'a>(chosen: &'a Chosen, at: usize, palette: &Palette) -> Element<'a, Mes
     let at_work = matches!(state.map(|state| state.steps[at]), Some(StepState::Running | StepState::Failed));
     let shown = approving || at_work || chosen.open.contains(&at);
     let mut head = row![
-        label(format!("{mark} {}", word(key)), color).width(Length::Fixed(140.0)),
+        label(format!("{mark} {}", word(key)), color).width(Length::Fixed(STATUS_WIDTH)),
         bold_label(format!("{}. {}", at + 1, step.title), palette.fg_bright)
             .wrapping(text::Wrapping::Word)
             .width(Length::Fill),
@@ -279,9 +286,17 @@ fn offered<'a>(palette: &Palette) -> Element<'a, Message> {
 }
 
 fn choice<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
+    let past = history(&plans.history, palette);
     if plans.connections.is_empty() {
         let text = word("connect_first");
-        return empty_state_with(text, tr("Show connections"), Message::Connections, palette);
+        let empty = empty_state_with(text, tr("Show connections"), Message::Connections, palette);
+        // The history is readable without a server.
+        return if plans.history.plans.is_empty() {
+            empty
+        } else {
+            let connect = text_button(&tr("Show connections"), Some(Message::Connections), Look::Primary, palette);
+            column![wrapped_label(word("connect_first"), palette.fg), connect, past].spacing(MD).into()
+        };
     }
     let servers = pick_list(plans.connections.clone(), plans.connection.clone(), Message::Connection)
         .style(crate::view::dropdown::style(palette))
@@ -296,7 +311,81 @@ fn choice<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
     if let Some(problem) = &plans.problem {
         page = page.push(code(problem.clone(), palette));
     }
-    page.into()
+    page.push(past).into()
+}
+
+/// The words, mark and colour of how a past plan ended.
+pub fn outcome(result: Outcome) -> (&'static str, &'static str) {
+    match result {
+        Outcome::Done => ("\u{2713}", "done"),
+        Outcome::Failed => ("\u{2715}", "failed"),
+        Outcome::Undone => ("\u{21ba}", "undone"),
+        Outcome::UndoFailed => ("\u{2715}", "undo_failed"),
+        Outcome::Unknown => ("\u{25b2}", "no_result"),
+    }
+}
+
+fn past_title(name: &str) -> String {
+    if BUNDLED.iter().any(|blueprint| blueprint.name() == name) { bundled_title(name) } else { fit(name, NAME_CELLS) }
+}
+
+fn entry<'a>(record: &AuditRecord, palette: &Palette) -> Element<'a, Message> {
+    let [when, who, _, action] = audit::columns(record);
+    let line = format!("{when} \u{b7} {who} \u{b7} {action} \u{b7} {}", audit::outcome_text(record.outcome));
+    let summary = audit_field(record, "summary").to_string();
+    column![label(line, palette.fg_muted), wrapped_label(summary, palette.fg_dim)].into()
+}
+
+fn past_plan<'a>(history: &History, at: usize, palette: &Palette) -> Element<'a, Message> {
+    let plan = &history.plans[at];
+    let (mark, key) = outcome(plan.result);
+    let color = match plan.result {
+        Outcome::Done => palette.ok,
+        Outcome::Failed | Outcome::UndoFailed => palette.err,
+        Outcome::Undone => palette.fg,
+        Outcome::Unknown => palette.warn,
+    };
+    let open = history.open.contains(&at);
+    let title = if open { word("hide") } else { word("entries") };
+    let [when, who, ..] = audit::columns(&plan.entries[0]);
+    let head = row![
+        label(format!("{mark} {}", word(key)), color).width(Length::Fixed(STATUS_WIDTH)),
+        bold_label(
+            words("plan_title", &[("name", &past_title(&plan.name)), ("server", &fit(&plan.server, NAME_CELLS))]),
+            palette.fg_bright
+        )
+        .wrapping(text::Wrapping::Word)
+        .width(Length::Fill),
+        label(words("approved_by", &[("who", &who), ("when", &when)]), palette.fg_dim),
+        compact_button(&title, Some(Message::Entries(at)), palette),
+    ]
+    .spacing(SM)
+    .align_y(alignment::Vertical::Center);
+    let mut body = column![head].spacing(SM);
+    if open {
+        for record in &plan.entries {
+            body = body.push(entry(record, palette));
+        }
+    }
+    column![body, container(iced::widget::space()).width(Length::Fill).height(1.0).style(filled(palette.line))]
+        .spacing(SM)
+        .into()
+}
+
+fn history<'a>(history: &'a History, palette: &Palette) -> Element<'a, Message> {
+    let mut list = column![bold_label(word("history"), palette.fg_bright)].spacing(SM);
+    if let Some(status) = history.status.as_ref().filter(|status| !matches!(status, AuditStatus::Intact { .. })) {
+        list = list.push(wrapped_label(audit::status_text(status), audit::status_color(status, palette)));
+    }
+    if history.locked {
+        list = list.push(wrapped_label(i18n::text("local_data.sealed_entry"), palette.warn));
+    } else if history.status.is_some() && history.plans.is_empty() {
+        list = list.push(wrapped_label(word("no_history"), palette.fg_dim));
+    }
+    for at in 0..history.plans.len() {
+        list = list.push(past_plan(history, at, palette));
+    }
+    list.into()
 }
 
 /// How many of the needed steps have ended, and how many there are.

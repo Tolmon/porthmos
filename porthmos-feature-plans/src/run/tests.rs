@@ -50,6 +50,7 @@ struct Engine {
     events: UnboundedSender<Envelope>,
     internal: UnboundedSender<Envelope>,
     exec: Arc<dyn Exec>,
+    audit: Arc<Mutex<Vec<(String, bool, String)>>>,
 }
 
 impl Services for Engine {
@@ -58,7 +59,8 @@ impl Services for Engine {
     fn announce(&self, _: porthmos_kernel::Severity, _: Message) {}
     fn location_changed(&self, _: porthmos_kernel::Location) {}
     fn trail(&self, _: SessionId) -> Trail {
-        Box::new(|_, _, _| {})
+        let audit = self.audit.clone();
+        Box::new(move |action, ok, summary| audit.lock().unwrap().push((action.into(), ok, summary.into())))
     }
     fn record_history(&self, _: Box<dyn Any + Send>) {}
     fn emit(&self, event: Envelope) {
@@ -103,7 +105,7 @@ impl Run {
         let (events_in, events) = unbounded_channel();
         let (internal_in, internal) = unbounded_channel();
         let tasks = Tasks::new(|name, _, message| panic!("{name} panicked: {message}"));
-        let engine = Engine { tasks, events: events_in, internal: internal_in, exec };
+        let engine = Engine { tasks, events: events_in, internal: internal_in, exec, audit: Arc::default() };
         Self { engine, events, internal, feature: PlansFeature::default(), state: None }
     }
 

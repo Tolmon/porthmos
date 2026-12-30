@@ -1,6 +1,9 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use porthmos_blueprint::{Blueprint, Checks, Outcome, Plan, Report, apply, plan, revert};
@@ -52,6 +55,8 @@ struct Current {
     plan: Option<Plan>,
     /// One report for each approved run: a retry must not forget what the first one changed.
     applied: Vec<Report>,
+    /// Ties the audit entries of this plan, its retries and its undo together.
+    id: u128,
     stop: Arc<AtomicBool>,
 }
 
@@ -169,9 +174,11 @@ impl PlansFeature {
             .and_then(|id| Some((id, context.capability::<Arc<dyn Exec>>(id)?)));
         // Checking the same plan on the same server again must not forget what it changed there.
         let same_server = self.state.as_ref().is_some_and(|state| state.connection == connection);
-        let applied = match self.current.take() {
-            Some(before) if same_server && before.blueprint == blueprint => before.applied,
-            _ => Vec::new(),
+        let (applied, id) = match self.current.take() {
+            Some(before) if same_server && before.blueprint == blueprint && !before.applied.is_empty() => {
+                (before.applied, before.id)
+            }
+            _ => (Vec::new(), new_id()),
         };
         let Some((session, exec)) = found else {
             // Kept so that the changes survive until the server is back.
@@ -181,6 +188,7 @@ impl PlansFeature {
                 exec: Arc::new(Gone),
                 plan: None,
                 applied,
+                id,
                 stop: Arc::default(),
             });
             state.phase = Phase::Failed;
@@ -192,7 +200,7 @@ impl PlansFeature {
         let stop = Arc::new(AtomicBool::new(false));
         let checked = blueprint.clone();
         let runner = exec.clone();
-        self.current = Some(Current { blueprint, session, exec, plan: None, applied, stop });
+        self.current = Some(Current { blueprint, session, exec, plan: None, applied, id, stop });
         spawn(context, run, async move {
             // The person read every check and pressed the button that runs them.
             plan(runner.as_ref(), &checked, Checks::Approved).await.map(Done::Planned)
@@ -209,6 +217,13 @@ impl PlansFeature {
         Some(Observed::new(current.exec.clone(), direction, steps, current.stop.clone(), report))
     }
 
+    /// The approval is in the log before anything changes, so a run that never ends is still listed.
+    fn approved(&self, context: &Context<'_>) {
+        if let Some(current) = &self.current {
+            audit(&context.trail(current.session), "plan.approve", true, current);
+        }
+    }
+
     fn apply(&mut self, context: &Context<'_>, run: u64) {
         let ready = matches!(self.phase(), Some((id, Phase::Planned | Phase::Failed)) if id == run);
         let Some(plan) = self.current.as_ref().filter(|_| ready).and_then(|current| current.plan.clone()) else {
@@ -219,6 +234,7 @@ impl PlansFeature {
         let Some(observed) = self.observed(context, run, Direction::Apply, needed) else {
             return;
         };
+        self.approved(context);
         spawn(context, run, async move { Ok(Done::Applied(apply(&observed, &plan).await)) });
         self.publish(context);
     }
@@ -249,6 +265,7 @@ impl PlansFeature {
         let Some(observed) = self.observed(context, run, Direction::Revert, order) else {
             return;
         };
+        self.approved(context);
         spawn(context, run, async move {
             let mut done = Vec::new();
             for report in reports.iter().rev() {
@@ -281,7 +298,6 @@ impl PlansFeature {
         };
         let ids: Vec<String> = current.blueprint.steps().iter().map(|step| step.id.clone()).collect();
         let trail = context.trail(current.session);
-        let audit = |action: &str, ok: bool| audit(&trail, action, ok, &current.blueprint);
         match result {
             Ok(Done::Planned(plan)) => {
                 state.needed = plan.steps().iter().map(|step| step.needed).collect();
@@ -293,7 +309,7 @@ impl PlansFeature {
                 settle(state, &ids, &report, false);
                 let ok = report.failure().is_none();
                 state.phase = if ok { Phase::Done } else { Phase::Failed };
-                audit("plan.apply", ok);
+                audit(&trail, "plan.apply", ok, current);
                 current.applied.push(report);
                 keep_changes(state, &ids, &current.applied);
             }
@@ -303,7 +319,7 @@ impl PlansFeature {
                 }
                 let ok = reports.iter().all(|report| report.failure().is_none());
                 state.phase = if ok { Phase::Reverted } else { Phase::Failed };
-                audit("plan.revert", ok);
+                audit(&trail, "plan.revert", ok, current);
                 // Undone, or partly undone in a way only a new plan can tell.
                 current.applied.clear();
                 current.plan = None;
@@ -317,8 +333,14 @@ impl PlansFeature {
     }
 }
 
-fn audit(trail: &Trail, action: &str, ok: bool, blueprint: &Blueprint) {
-    trail(action, ok, &format!("blueprint={} version={}", blueprint.name(), blueprint.version()));
+fn new_id() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_nanos())
+}
+
+// The name goes last: a long summary is cut at its end.
+fn audit(trail: &Trail, action: &str, ok: bool, current: &Current) {
+    let (id, blueprint) = (current.id, &current.blueprint);
+    trail(action, ok, &format!("plan={id} version={} blueprint={}", blueprint.version(), blueprint.name()));
 }
 
 fn spawn(context: &Context<'_>, run: u64, work: impl Future<Output = Result<Done, Error>> + Send + 'static) {

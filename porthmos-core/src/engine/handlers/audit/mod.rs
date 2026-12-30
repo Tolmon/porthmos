@@ -1,4 +1,4 @@
-use porthmos_audit::{Actor, AuditLog, MAX_TEXT_CHARS, Outcome, Verdict, read};
+use porthmos_audit::{Actor, AuditLog, MAX_TEXT_CHARS, Outcome, Record, Verdict, read};
 use porthmos_broker::Details;
 use porthmos_monitor::hides_or_reorders_text;
 use porthmos_redact::{PathRules, redact_text};
@@ -106,12 +106,28 @@ impl Engine {
     }
 
     pub(crate) fn read_audit(&self) {
+        self.read_entries(AUDIT_SHOWN, |_| true, |records, status| Internal::AuditRead { records, status });
+    }
+
+    /// The whole log, so that agent calls cannot push an old plan out of its history.
+    pub(crate) fn read_plan_audit(&self) {
+        self.read_entries(
+            usize::MAX,
+            |record| record.action.starts_with("plan."),
+            |records, status| Internal::PlanAuditRead { records, status },
+        );
+    }
+
+    fn read_entries(
+        &self, limit: usize, wanted: fn(&Record) -> bool, answer: fn(Vec<Record>, AuditStatus) -> Internal,
+    ) {
         let internal = self.internal.clone();
         let path = self.host.paths.audit_file();
         let data = self.history.store.data();
         self.tasks.spawn("read-audit", Scope::Background, move |_| async move {
             let opened = move || {
-                read(&path, AUDIT_SHOWN).map(|(mut records, verdict)| {
+                read(&path, limit).map(|(mut records, verdict)| {
+                    records.retain(wanted);
                     local_data::audit::unseal_records(&mut records, &data.get());
                     (records, verdict)
                 })
@@ -120,7 +136,7 @@ impl Engine {
                 Ok(Ok((records, verdict))) => (records, status_of(verdict)),
                 _ => (Vec::new(), AuditStatus::Unavailable),
             };
-            let _ = internal.send(Internal::AuditRead { records, status });
+            let _ = internal.send(answer(records, status));
         });
     }
 

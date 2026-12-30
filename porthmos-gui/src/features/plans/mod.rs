@@ -5,13 +5,14 @@ use std::sync::LazyLock;
 
 use iced::Task;
 use porthmos_core::i18n::label as tr;
-use porthmos_core::{Command, Envelope, i18n};
+use porthmos_core::{AuditRecord, AuditStatus, Command, Envelope, i18n};
 use porthmos_feature_plans::{BUILT_IN, Blueprint, ID as PLANS_ID, MAX_BYTES, PlanCommand, PlanState};
 
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
 use crate::icons::Icon;
 use crate::theme::Palette;
 
+pub mod history;
 pub mod view;
 
 const SHOW: &str = "show_plans";
@@ -47,6 +48,8 @@ pub enum Message {
     /// Leave this plan and go back to the choice.
     Close,
     Toggle(usize),
+    /// Show or hide the audit entries of one plan of the history.
+    Entries(usize),
 }
 
 /// A blueprint on screen and, once its checks were approved, the run it belongs to.
@@ -67,6 +70,7 @@ pub struct Plans {
     pub(crate) connection: Option<String>,
     pub(crate) chosen: Option<Chosen>,
     pub(crate) problem: Option<String>,
+    pub(crate) history: history::History,
     runs: u64,
 }
 
@@ -99,6 +103,11 @@ impl Plans {
     pub(crate) fn busy(&self) -> bool {
         let state = self.chosen.as_ref().and_then(|chosen| chosen.state.as_ref());
         state.is_some_and(|state| state.phase.busy())
+    }
+
+    /// The engine's answer to `ReadPlanAudit`.
+    pub(crate) fn audit_arrived(&mut self, records: Vec<AuditRecord>, status: AuditStatus) {
+        self.history.read(records, status);
     }
 
     fn send(shell: &mut Shell<'_, ()>, command: PlanCommand) {
@@ -161,8 +170,12 @@ impl FeatureView for Plans {
             Message::Loaded(Some(Ok(blueprint))) if !self.busy() => self.choose(shell, blueprint),
             Message::Loaded(Some(Err(problem))) => self.problem = Some(problem),
             Message::Loaded(_) => {}
-            Message::Close if !self.busy() => self.chosen = None,
+            Message::Close if !self.busy() => {
+                self.chosen = None;
+                shell.send(Command::ReadPlanAudit);
+            }
             Message::Close => {}
+            Message::Entries(at) => self.history.toggle(at),
             message => {
                 let Some(chosen) = self.chosen.as_mut() else {
                     return Task::none();
@@ -227,6 +240,7 @@ impl FeatureView for Plans {
         if name == SHOW {
             self.read(shell);
             shell.show(PLANS_ID);
+            shell.send(Command::ReadPlanAudit);
         }
         Task::none()
     }
