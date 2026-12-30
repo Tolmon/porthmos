@@ -8,7 +8,7 @@ use std::{
 };
 
 use porthmos_broker::{TunnelRequest, TunnelWay};
-use porthmos_tunnel::{Endpoint, Kind, Listen, TunnelKey, TunnelSpec};
+use porthmos_tunnel::{Endpoint, Kind, Listen};
 use porthmos_vfs::{
     FileSystem, ForwardStream, PortForwarder, ProtocolError, async_trait,
     testing::{FakeFs, FakeRemote},
@@ -22,7 +22,7 @@ use tokio::{
 use porthmos_core::Severity;
 
 use crate::{
-    TunnelCommand, TunnelEvent, TunnelInfo, TunnelStatus, Tunnels,
+    TunnelCommand, TunnelEvent, TunnelInfo, TunnelKey, TunnelSpec, TunnelStatus, Tunnels,
     testing::{TestTunnels, test_tunnels},
 };
 
