@@ -419,7 +419,7 @@ pub async fn authenticate_password(
 }
 
 /// The hash for an RSA signature. `None` is SHA-1, which only a server that names nothing better still gets.
-async fn rsa_hash(handle: &Handle<PorthmosHandler>) -> Result<Option<HashAlg>> {
+pub(crate) async fn rsa_hash(handle: &Handle<PorthmosHandler>) -> Result<Option<HashAlg>> {
     Ok(handle.best_supported_rsa_hash().await?.flatten())
 }
 

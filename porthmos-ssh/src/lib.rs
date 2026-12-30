@@ -1,4 +1,5 @@
 pub mod askpass;
+mod certificate;
 mod channel_io;
 pub mod client;
 mod connect;
