@@ -278,3 +278,13 @@ fn an_empty_path_entry_never_searches_the_current_directory() {
 
     assert_eq!(env.find_program("Cargo.toml"), None);
 }
+
+#[test]
+fn every_character_powershell_reads_as_a_single_quote_is_doubled() {
+    let local = ShellInvocation::local_in(&VfsPath::new("a'b\u{2018}c\u{2019}d\u{201A}e\u{201B}f"), None, true);
+
+    assert_eq!(
+        args_of(&local)[3],
+        "Set-Location -LiteralPath 'a''b\u{2018}\u{2018}c\u{2019}\u{2019}d\u{201A}\u{201A}e\u{201B}\u{201B}f'"
+    );
+}
