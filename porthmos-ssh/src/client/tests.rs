@@ -7,6 +7,7 @@ use super::*;
 
 const SERVER_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA1Wxd2wRqoDKvqvCwWtQYeIkcRgUv03zkN5wnGjAEL9";
 const OTHER_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPn1WisTlluVa9LtieLqa3379O+Ljxx+4mH1KiBjXbMx";
+const ECDSA_KEY: &str = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBB07R6+oXdmnOEyamm5Ke/ZYM8HkMkcu/P94dE6eqpzg9X7A/FG1rNE0UWGfa/8nkFsWu+lhr8czFj1q5gdUCsQ=";
 const SERVER_FINGERPRINT: &str = "SHA256:Sh/SULaLCH5FHkfQXVuZsA5t2rQ9B719Sf/t8m2+QkI";
 
 fn key(openssh: &str) -> PublicKey {
@@ -354,4 +355,22 @@ async fn rsa_and_ed25519_log_in_from_a_key_file_and_through_an_agent() {
         let emptied = std::process::Command::new("ssh-add").args(["-q", "-D"]).env("SSH_AUTH_SOCK", &socket).status();
         assert!(emptied.unwrap().success());
     }
+}
+
+#[test]
+fn a_key_of_another_type_from_a_recorded_host_is_changed() {
+    let (_dir, path) = known_hosts_with(&format!("# comment\nexample.com {SERVER_KEY}\n"));
+
+    assert_eq!(host_key_status(&path, "example.com", 22, &key(ECDSA_KEY)).unwrap(), HostKeyStatus::Changed { line: 2 });
+}
+
+#[test]
+fn the_recorded_type_of_host_key_is_asked_for_first() {
+    let (_dir, path) = known_hosts_with(&format!("example.com {ECDSA_KEY}\n"));
+    let (check, _asked) = check_for(Some(path));
+
+    let order = preferring_recorded(client_config(), &check).preferred.key;
+
+    assert_eq!(order[0], key(ECDSA_KEY).algorithm(), "{order:?}");
+    assert_eq!(order.len(), client_config().preferred.key.len());
 }

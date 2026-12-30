@@ -14,7 +14,7 @@ use russh::{
     client::{self, AuthResult, Handle},
     keys,
     keys::{
-        HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
+        Algorithm, HashAlg, PrivateKey, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate,
         agent::client::{AgentClient, AgentStream},
     },
 };
@@ -37,12 +37,19 @@ pub enum HostKeyStatus {
 pub fn host_key_status(known_hosts: &Path, host: &str, port: u16, key: &PublicKey) -> Result<HostKeyStatus> {
     match keys::check_known_hosts_path(host, port, key, known_hosts) {
         Ok(true) => Ok(HostKeyStatus::Known),
-        Ok(false) => Ok(HostKeyStatus::Unknown),
-        Err(keys::Error::KeyChanged { line }) => {
-            Ok(HostKeyStatus::Changed { line: line_in_file(known_hosts, line).unwrap_or(line) })
-        }
+        // russh reports "changed" only for a recorded key of the same type; a key of another type from a host that
+        // has one is just as much a change.
+        Ok(false) => match keys::known_hosts::known_host_keys_path(host, port, known_hosts)?.first() {
+            Some((line, _)) => Ok(changed(known_hosts, *line)),
+            None => Ok(HostKeyStatus::Unknown),
+        },
+        Err(keys::Error::KeyChanged { line }) => Ok(changed(known_hosts, line)),
         Err(err) => Err(err.into()),
     }
+}
+
+fn changed(known_hosts: &Path, line: usize) -> HostKeyStatus {
+    HostKeyStatus::Changed { line: line_in_file(known_hosts, line).unwrap_or(line) }
 }
 
 fn line_in_file(known_hosts: &Path, uncommented_line: usize) -> Option<usize> {
@@ -286,8 +293,29 @@ pub(crate) fn client_config() -> client::Config {
     config
 }
 
+/// Asks first for the types of host key already recorded for this host, as OpenSSH does, so a server with several
+/// keys is checked against the one on record.
+fn preferring_recorded(mut config: client::Config, host_key: &HostKeyCheck) -> client::Config {
+    let Some(known_hosts) = host_key.known_hosts.as_deref() else {
+        return config;
+    };
+    // An unreadable file is reported when the server's key is checked.
+    let recorded =
+        keys::known_hosts::known_host_keys_path(&host_key.host, host_key.port, known_hosts).unwrap_or_default();
+    let mut order = config.preferred.key.to_vec();
+    // All RSA entries differ only in the hash used to sign, and are one type of key.
+    order.sort_by_key(|wanted| {
+        !recorded.iter().any(|(_, key)| {
+            let found = key.algorithm();
+            found == *wanted || matches!((&found, wanted), (Algorithm::Rsa { .. }, Algorithm::Rsa { .. }))
+        })
+    });
+    config.preferred.key = order.into();
+    config
+}
+
 pub async fn connect(host_key: HostKeyCheck) -> Result<(Handle<PorthmosHandler>, ServerId)> {
-    let config = Arc::new(client_config());
+    let config = client_config();
     let address = (host_key.host.clone(), host_key.port);
     let stream = tokio::net::TcpStream::connect(address).await.map_err(russh::Error::IO)?;
     if config.nodelay
@@ -304,7 +332,7 @@ where
 {
     let seen = ServerId::default();
     let handle = client::connect_stream(
-        Arc::new(client_config()),
+        Arc::new(preferring_recorded(client_config(), &host_key)),
         Sniffing::new(stream, seen.clone()),
         PorthmosHandler { host_key, forwards: seen.forwards() },
     )
