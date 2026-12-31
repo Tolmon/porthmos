@@ -11,15 +11,13 @@ The repository is a Cargo workspace:
   SFTP and SCP protocols. Lives in the `porthmos-access` repository with `porthmos-tunnel` and `porthmos-keys`, used by tag; `scripts/link-access.sh` links a local checkout.
 - `porthmos-protocol` — the connection model: `Protocol`, the fields it asks
   for, its prompts, and what connecting gives (the file system and, where the
-  server takes commands, an `Exec` from `porthmos-common`). Also the bridge to
-  `porthmos-ssh`'s own target and prompt types.
-- `porthmos-tls` — certificate trust shared by the FTPS and WebDAV protocols.
-- `protocols/` — one crate per remote protocol:
-  - `protocols/sftp` (`porthmos-sftp`) — SFTP.
-  - `protocols/scp` (`porthmos-scp`) — SCP, for SSH servers without SFTP.
-  - `protocols/ftp` (`porthmos-ftp`) — FTP and FTPS.
-  - `protocols/webdav` (`porthmos-webdav`) — WebDAV.
-  - `protocols/s3` (`porthmos-s3`) — S3-compatible object storage.
+  server takes commands, an `Exec` from `porthmos-common`). From the
+  `porthmos-vfs` repository; its bridge to SSH is the `protocol` feature of
+  `porthmos-ssh`.
+- `porthmos-tls`, `porthmos-ftp`, `porthmos-webdav`, `porthmos-s3` — certificate
+  trust and the protocols that need no SSH, from the `porthmos-vfs` repository.
+- `porthmos-sftp`, `porthmos-scp` — SFTP, and SCP for SSH servers without SFTP,
+  from the `porthmos-access` repository.
 - `porthmos-core` — the UI-free engine: connections, listings, transfers,
   sync, folder comparison, editing, search, history, profiles, bookmarks,
   settings and import of connections from other programs. A frontend drives
