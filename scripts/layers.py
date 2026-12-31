@@ -25,21 +25,14 @@ ALLOWED = {
     "porthmos-feature-terminal": ["porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-ssh", "porthmos-term", "porthmos-vfs"],
     "porthmos-feature-tunnels": ["porthmos-broker", "porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-tunnel", "porthmos-vfs"],
     "porthmos-files": ["porthmos-copy", "porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-lfs", "porthmos-monitor", "porthmos-storage", "porthmos-vfs"],
-    "porthmos-ftp": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
     "porthmos-gui": ["porthmos-core", "porthmos-feature-ca", "porthmos-feature-hetzner", "porthmos-feature-kubernetes", "porthmos-feature-node", "porthmos-feature-plans", "porthmos-feature-resources", "porthmos-feature-score", "porthmos-feature-settings", "porthmos-feature-terminal", "porthmos-feature-tunnels", "porthmos-ssh", "porthmos-term", "porthmos-ui"],
     "porthmos-highlight": [],
     "porthmos-i18n": [],
     "porthmos-kernel": [],
-    "porthmos-protocol": ["porthmos-error", "porthmos-exec", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-provider": ["porthmos-error"],
-    "porthmos-s3": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
-    "porthmos-scp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-server-tools": ["porthmos-exec", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-protocol", "porthmos-vfs"],
-    "porthmos-sftp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-storage": ["porthmos-kernel", "porthmos-vfs"],
-    "porthmos-tls": ["porthmos-protocol", "porthmos-vfs"],
     "porthmos-transfers": ["porthmos-copy", "porthmos-i18n", "porthmos-kernel", "porthmos-lfs", "porthmos-vfs"],
-    "porthmos-webdav": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
 }
 # A published library depending on a `publish = false` crate. Only what already existed; add no more.
 EXCEPTIONS = set()
