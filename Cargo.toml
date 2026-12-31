@@ -3,7 +3,7 @@ resolver = "3"
 members = ["porthmos-*"]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Tolmon/porthmos-monitor"
@@ -15,6 +15,6 @@ publish = false
 base64 = "0.22"
 tempfile = "3.27.0"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "sync"] }
-porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.16.0", version = "0.16.0" }
-porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.16.0", version = "0.16.0" }
-porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.17.0" }
+porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.17.0", version = "0.17.0" }
+porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.17.0", version = "0.17.0" }
+porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.18.0" }
