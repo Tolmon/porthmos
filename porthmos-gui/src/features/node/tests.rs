@@ -2,9 +2,12 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Operation;
 use iced_runtime::user_interface::{Cache, UserInterface};
 use porthmos_core::{Command, Envelope};
-use porthmos_feature_node::{Answered, Host, Node, NodeCommand, Part, Virtualization};
+use porthmos_feature_node::{
+    Answered, Figures, History, Host, Node, NodeCommand, Part, Point, Range, Recalled, Usage, Virtualization,
+};
 use porthmos_ui::state::Kind;
 
+use super::history::{Unit, server_panels, shown_container};
 use super::view::{Availability, Fix, Verdict, availability, banner_of, body, verdict};
 use super::*;
 use crate::features::Effect;
@@ -46,13 +49,13 @@ fn an_answer_is_shown_only_for_the_server_and_request_it_belongs_to() {
 #[test]
 fn a_missing_feature_is_greyed_and_the_banner_offers_the_fix() {
     let (kind, title, _, fix) = banner_of(&old(), "web").expect("a banner");
-    assert_eq!((kind, fix), (Kind::OldNode, Some(Fix::Update)));
+    assert_eq!((kind, fix), (Kind::Warning, Some(Fix::Update)));
     assert!(title.contains("web") && title.contains("0.1.0") && title.contains("Log search"), "{title}");
     assert_eq!(availability(&old(), Part::Logs), Availability::NeedsUpdate);
     assert_eq!(availability(&old(), Part::Checks), Availability::Available);
 
     let (kind, _, _, fix) = banner_of(&Node::Absent, "web").expect("a banner");
-    assert_eq!((kind, fix), (Kind::NoNode, Some(Fix::Install)));
+    assert_eq!((kind, fix), (Kind::Info, Some(Fix::Install)));
     assert_eq!(availability(&Node::Absent, Part::Logs), Availability::NotInstalled);
 }
 
@@ -159,4 +162,101 @@ fn the_built_in_node_blueprint_is_shown_for_that_server_and_nothing_runs() {
     let chosen = plans.chosen.as_ref().expect("a plan on screen");
     assert_eq!((chosen.server(), chosen.parts[0].blueprint.name()), ("db", "node"));
     assert!(chosen.state.is_none(), "not approved, so not even checked");
+}
+
+fn figures() -> Figures {
+    let day = Range::Day.length();
+    let to = 1_800_000_000_000;
+    let step = Range::Day.step();
+    let points: Vec<Point> = (0..day / step)
+        // A gap of two hours, as after the Node was stopped.
+        .filter(|n| !(60..72).contains(n))
+        .map(|n| Point {
+            at: to - day + n * step,
+            cpu_percent: Some(20.0 + 40.0 * ((n as f32 / 11.0).sin().abs())),
+            memory_used: Some((3 << 30) + n * (8 << 20)),
+            memory_total: Some(8 << 30),
+            received: Some(200_000 + (n % 17) * 30_000),
+            sent: Some(40_000 + (n % 5) * 9_000),
+        })
+        .collect();
+    let used = points
+        .iter()
+        .map(|p| Usage { at: p.at, cpu_millicores: Some((p.at / step % 23) as u32 * 70), memory_bytes: p.memory_used })
+        .collect();
+    let containers = [("web-1".to_string(), used), ("db\u{202e}-1".to_string(), Vec::new())].into();
+    Figures { from: to - day, to, points, containers, partial: false }
+}
+
+fn complete() -> Node {
+    with(Host::NotYet)
+}
+
+fn command(effects: &[Effect<()>]) -> &NodeCommand {
+    match effects {
+        [Effect::Command(Command::Feature(envelope))] => envelope.payload().expect("a command"),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn recalled(page: &mut NodePage, run: u64, history: History) {
+    let answer = Recalled { run, history: Some(history) };
+    let _ = page.event(&mut shell(), &Envelope::new(NODE_ID, answer));
+}
+
+#[test]
+fn history_is_asked_only_when_shown_and_a_late_answer_is_dropped() {
+    let mut page = answered(complete());
+    let effects = update(&mut page, Message::Tab(Tab::History));
+    let &NodeCommand::History { run, range, .. } = command(&effects) else { panic!("history") };
+    assert_eq!(range, Range::Day);
+    assert!(update(&mut page, Message::Tab(Tab::History)).is_empty(), "already asked");
+
+    let effects = update(&mut page, Message::Range(Range::Year));
+    assert!(matches!(command(&effects), NodeCommand::History { range: Range::Year, .. }));
+    recalled(&mut page, run, History::Read(figures()));
+    assert!(page.history().is_none(), "the answer for the other range");
+    recalled(&mut page, run + 2, History::NoAnswer);
+    assert_eq!(page.history(), Some(Some(&History::NoAnswer)));
+
+    update(&mut page, Message::Connection("db".into()));
+    assert!(page.history().is_none(), "the history of another server");
+}
+
+#[test]
+fn a_node_that_records_nothing_is_not_asked_for_history() {
+    let mut page = answered(old());
+    assert!(update(&mut page, Message::Tab(Tab::History)).is_empty());
+}
+
+#[test]
+fn a_chart_reads_its_figures_in_round_units() {
+    let [cpu, memory, network] = server_panels(&figures());
+    assert_eq!((cpu.top, memory.top), (Some(100.0), Some((8u64 << 30) as f64)));
+    assert_eq!(network.traces.len(), 2);
+    assert_eq!(Unit::Percent.top(0.0), 10.0);
+    assert_eq!(Unit::Percent.top(161.0), 200.0);
+    assert_eq!(Unit::Rate.top(0.0), 1024.0);
+    assert_eq!(Unit::Rate.top(3000.0), 4096.0);
+    assert!(Unit::Bytes.top(f64::from(u32::MAX) * 1e12).is_finite());
+    let figures = figures();
+    assert_eq!(shown_container(&figures, Some("web-1")), Some("web-1"));
+    assert_eq!(shown_container(&figures, Some("gone")), Some("db\u{202e}-1"));
+    assert!(server_panels(&Figures::default())[0].summary(&server_panels(&Figures::default())[0].traces[0]).is_none());
+}
+
+#[tokio::test]
+async fn the_history_is_drawn_with_its_ranges_and_latest_values() {
+    let mut page = answered(complete());
+    let effects = update(&mut page, Message::Tab(Tab::History));
+    let &NodeCommand::History { run, .. } = command(&effects) else { panic!("history") };
+    recalled(&mut page, run, History::Read(figures()));
+    update(&mut page, Message::Container("web-1".into()));
+    for width in [1100.0, 480.0] {
+        let texts = drawn(&page, width).await;
+        for wanted in ["1 hour", "24 hours", "7 days", "1 year", "CPU", "Memory", "Network"] {
+            let (_, at) = texts.iter().find(|(text, _)| text == wanted).unwrap_or_else(|| panic!("{wanted} {width}"));
+            assert!(at.width > 0.0 && at.x + at.width <= width, "{wanted} {at:?}");
+        }
+    }
 }

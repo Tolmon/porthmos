@@ -141,7 +141,7 @@ fn run_window() -> Result<()> {
         app::App::view_of,
     )
     .subscription(app::App::subscription)
-    .theme(|app: &app::App, _window| app.palette().iced_theme())
+    .theme(|app: &app::App, _window| app.palette().iced_theme_named("Porthmos"))
     .title(app::App::title_of)
     .scale_factor(|app: &app::App, _| app.scale_factor())
     .default_font(porthmos_ui::SANS);

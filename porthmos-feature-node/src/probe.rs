@@ -111,18 +111,18 @@ pub async fn probe(exec: &dyn Exec) -> Node {
 }
 
 /// Our `hello` as the line it is sent as.
-fn greeting() -> Option<Vec<u8>> {
+pub(crate) fn greeting() -> Option<Vec<u8>> {
     let hello = Hello::new(concat!("porthmos ", env!("CARGO_PKG_VERSION")));
     let mut line = encode(&Message::Hello(hello)).ok()?;
     line.push(b'\n');
     Some(line)
 }
 
-async fn run(exec: &dyn Exec, command: Command, input: &[u8]) -> Option<CommandOutput> {
+pub(crate) async fn run(exec: &dyn Exec, command: Command, input: &[u8]) -> Option<CommandOutput> {
     timeout(TIMEOUT, exec.run_with_input(&command, input)).await.ok()?.ok()
 }
 
-fn bridge() -> Command {
+pub(crate) fn bridge() -> Command {
     Command::new("porthmos-node").arg("bridge")
 }
 
