@@ -187,6 +187,22 @@ async fn a_put_that_meets_a_stale_nonce_succeeds_when_retried() {
     }
 }
 
+#[tokio::test]
+async fn the_mock_reads_a_whole_body_before_refusing_it() {
+    let (server, _fs, _dir) = open(Options { auth: Auth::Digest("pw"), ..Options::default() }).await;
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", server.port)).await.unwrap();
+    let body = vec![0; 8_000_000];
+    let head = format!("PATCH /f HTTP/1.1\r\nhost: localhost\r\ncontent-length: {}\r\n\r\n", body.len());
+
+    stream.write_all(head.as_bytes()).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    stream.write_all(&body).await.unwrap();
+
+    let mut status = [0; 12];
+    stream.read_exact(&mut status).await.unwrap();
+    assert_eq!(&status, b"HTTP/1.1 401");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn resumed_chunks_follow_a_rotating_digest_nonce() {
