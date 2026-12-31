@@ -157,7 +157,7 @@ async fn ask_host(exec: &dyn Exec) -> Option<Host> {
     }
 }
 
-fn read(output: &CommandOutput) -> Node {
+pub(crate) fn read(output: &CommandOutput) -> Node {
     let first = output.stdout.split(|byte| *byte == b'\n').next().unwrap_or_default();
     let message = (first.len() <= MAX_MESSAGE_BYTES).then(|| decode(first).ok()).flatten();
     match message {

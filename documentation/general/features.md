@@ -296,6 +296,13 @@ not supported yet.
   needs a Node that offers metrics. The Node does not record the network traffic
   of containers, and the server's figure leaves out Docker's own interfaces.
   The tab says when something was left out.
+- **Alerts across servers** — the Alerts tab of the Porthmos Node page asks
+  every connected server's Node how its checks stand, log checks included.
+  Failing checks with the same group name are one alert, which lists the servers
+  and checks behind it and any silence set on the server. A server that could
+  not be read is named, so an empty list is not taken for all clear. It is read
+  when you open the tab or press Refresh, and it cannot silence or change a
+  check.
 - **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
   blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent,
   Argo CD, Porthmos Node, Remove Porthmos Node), or a TOML file of your own. Every
