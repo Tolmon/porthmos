@@ -65,13 +65,9 @@ impl App {
         // A certificate form ends with the reason, which a low window has scrolled out of sight. Other forms put
         // theirs under the field.
         if refused && matches!(self.modals.front_mut(), Some(Modal::Feature(FeatureModal::Certificates(_)))) {
-            self.feature_tasks.push(operation::snap_to(App::feature_dialog_id(), RelativeOffset::END));
+            self.feature_tasks.push(operation::snap_to(App::dialog_body_id(), RelativeOffset::END));
         }
         refused
-    }
-
-    pub(crate) fn feature_dialog_id() -> iced::widget::Id {
-        iced::widget::Id::new("feature-dialog")
     }
 
     /// The work features started since the last call, to batch into the task `update` returns.

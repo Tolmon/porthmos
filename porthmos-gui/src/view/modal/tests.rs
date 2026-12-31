@@ -157,28 +157,91 @@ impl iced::advanced::widget::Operation for Texts {
     }
 }
 
-#[tokio::test]
-async fn a_form_taller_than_the_window_leaves_its_buttons_on_screen() {
+type Open<'a> = &'a dyn Fn(&mut Harness);
+
+async fn renderer() -> iced::Renderer {
     use iced::advanced::renderer::Headless;
+
+    <iced::Renderer as Headless>::new(porthmos_ui::SANS, iced::Pixels(13.0), Some("tiny-skia")).await.unwrap()
+}
+
+/// Where `word` is drawn in the dialog that `open` brings up in a window of this height.
+fn drawn(renderer: &mut iced::Renderer, height: f32, open: impl Fn(&mut Harness), word: &str) -> iced::Rectangle {
     use iced_runtime::user_interface::{Cache, UserInterface};
 
+    let window = iced::Size::new(640.0, height);
+    let mut harness = Harness::new();
+    harness.resize(window);
+    open(&mut harness);
+    let dialog = overlay(&harness.app).expect("the dialog is open");
+    let mut ui = UserInterface::build(dialog, window, Cache::new(), renderer);
+    let mut texts = Texts::default();
+    ui.operate(renderer, &mut texts);
+    texts.0.iter().find(|(text, _)| text == word).expect("drawn").1
+}
+
+#[tokio::test]
+async fn a_dialog_taller_than_the_window_leaves_its_buttons_on_screen() {
     use crate::features::{FeatureMessage, ca};
 
-    let mut renderer =
-        <iced::Renderer as Headless>::new(porthmos_ui::SANS, iced::Pixels(13.0), Some("tiny-skia")).await.unwrap();
-    // The accept button's word in a window of this height.
-    let mut accept = |height: f32| {
-        let window = iced::Size::new(640.0, height);
-        let mut harness = Harness::new();
-        harness.resize(window);
+    let mut renderer = renderer().await;
+    let certificate = |harness: &mut Harness| {
         harness.press(Message::Feature(FeatureMessage::Certificates(ca::Message::Open(ca::form::Kind::Create))));
-        let dialog = overlay(&harness.app).expect("the dialog is open");
-        let mut ui = UserInterface::build(dialog, window, Cache::new(), &mut renderer);
-        let mut texts = Texts::default();
-        ui.operate(&renderer, &mut texts);
-        texts.0.iter().find(|(text, _)| text == "Create").expect("drawn").1
     };
-    let (roomy, low) = (accept(700.0), accept(220.0));
-    assert_eq!(low.height, roomy.height, "the button's word is squeezed");
-    assert!(low.y + low.height <= 220.0 - crate::view::spacing::LG, "{low:?}");
+    let snippet = |harness: &mut Harness| {
+        harness.press(Message::SnippetFormRequested(None));
+    };
+    let cases: [Open; 2] = [&certificate, &snippet];
+    for open in cases {
+        let roomy = drawn(&mut renderer, 2000.0, open, "Create");
+        let low = drawn(&mut renderer, 220.0, open, "Create");
+        assert_eq!(low.height, roomy.height, "the button's word is squeezed");
+        assert!(low.y + low.height <= 220.0 - crate::view::spacing::LG, "{low:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_field_focused_below_the_fold_is_scrolled_into_view() {
+    use iced::advanced::widget::Operation;
+    use iced::advanced::widget::operation::{Outcome, focusable};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    use crate::app::reveal::Reveal;
+
+    let mut renderer = renderer().await;
+    let window = iced::Size::new(640.0, 260.0);
+    let mut harness = Harness::new();
+    harness.resize(window);
+    harness.press(Message::SnippetFormRequested(None));
+    let dialog = overlay(&harness.app).expect("the dialog is open");
+    let mut ui = UserInterface::build(dialog, window, Cache::new(), &mut renderer);
+    // The last field: the command.
+    for _ in 0..5 {
+        let mut next: Box<dyn Operation<()>> = Box::new(focusable::focus_next::<()>());
+        loop {
+            ui.operate(&renderer, &mut iced::advanced::widget::operation::black_box(next.as_mut()));
+            match next.finish() {
+                Outcome::Chain(then) => next = then,
+                Outcome::None | Outcome::Some(()) => break,
+            }
+        }
+    }
+    let look = |ui: &mut UserInterface<'_, Message, iced::Theme, iced::Renderer>, renderer: &iced::Renderer| {
+        let mut reveal = Reveal { scroller: crate::app::App::dialog_body_id(), view: None, focused: None };
+        ui.operate(renderer, &mut iced::advanced::widget::operation::black_box::<(), ()>(&mut reveal));
+        reveal
+    };
+    let shows = |reveal: &Reveal| {
+        let ((frame, content, scrolled), field) = (reveal.view.unwrap(), reveal.focused.unwrap());
+        let top = field.y - content.y - scrolled.y;
+        top >= 0.0 && top + field.height <= frame.height
+    };
+
+    let reveal = look(&mut ui, &renderer);
+    assert!(!shows(&reveal), "the window is too tall for this test");
+    if let Outcome::Chain(mut then) = Operation::<()>::finish(&reveal) {
+        ui.operate(&renderer, &mut iced::advanced::widget::operation::black_box(then.as_mut()));
+    }
+
+    assert!(shows(&look(&mut ui, &renderer)));
 }

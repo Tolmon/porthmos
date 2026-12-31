@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use iced::widget::operation::RelativeOffset;
 use iced::widget::{Id, operation};
 use iced::{Point, Rectangle, Size, Subscription, Task, event, keyboard, mouse, window};
 use porthmos_core::delete_prompt::count::Contents;
@@ -827,6 +828,10 @@ impl App {
         Id::new("dialog-input")
     }
 
+    pub(crate) fn dialog_body_id() -> Id {
+        Id::new("dialog-body")
+    }
+
     pub fn context_menu(&self) -> Option<&ContextMenu> {
         self.context_menu.as_ref()
     }
@@ -1527,6 +1532,7 @@ impl App {
             return Task::none();
         }
         let shown_before = self.modals.version();
+        let had_dialog = !self.modals.is_empty();
         let prompt_before = self.prompt_version;
         let workspace_before = self.workspace;
         let tool_before = self.tool_version;
@@ -1578,6 +1584,12 @@ impl App {
         let task = match self.modals.front() {
             Some(Modal::Question(_)) => Task::batch([task, window::gain_focus(self.main_window)]),
             _ => task,
+        };
+        // The scroll position outlives a dialog when the next one in the queue takes its place.
+        let task = if had_dialog && !self.modals.is_empty() {
+            Task::batch([task, operation::snap_to(App::dialog_body_id(), RelativeOffset::START)])
+        } else {
+            task
         };
         let focus = match self.modals.front() {
             Some(Modal::Question(Dialog::Password { .. }) | Modal::NewFolder { .. }) => {
@@ -2820,7 +2832,8 @@ impl App {
             return Task::none();
         }
         if press.key == keyboard::Key::Named(keyboard::key::Named::Tab) && self.text_fields_are_shown() {
-            return if press.modifiers.shift() { operation::focus_previous() } else { operation::focus_next() };
+            let focus = if press.modifiers.shift() { operation::focus_previous() } else { operation::focus_next() };
+            return focus.chain(reveal::focused_field(App::dialog_body_id()));
         }
         if let Some(modal) = self.modals.front() {
             let enter_accepts = matches!(
@@ -3332,6 +3345,7 @@ mod properties;
 mod quick_connect;
 mod quit;
 mod reopen;
+pub(crate) mod reveal;
 mod search;
 mod services;
 mod settings;
