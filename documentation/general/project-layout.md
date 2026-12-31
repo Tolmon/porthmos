@@ -61,10 +61,15 @@ The repository is a Cargo workspace:
   them as far as that shows and compares the containers with a manifest, read
   only. Ports and certificates are read by the security score crate.
 - `porthmos-feature-score` — the engine half of the Security score page: it
-  checks a server's open ports, SSH settings and certificates, read only.
+  checks a server's open ports, SSH settings, certificates and scheduled
+  backups, read only.
 - `porthmos-feature-node` — the engine half of the Porthmos Node page: it asks
-  a server's Node what it can do and whether the server can run virtual
-  machines, read only.
+  a server's Node what it can do, whether the server can run virtual machines
+  and for its recorded history, read only.
+- `porthmos-feature-kubernetes` — the engine half of the Kubernetes page: the
+  sealed kubeconfigs and the read-only `kubectl` commands.
+- `porthmos-feature-ca` — the engine half of the Certificates page: your
+  certificate authority, the certificates it issues and trusting it on a server.
 - `porthmos-feature-hetzner` — the engine half of the Hetzner Cloud page: the
   sealed API token, the current prices and the one request that creates a server.
 - `porthmos-agent` — the agent loop: turns, limits and the system prompt.
