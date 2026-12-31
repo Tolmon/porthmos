@@ -1,14 +1,16 @@
 //! Plans, engine half: what a blueprint would change on a server, run only as approved.
 //!
 //! Nothing of the file runs before [`PlanCommand::Check`], which is the approval of its checks, and nothing
-//! changes before [`PlanCommand::Apply`], which runs the very plan that was shown, on the same connection.
+//! changes before [`PlanCommand::Apply`], which runs the very plan that was shown, on the same connections.
 
+pub mod cluster;
 pub mod manifest;
 mod observe;
 mod run;
 
 use porthmos_kernel::FeatureId;
 
+pub use cluster::{Node, Part};
 pub use porthmos_blueprint::{BUILT_IN, Blueprint, MAX_BYTES, Step};
 pub use run::PlansFeature;
 
@@ -17,8 +19,9 @@ pub const ID: FeatureId = FeatureId("plans");
 /// What the desktop asks the engine half to do. `run` names one plan, so a late answer or a stale button cannot
 /// approve another.
 pub enum PlanCommand {
-    /// The person has read every check and allowed them: run them and find out what is needed.
-    Check { run: u64, connection: String, blueprint: Box<Blueprint> },
+    /// The person has read every check and allowed them: run them and find out what is needed. The parts run in
+    /// order, each on its own server: one for a blueprint, more for a cluster (see [`cluster::cluster`]).
+    Check { run: u64, parts: Vec<Part> },
     /// The person approved the plan: run its needed steps. Also the retry after a failure.
     Apply { run: u64 },
     /// The person approved the reverse commands of the steps that changed.
@@ -85,6 +88,7 @@ impl Problem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanState {
     pub run: u64,
+    /// The first server's: for a cluster, the k3s server's.
     pub connection: String,
     pub phase: Phase,
     /// Whether [`PlannedStep::needed`] is known, step by step; empty until the checks ran.
@@ -96,5 +100,8 @@ pub struct PlanState {
     pub can_apply: bool,
     /// There are changes of an approved run to undo.
     pub can_undo: bool,
+    /// The cluster's nodes, listed once every step is in place; `None` before that and for a single server,
+    /// empty when they could not be listed.
+    pub nodes: Option<Vec<Node>>,
     pub problem: Option<Problem>,
 }

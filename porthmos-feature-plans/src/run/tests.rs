@@ -1,6 +1,6 @@
 use std::{
     any::{Any, TypeId},
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
 };
 
@@ -10,6 +10,9 @@ use porthmos_kernel::{Services, Session, tasks::Tasks};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::*;
+use crate::{Blueprint, cluster};
+
+const SERVERS: [&str; 3] = ["web", "db", "cache"];
 
 const TWO_STEPS: &str = r#"
 format = 1
@@ -50,6 +53,8 @@ struct Engine {
     events: UnboundedSender<Envelope>,
     internal: UnboundedSender<Envelope>,
     exec: Arc<dyn Exec>,
+    /// Sessions with a server of their own; the rest use `exec`.
+    others: HashMap<SessionId, Arc<dyn Exec>>,
     audit: Arc<Mutex<Vec<(String, bool, String)>>>,
 }
 
@@ -79,16 +84,17 @@ impl Services for Engine {
         Some(1)
     }
     fn usable_session_for(&self, name: &str) -> Option<SessionId> {
-        (name == "web").then_some(1)
+        SERVERS.iter().position(|known| *known == name).map(|at| at as SessionId + 1)
     }
-    fn session(&self, _: SessionId) -> Option<Session> {
-        Some(Session { connection: "web".into(), container: false, open: None })
+    fn session(&self, id: SessionId) -> Option<Session> {
+        Some(Session { connection: SERVERS[id as usize - 1].into(), container: false, open: None })
     }
     fn reserve_session(&self, _: &str) -> SessionId {
         0
     }
-    fn capability(&self, _: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {
-        (wanted == TypeId::of::<Arc<dyn Exec>>()).then(|| Box::new(self.exec.clone()) as Box<dyn Any + Send>)
+    fn capability(&self, id: SessionId, wanted: TypeId) -> Option<Box<dyn Any + Send>> {
+        let exec = self.others.get(&id).unwrap_or(&self.exec).clone();
+        (wanted == TypeId::of::<Arc<dyn Exec>>()).then(|| Box::new(exec) as Box<dyn Any + Send>)
     }
 }
 
@@ -105,7 +111,14 @@ impl Run {
         let (events_in, events) = unbounded_channel();
         let (internal_in, internal) = unbounded_channel();
         let tasks = Tasks::new(|name, _, message| panic!("{name} panicked: {message}"));
-        let engine = Engine { tasks, events: events_in, internal: internal_in, exec, audit: Arc::default() };
+        let engine = Engine {
+            tasks,
+            events: events_in,
+            internal: internal_in,
+            exec,
+            others: HashMap::new(),
+            audit: Arc::default(),
+        };
         Self { engine, events, internal, feature: PlansFeature::default(), state: None }
     }
 
@@ -130,7 +143,8 @@ impl Run {
 
     async fn check(&mut self, connection: &str) -> PlanState {
         let blueprint = Box::new(Blueprint::parse(TWO_STEPS).unwrap());
-        self.send(PlanCommand::Check { run: 1, connection: connection.into(), blueprint });
+        let part = Part { connection: connection.into(), blueprint, takes_token: false };
+        self.send(PlanCommand::Check { run: 1, parts: vec![part] });
         self.settle().await
     }
 }
@@ -293,4 +307,76 @@ async fn output_is_shown_as_it_streams_and_stop_holds_the_next_step() {
     assert_eq!(state.steps[0], StepState::Changed);
     assert!(state.output[0].contains("one\ntwo\n"));
     assert!(state.problem.unwrap().stopped());
+}
+
+/// Every command the machines of a cluster got: the machine, the line and its input.
+type Log = Arc<Mutex<Vec<(String, String, Vec<u8>)>>>;
+
+/// A machine of the cluster test: a step's check passes once its action ran, and fails again after its undo.
+fn machine(parts: &[Part], connection: &str, log: &Log) -> Arc<dyn Exec> {
+    let steps: Vec<_> = parts
+        .iter()
+        .filter(|part| part.connection == connection)
+        .flat_map(|part| part.blueprint.steps().to_vec())
+        .collect();
+    let exec = FakeExec::new();
+    let (name, log, done) = (connection.to_string(), log.clone(), Mutex::new(vec![false; steps.len()]));
+    exec.respond_with_input(move |command, input| {
+        let Invocation::Shell(line) = &command.invocation else { return debian() };
+        log.lock().unwrap().push((name.clone(), line.clone(), input.to_vec()));
+        if line == cluster::READ_TOKEN {
+            return answer(0, "K10secret::server:value\n");
+        }
+        if line == cluster::LIST_NODES {
+            return answer(0, "web Ready control-plane 2m v1\ndb Ready <none> 1m v1\ncache Ready <none> 1m v1\n");
+        }
+        let mut done = done.lock().unwrap();
+        for (at, step) in steps.iter().enumerate() {
+            if step.check == *line {
+                return answer(u32::from(!done[at]), "");
+            }
+            if step.action == *line {
+                done[at] = true;
+            }
+            if step.reverse.as_ref() == Some(line) {
+                done[at] = false;
+            }
+        }
+        answer(0, "")
+    });
+    Arc::new(Plain(exec))
+}
+
+#[tokio::test]
+async fn a_cluster_is_one_plan_and_the_token_only_travels_as_input() {
+    let parts = cluster::cluster("web", "10.0.0.11", &["db".into(), "cache".into()]).unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut run = Run::new(machine(&parts, "web", &log));
+    run.engine.others = HashMap::from([(2, machine(&parts, "db", &log)), (3, machine(&parts, "cache", &log))]);
+    run.send(PlanCommand::Check { run: 1, parts: parts.clone() });
+    let state = run.settle().await;
+    assert_eq!(state.phase, Phase::Planned);
+    assert!(state.needed.iter().all(|needed| *needed) && state.nodes.is_none());
+    let count = state.steps.len();
+    assert!(!log.lock().unwrap().iter().any(|(_, line, _)| line == cluster::READ_TOKEN), "checks read no token");
+
+    run.send(PlanCommand::Apply { run: 1 });
+    let state = run.settle().await;
+    assert_eq!((state.phase, &state.steps), (Phase::Done, &vec![StepState::Changed; count]), "{:?}", state.problem);
+    let names: Vec<_> = state.nodes.as_ref().unwrap().iter().map(|node| node.name.as_str()).collect();
+    assert_eq!(names, ["web", "db", "cache"]);
+    assert!(!state.output.iter().any(|output| output.contains("K10secret")));
+    let calls = log.lock().unwrap().clone();
+    let fed: Vec<&str> = calls.iter().filter(|call| !call.2.is_empty()).map(|call| call.0.as_str()).collect();
+    assert_eq!(fed, ["db", "cache"], "only the two join actions get input");
+    assert!(calls.iter().all(|call| !call.1.contains("K10secret")));
+    let summary = run.engine.audit.lock().unwrap()[0].2.clone();
+    assert!(summary.ends_with(" nodes=web,db,cache blueprint=k3s-cluster"), "{summary}");
+
+    let before = log.lock().unwrap().len();
+    run.send(PlanCommand::Revert { run: 1 });
+    let state = run.settle().await;
+    assert_eq!(state.phase, Phase::Reverted, "{:?}", state.problem);
+    let undone: Vec<String> = log.lock().unwrap()[before..].iter().map(|call| call.0.clone()).collect();
+    assert_eq!((undone.first().unwrap().as_str(), undone.last().unwrap().as_str()), ("cache", "web"));
 }

@@ -6,7 +6,9 @@ use std::sync::LazyLock;
 use iced::Task;
 use porthmos_core::i18n::label as tr;
 use porthmos_core::{AuditRecord, AuditStatus, Command, Envelope, i18n};
-use porthmos_feature_plans::{BUILT_IN, Blueprint, ID as PLANS_ID, MAX_BYTES, PlanCommand, PlanState};
+use porthmos_feature_plans::{
+    BUILT_IN, Blueprint, ID as PLANS_ID, MAX_BYTES, Part, PlanCommand, PlanState, Step, cluster,
+};
 
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
 use crate::icons::Icon;
@@ -34,6 +36,12 @@ pub enum Message {
     /// One of the blueprints that come with Porthmos, by its place in the list.
     Bundled(usize),
     Browse,
+    /// Whether this connection joins the new cluster as an agent.
+    Agent(String, bool),
+    /// Where the agents reach the cluster's server.
+    Address(String),
+    /// Show the plan of a new cluster.
+    Cluster,
     /// Go and connect to a server.
     Connections,
     /// The text of the chosen file; `None` when the dialog was closed.
@@ -54,10 +62,12 @@ pub enum Message {
     Manifest(manifest::Message),
 }
 
-/// A blueprint on screen and, once its checks were approved, the run it belongs to.
+/// A blueprint or a cluster on screen and, once its checks were approved, the run it belongs to.
 pub struct Chosen {
-    pub(crate) blueprint: Box<Blueprint>,
-    pub(crate) connection: String,
+    pub(crate) parts: Vec<Part>,
+    /// The steps of all parts, in the order they run, and the part each belongs to.
+    pub(crate) steps: Vec<Step>,
+    pub(crate) part_of: Vec<usize>,
     pub(crate) state: Option<PlanState>,
     run: Option<u64>,
     pub(crate) reverting: bool,
@@ -66,11 +76,40 @@ pub struct Chosen {
     pub(crate) open: BTreeSet<usize>,
 }
 
+impl Chosen {
+    fn new(parts: Vec<Part>) -> Self {
+        let steps = parts.iter().flat_map(|part| part.blueprint.steps().to_vec()).collect();
+        let part_of = parts.iter().enumerate().flat_map(|(at, part)| vec![at; part.blueprint.steps().len()]).collect();
+        Chosen {
+            parts,
+            steps,
+            part_of,
+            state: None,
+            run: None,
+            reverting: false,
+            stopping: false,
+            open: BTreeSet::new(),
+        }
+    }
+
+    /// The only server, or the cluster's.
+    pub(crate) fn server(&self) -> &str {
+        &self.parts[0].connection
+    }
+
+    pub(crate) fn is_cluster(&self) -> bool {
+        self.parts.len() > 1
+    }
+}
+
 #[derive(Default)]
 pub struct Plans {
     pub(crate) connections: Vec<String>,
     pub(crate) connection: Option<String>,
     pub(crate) chosen: Option<Chosen>,
+    /// The connections ticked as agents of a new cluster.
+    pub(crate) agents: BTreeSet<String>,
+    pub(crate) address: String,
     pub(crate) problem: Option<String>,
     pub(crate) history: history::History,
     pub(crate) manifest: manifest::Repository,
@@ -84,15 +123,19 @@ impl Plans {
             return;
         };
         self.problem = None;
-        self.chosen = Some(Chosen {
-            blueprint,
-            connection,
-            state: None,
-            run: None,
-            reverting: false,
-            stopping: false,
-            open: BTreeSet::new(),
-        });
+        self.chosen = Some(Chosen::new(vec![Part { connection, blueprint, takes_token: false }]));
+    }
+
+    /// The ticked agents that are still connected and are not the server, in the order of the list.
+    pub(crate) fn agents(&self) -> Vec<String> {
+        let server = self.connection.as_ref();
+        let ticked = |name: &&String| self.agents.contains(*name) && Some(*name) != server;
+        self.connections.iter().filter(ticked).cloned().collect()
+    }
+
+    /// The parts of the cluster the form describes, once it is complete.
+    pub(crate) fn cluster(&self) -> Option<Vec<Part>> {
+        cluster::cluster(self.connection.as_ref()?, self.address.trim(), &self.agents()).ok()
     }
 
     /// Keeps the choice of server valid: the open ones, starting from the active tab.
@@ -168,6 +211,19 @@ impl FeatureView for Plans {
                     self.choose(shell, Box::new(blueprint.clone()));
                 }
             }
+            Message::Agent(name, true) => {
+                self.agents.insert(name);
+            }
+            Message::Agent(name, false) => {
+                self.agents.remove(&name);
+            }
+            Message::Address(address) => self.address = address,
+            Message::Cluster => {
+                if let Some(parts) = self.cluster() {
+                    self.problem = None;
+                    self.chosen = Some(Chosen::new(parts));
+                }
+            }
             Message::Connections => shell.show_connections(),
             Message::Browse => return Task::perform(pick(), Message::Loaded),
             Message::Loaded(Some(Ok(blueprint))) if !self.busy() => self.choose(shell, blueprint),
@@ -188,11 +244,7 @@ impl FeatureView for Plans {
                     (Message::Check, _) => {
                         self.runs += 1;
                         chosen.run = Some(self.runs);
-                        let command = PlanCommand::Check {
-                            run: self.runs,
-                            connection: chosen.connection.clone(),
-                            blueprint: chosen.blueprint.clone(),
-                        };
+                        let command = PlanCommand::Check { run: self.runs, parts: chosen.parts.clone() };
                         Self::send(shell, command);
                     }
                     (Message::Approve, Some(run)) => {

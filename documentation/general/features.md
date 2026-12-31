@@ -251,6 +251,14 @@ not supported yet.
   plans with who approved them and how they ended, and opens the audit log
   entries of each. It is read from the audit log, so it goes back as far as
   that log does.
+- **k3s cluster** — on the Plans page, tick the connected servers that join the
+  chosen one and give the address they reach it at. One plan then installs the
+  k3s server, writes each agent's `/etc/rancher/k3s/config.yaml` and starts it,
+  and lists the nodes. The join token is read from the server only when it is
+  written to an agent, and is sent on the command's input: it is not shown,
+  stored or logged. Each machine needs its own host name. Where ufw is active,
+  write `/etc/porthmos/k3s-nodes` on every machine first. A cluster has one k3s
+  server; managing an existing cluster is not covered.
 - **Manifest** — the Plans page also opens a local manifest repository (it needs
   `git` and no server). It shows the plan of the last commit, and adds a route as
   a commit of its own, so a clone of that commit shows the same plan. It refuses
