@@ -3,7 +3,7 @@
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-INSTALL_SH="$ROOT/scripts/install/install.sh"
+INSTALL_SOURCE="$ROOT/scripts/install/install.sh"
 UNINSTALL_SH="$ROOT/scripts/install/uninstall.sh"
 WORK=$(mktemp -d)
 FAKE_BIN="$WORK/fakebin"
@@ -15,6 +15,18 @@ unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME PORTHMOS_INSTALL_DIR PORTHMOS
 
 release_tool() {
   "$ROOT/scripts/release/porthmos-release.sh" "$@"
+}
+
+# The tests run a copy of the installer that trusts a throwaway key.
+keys=$(release_tool keygen)
+TEST_KEY=$(printf '%s\n' "$keys" | sed -n 's/^private: //p')
+export TEST_KEY
+INSTALL_SH="$WORK/install.sh"
+sed "s|^CHECKSUMS_KEY=.*|CHECKSUMS_KEY=\"$(printf '%s\n' "$keys" | sed -n 's/^public: //p')\"|" "$INSTALL_SOURCE" > "$INSTALL_SH"
+
+sign_release() {
+  (cd "$1" && sha256sum -- *.tar.gz > SHA256SUMS)
+  release_tool sign --key-env TEST_KEY --in "$1/SHA256SUMS" --out "$1/SHA256SUMS.sig" > /dev/null
 }
 
 make_release() {
@@ -29,6 +41,7 @@ make_release() {
     icon_flags=(--icon "$dir/icon.svg")
   fi
   release_tool package --product "$product" --target "$TARGET" --version 2026.5.0 --binary "$dir/$program" --license "$dir/LICENSE" "${icon_flags[@]}" --out "$dir/dist" > /dev/null
+  sign_release "$dir/dist"
 }
 
 run_install() {
@@ -142,13 +155,61 @@ test_a_corrupted_archive_leaves_an_existing_install_untouched() {
   [ "$("$home/.local/bin/porthmos-gui")" = "porthmos-gui-stub one" ]
 }
 
-test_a_missing_checksum_file_installs_nothing() {
-  local home
-  home=$(fresh_home nosum)
-  make_release "$WORK/rel-nosum" one
-  rm "$WORK/rel-nosum/dist/porthmos-gui-$TARGET.tar.gz.sha256"
-  if run_install "$home" "file://$WORK/rel-nosum/dist" > /dev/null 2>&1; then return 1; fi
+refuses() {
+  local name=$1 home
+  home=$(fresh_home "$name")
+  if run_install "$home" "file://$WORK/rel-$name/dist" > "$WORK/out-$name" 2>&1; then return 1; fi
+  [ ! -e "$home/.local/share/porthmos/porthmos-gui" ]
   [ ! -e "$home/.local/bin/porthmos-gui" ]
+}
+
+test_the_installer_trusts_the_release_checksums_key() {
+  grep -qxF "CHECKSUMS_KEY=\"$(cat "$ROOT/scripts/release/checksums.pub")\"" "$INSTALL_SOURCE"
+}
+
+test_missing_checksums_install_nothing() {
+  make_release "$WORK/rel-nosum" one
+  rm "$WORK/rel-nosum/dist/SHA256SUMS"
+  refuses nosum
+}
+
+test_a_missing_signature_installs_nothing() {
+  make_release "$WORK/rel-nosig" one
+  rm "$WORK/rel-nosig/dist/SHA256SUMS.sig"
+  refuses nosig
+}
+
+test_checksums_changed_after_signing_install_nothing() {
+  make_release "$WORK/rel-forged" one
+  corrupt "$WORK/rel-forged"
+  (cd "$WORK/rel-forged/dist" && sha256sum -- *.tar.gz > SHA256SUMS)
+  refuses forged
+}
+
+test_checksums_signed_by_another_key_install_nothing() {
+  make_release "$WORK/rel-otherkey" one
+  TEST_KEY=$(release_tool keygen | sed -n 's/^private: //p') sign_release "$WORK/rel-otherkey/dist"
+  refuses otherkey
+}
+
+test_signed_checksums_that_do_not_name_the_archive_install_nothing() {
+  local dist="$WORK/rel-unlisted/dist"
+  make_release "$WORK/rel-unlisted" one
+  sed -i "s/  porthmos-gui-$TARGET/  other-$TARGET/" "$dist/SHA256SUMS"
+  release_tool sign --key-env TEST_KEY --in "$dist/SHA256SUMS" --out "$dist/SHA256SUMS.sig" > /dev/null
+  refuses unlisted
+}
+
+test_an_openssl_that_cannot_check_the_signature_installs_nothing() {
+  make_release "$WORK/rel-oldssl" one
+  mkdir -p "$FAKE_BIN"
+  printf '#!/bin/sh\necho "LibreSSL 3.3.6"\n' > "$FAKE_BIN/openssl"
+  chmod 755 "$FAKE_BIN/openssl"
+  local status=0
+  PATH="$FAKE_BIN:$PATH" refuses oldssl || status=1
+  rm -f "$FAKE_BIN/openssl"
+  [ "$status" -eq 0 ]
+  grep -q 'OpenSSL 3 or newer is required' "$WORK/out-oldssl"
 }
 
 shadow_curl_serving_a_tampered_archive() {
@@ -209,7 +270,7 @@ test_an_archive_that_never_matches_its_checksum_still_installs_nothing() {
     return 1
   fi
   rm -f "$FAKE_BIN/curl"
-  grep -q 'does not match its checksum; nothing was installed' "$WORK/out-never"
+  grep -q 'does not match the signed checksums; nothing was installed' "$WORK/out-never"
   [ ! -e "$home/.local/bin/porthmos-gui" ]
   [ ! -e "$home/.local/share/porthmos/porthmos-gui" ]
   [ "$(cat "$WORK/curl-served")" = 2 ]
@@ -1145,7 +1206,7 @@ test_progress_is_numbered_in_order_after_the_plan() {
   make_release "$WORK/rel-progress" one
   run_install "$home" "file://$WORK/rel-progress/dist" > "$WORK/out-progress" 2>&1
   grep -q '^\[1/4\] Downloading' "$WORK/out-progress"
-  grep -q '^\[2/4\] Checking SHA-256 .*matches' "$WORK/out-progress"
+  grep -q '^\[2/4\] Verifying .*signed and matching' "$WORK/out-progress"
   grep -q '^\[3/4\] Installing' "$WORK/out-progress"
   grep -q '^\[4/4\] Adding the launcher' "$WORK/out-progress"
   [ "$(grep -n 'This will:' "$WORK/out-progress" | cut -d: -f1)" -lt "$(grep -n '^\[1/4\]' "$WORK/out-progress" | cut -d: -f1)" ]
@@ -1189,7 +1250,7 @@ test_a_failing_step_ends_its_line_with_failed_and_installs_nothing() {
   make_release "$WORK/rel-progress-fail" one
   corrupt "$WORK/rel-progress-fail"
   if run_install "$home" "file://$WORK/rel-progress-fail/dist" > "$WORK/out-progress-fail" 2>&1; then return 1; fi
-  grep -q '^\[2/4\] Checking SHA-256 .*failed$' "$WORK/out-progress-fail"
+  grep -q '^\[2/4\] Verifying .*failed$' "$WORK/out-progress-fail"
   [ ! -e "$home/.local/bin/porthmos-gui" ]
 }
 
