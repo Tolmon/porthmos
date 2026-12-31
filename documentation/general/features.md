@@ -124,7 +124,8 @@
   on the left has New, Servers, the tools (Files, Transfers, Terminals, Snippets) and
   Settings. Beside it, Servers shows a list of your connections and a column
   with the pages of the chosen one (Overview, Services, Ports, Containers,
-  Logs, Plans), plus Tunnels, SSH keys and Certificates for all servers. A narrow window hides the
+  Logs, Resources, Security score, Kubernetes, Porthmos Node, Plans), plus
+  Tunnels, SSH keys, Certificates and Hetzner Cloud for all servers. A narrow window hides the
   list first, then shrinks the menu to icons. The
   terminal opens in a bottom panel (`Ctrl+J`) and the agent in a panel on the
   right (`Ctrl+Shift+A`). Drag the edge of either to resize it; the sizes are
@@ -238,20 +239,28 @@ not supported yet.
   and the manifest's name for the server to see which apps are missing, stopped,
   on another image or no longer listed. It also lists the listening ports and
   the certificates the Security score looks at. Their owner is unknown, except a
-  certificate in certbot's folder, which is managed by someone else. The page
+  certificate in certbot's folder, which is managed by someone else. Ports and
+  certificates are read on Linux only. The page
   only reads; routes and blueprints are not covered yet, and ports and
   certificates are not compared with the manifest.
   Below the containers it lists the changes Porthmos made on that server, read from the audit log
   on this computer and matched by the connection's name. It does not list what you typed in a terminal,
   changes made inside a container's own tab, or anything done by hand or from another computer.
 - **Security score** — the Security score page checks a connected Linux server
-  and shows 100 less points for each problem: risky services listening beyond
-  loopback, weak `sshd -T` settings, and expired or soon-expiring certificates
-  of nginx, Apache, Let's Encrypt and Caddy. Each problem has a fix plan you
-  follow yourself; the page only reads. Reading sshd's settings and every
-  certificate needs root or sudo without a password; what cannot be read is
-  shown as unknown, never as fine. Backups are not checked, and a firewall is
-  not read.
+  and shows a score of 100, less points for each problem: risky services
+  listening beyond loopback, weak `sshd -T` settings, expired or soon-expiring
+  certificates (within 30 days) of nginx, Apache, Let's Encrypt and Caddy, and
+  no scheduled backup. Each problem has a fix plan you follow yourself; the page
+  only reads. Reading sshd's settings, every certificate and other users' jobs
+  needs root or sudo without a password; what cannot be read is shown as unknown
+  or read in part, never as fine, and takes no points off. A firewall is not
+  read.
+- **Backup check** — the score looks for restic and borg jobs (also borgmatic,
+  resticprofile, autorestic and emborg) in cron and systemd timers, and in the
+  scripts they run. Finding none, with everything read, takes 10 points. Finding
+  one adds nothing: Porthmos does not check that it runs or can be restored.
+  Other tools, jobs inside containers and backups made from outside, such as
+  provider snapshots, are not seen.
 - **Kubernetes** — the Kubernetes page looks at a cluster you already run:
   namespaces, workloads, events and a pod's last 500 log lines. It only reads.
   Give it the cluster's kubeconfig; `kubectl` (or `k3s kubectl`) on the chosen
@@ -274,13 +283,21 @@ not supported yet.
 - **Porthmos Node** — the Porthmos Node page asks the Node of a connected
   server what it can do, by running `porthmos-node bridge` over the SSH
   connection: no port is opened and nothing is changed. What the Node lacks is
-  greyed, and a banner offers to install or update it through a plan you read
-  and approve. Your account must be in the server's `porthmos` group. The page
+  greyed, and where it can help a banner offers to install or update it through
+  a plan you read and approve. Your account must be in the server's `porthmos` group. The page
   also says whether the server can run virtual machines (CPU support, KVM and
   libvirt) with the reason, and whether nested virtualization is on. Without a
-  report it says that this is not known.
+  report it says that this is not known. It does not create or manage virtual
+  machines.
+- **Node history** — the History tab of the Porthmos Node page charts what the
+  Node recorded over 1 hour, 24 hours, 7 days or 1 year: the server's CPU,
+  memory and network, and the CPU and memory of one container at a time. It
+  needs a Node that offers metrics. The Node does not record the network traffic
+  of containers, and the server's figure leaves out Docker's own interfaces.
+  The tab says when something was left out.
 - **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
-  blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent), or a TOML file of your own. Every
+  blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent,
+  Argo CD, Porthmos Node, Remove Porthmos Node), or a TOML file of your own. Every
   command is shown before anything runs. You first allow the checks, then
   approve the changes. Output appears as it arrives, each step is verified, and
   a failure says what was changed and what was not. Steps that can be undone
@@ -289,10 +306,18 @@ not supported yet.
   plans with who approved them and how they ended, and opens the audit log
   entries of each. It is read from the audit log, so it goes back as far as
   that log does.
+- **Installing and updating the Node** — the Porthmos Node blueprint is for
+  Debian 13 or Ubuntu 26.04 on x86_64 or arm64 with Linux 6.12 or newer. It
+  installs the latest signed release, verified on the server, and never an older
+  one. If an update leaves a part of the Node not running, it puts back the
+  version that was running and its database; changes made on the Node during
+  the update are lost. A failure that shows only after the update's check is not
+  caught. If going back fails too, the output says where the database copy is.
 - **Container search** — at the top of the Resources page, or with "Search
   containers on all servers", find containers by name or image on every server
   connected now. Servers are read four at a time and the text is matched on your
-  computer. A server that cannot be read says why.
+  computer. A server that cannot be read says why, and each server shows at most
+  20 matches. Only Docker containers are searched.
 - **Staged rollout** — after choosing a blueprint, tick other connected servers
   and set how many make a wave (10 to begin with). The checks run on all of them
   first; if one server is not connected or cannot be checked, nothing is planned.
@@ -324,10 +349,29 @@ not supported yet.
   at the next attempt to trust it). It needs root or sudo without a password, and
   an offline recovery key already in root's `authorized_keys`. To log in,
   "Use for connection…" on that page sets the "Identity file" and "Certificate
-  file" of a saved SFTP or SCP connection. Issued serials are listed in
-  `ca/issued.log` next to the settings. There is no revoke button: to refuse a
-  certificate before it expires, add its serial, one a line, to
-  `/etc/porthmos/ssh-ca/revoked` on each server and trust that server again.
+  file" of a saved SFTP or SCP connection.
+- **A certificate per person** — a certificate names its user and device, and
+  each server account lists the users who may log in to it. The list you give
+  in "Trust on a server" replaces the account's previous one, so enter everyone.
+  Your own user name is this computer's login name. For someone else, issue a
+  certificate with their user name, device and Ed25519 public key; send them the
+  certificate shown, which they save next to their private key as
+  `<key>-cert.pub`. Their private key never leaves their computer. Roles are
+  still required but no longer open any account.
+- **If you trusted a server with an earlier version** — certificates used to be
+  accepted by role. Choose "Trust on a server" again for each server. Once you
+  do, certificates issued before stop working there. This computer's certificate
+  is renewed if it names no user and has not expired; issue new ones for anyone
+  else. Other accounts on that server that listed roles now list only you, and
+  the app names them: trust each again to set who may use it. Until you trust a
+  server again, it keeps the old rules and refuses no revoked certificate.
+- **Revoking a certificate** — there is no revoke button. Issued serials, with
+  the user and device, are listed in `ca/issued.log` next to the settings. To
+  refuse one before it expires, add its serial, one a line, to
+  `/etc/porthmos/ssh-ca/revoked` on each server (owned by root, not writable by
+  others) and trust that server again. Only servers trusted with this version
+  refuse revoked serials. The server's list only grows: deleting a line does not
+  accept that certificate again.
 
 ## Agent
 

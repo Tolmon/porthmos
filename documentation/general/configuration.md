@@ -13,6 +13,8 @@ macOS, and under `%APPDATA%\porthmos` on Windows:
 - `bookmarks.toml` — saved bookmarks.
 - `snippets.toml` — saved snippets, as plain text.
 - `tunnels.toml` — saved tunnels.
+- `ca/` — your certificate authority, once you create one: `ca_key`, encrypted
+  with its passphrase, and `issued.log`, the serials it has issued.
 - `known_certificates.toml` — TLS certificates you chose to trust.
 - `theme.toml` — optional colours (a base of `system`, `dark`,
   `high-contrast` or `light`, and any colour you want to change). See the end
@@ -26,6 +28,9 @@ Transfer history and other state live under `$XDG_STATE_HOME/porthmos`
 were not finished when you quit), `gui-windows.toml` (the window app's window
 sizes and positions, and the sizes of the agent and terminal panels), `audit.jsonl` (the audit log, with older files numbered
 `.1` to `.5`), `conversations/` (saved agent conversations) and the log.
+It also holds `kubeconfigs.enc` and `hetzner-token.enc`, once you add them, and
+`ca/` with this computer's certificate and its key. That key has no passphrase;
+it opens a server only while a certificate for it is valid.
 
 Transfer history (`history.toml.enc`), saved conversations (`conversations/*.enc`)
 and the details of the audit log are encrypted with a key kept in the system
@@ -36,9 +41,12 @@ folder restored without its keyring cannot read them. **Start over**, under
 Settings, keeps the unreadable files under a `.lost-*` name and begins new ones.
 Existing files are encrypted at the first start with a keyring, and no plain
 copy is kept; deleted data can still be on the disk and in old backups. An
-older Porthmos does not see the encrypted files. Without a keyring everything
-is saved unencrypted. Encryption does not protect against a program running as
-you, which can ask the unlocked keyring too.
+older Porthmos does not see the encrypted files. Without a keyring the history,
+conversations and audit details are saved unencrypted. The kubeconfigs and the
+Hetzner token are encrypted with the same key, and without a keyring they are
+never written: they are forgotten when Porthmos quits. Encryption does not
+protect against a program running as you, which can ask the unlocked keyring
+too.
 
 If you used this app under its old name, TermConnect, your old
 `termconnect` config folder is moved to the new location on first start,
