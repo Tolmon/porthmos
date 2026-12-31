@@ -85,16 +85,19 @@ either is missing, do not install the file.
 
 ### Signing the checksums (maintainers)
 
-The release job fails, and publishes nothing, until this is set up once:
+The release job signs with two secrets of the `Tolmon` organization, and fails,
+publishing nothing, if one is missing or does not match its public key:
 
-1. On a machine you trust, run `scripts/release/porthmos-release.sh keygen`. It
-   prints a `private:` and a `public:` line. Make a new pair; never reuse the
-   update key (`PORTHMOS_SIGNING_KEY`).
-2. Keep an offline backup of the private key.
-3. Run `gh secret set PORTHMOS_CHECKSUMS_KEY --env release --repo Tolmon/porthmos`
-   and paste the private key at the prompt.
-4. Put the public key, alone on one line, in `scripts/release/checksums.pub` and
-   commit it. A tag can only be released if its commit has this file.
+| Secret | Signs | Repositories | Public key |
+| --- | --- | --- | --- |
+| `PORTHMOS_SIGNING_KEY` | the update manifest | porthmos, porthmos-node | `TRUSTED_PUBLIC_KEYS` in `porthmos-core` and `porthmos-release` |
+| `PORTHMOS_CHECKSUMS_KEY` | `SHA256SUMS` | porthmos | `scripts/release/checksums.pub` |
+
+To replace a key, run `scripts/release/porthmos-release.sh keygen` on a machine
+you trust, keep an offline backup of the private key, then run
+`gh secret set <name> --org Tolmon --visibility selected --repos <repositories>`
+and commit the public key. Installed apps only update to releases signed with a
+key they already trust.
 
 ## Release channels
 

@@ -322,7 +322,7 @@ jobs:
           PORTHMOS_CHECKSUMS_KEY: ${{ secrets.PORTHMOS_CHECKSUMS_KEY }}
         run: |
           fail() { echo "$1; see documentation/general/updates.md, 'Signing the checksums'" >&2; exit 1; }
-          [ -n "$PORTHMOS_CHECKSUMS_KEY" ] || fail "the PORTHMOS_CHECKSUMS_KEY secret is not set in the release environment"
+          [ -n "$PORTHMOS_CHECKSUMS_KEY" ] || fail "the PORTHMOS_CHECKSUMS_KEY secret is not set"
           [ -s scripts/release/checksums.pub ] || fail "scripts/release/checksums.pub is missing"
           public=$(tr -d '[:space:]' < scripts/release/checksums.pub)
           if grep -qF "\"$public\"" porthmos-core/src/update/release/mod.rs; then
