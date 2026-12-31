@@ -245,7 +245,9 @@ not supported yet.
   authority, kept encrypted on this computer, and issues certificates that
   expire after 8 hours (24 at most). "Trust on a server" sets up a Debian 13 or
   Ubuntu 26.04 server to accept them next to ordinary keys, tests a login and
-  undoes the change if it fails. It needs root or sudo without a password, and
+  undoes the change if it fails. If the connection or the app is lost first,
+  the server undoes it by itself after 5 minutes (after a reboot in between,
+  at the next attempt to trust it). It needs root or sudo without a password, and
   an offline recovery key already in root's `authorized_keys`. To log in,
   "Use for connection…" on that page sets the "Identity file" and "Certificate
   file" of a saved SFTP or SCP connection. There is no revocation: a certificate

@@ -1223,7 +1223,8 @@ ca:
   bad_key: "Not a plain SSH public key"
   other_authority: "This server already trusts another certificate authority. Nothing was changed."
   undone: "The server was left as it was. %{why}"
-  not_undone: "The change failed and could not be undone. Check the server before closing its connection. %{why}"
+  not_undone: "The change failed and could not be undone from here. The server undoes it by itself within 5 minutes; check it after that. %{why}"
+  pending: "An earlier change to this server was never tested. The server undoes it within 5 minutes; try again after that."
 gui:
   plans:
     title: "Plans"
@@ -1305,7 +1306,7 @@ gui:
     expired: "expired"
     working: "Working…"
     create_note: "The private key is encrypted with this passphrase and stays on this computer. Without the passphrase it cannot be recovered."
-    trust_note: "Porthmos writes this authority to /etc/porthmos/ssh-ca on the server, changes sshd to accept its certificates, reloads it and tests a certificate login. If the test fails the change is undone. Needs root or sudo without a password. First add your offline recovery key to /root/.ssh/authorized_keys and test that it logs in."
+    trust_note: "Porthmos writes this authority to /etc/porthmos/ssh-ca on the server, changes sshd to accept its certificates, reloads it and tests a certificate login. If the test fails the change is undone; if the connection is lost, the server undoes it by itself within 5 minutes. Needs root or sudo without a password. First add your offline recovery key to /root/.ssh/authorized_keys and test that it logs in."
     bad_roles: "Roles are names of a-z, 0-9, _ and -, separated by commas"
     short_passphrase: "Use at least %{count} characters"
     passphrases_differ: "The two passphrases differ"

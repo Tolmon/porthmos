@@ -1,4 +1,6 @@
-use porthmos_exec::{CommandOutput, FakeExec};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use porthmos_exec::{CommandOutput, ExecError, FakeExec};
 
 use super::*;
 
@@ -49,18 +51,39 @@ async fn run(exec: &FakeExec, login: Result<(), String>) -> Result<(), TrustErro
     trust_server(exec, &trust, async { login }).await
 }
 
-fn reversed(line: &str) -> bool {
+/// A connection that can be cut.
+struct Dropping {
+    inner: std::sync::Arc<FakeExec>,
+    dropped: AtomicBool,
+}
+
+#[porthmos_vfs::async_trait]
+impl Exec for Dropping {
+    async fn run_with_input(&self, command: &Command, input: &[u8]) -> Result<CommandOutput, ExecError> {
+        if self.dropped.load(Ordering::SeqCst) {
+            return Ok(exit(255, ""));
+        }
+        self.inner.run_with_input(command, input).await
+    }
+}
+
+/// The line that sets the server's timer, with the undo script in it.
+fn armed(lines: &[String]) -> usize {
+    lines.iter().position(|line| line.contains("systemd-run")).unwrap()
+}
+
+fn reverses(line: &str) -> bool {
     line.contains("rm -f \"$f\"")
 }
 
 #[tokio::test]
-async fn a_tested_login_keeps_the_change_and_drops_the_backup() {
+async fn a_tested_login_stops_the_timer_and_drops_the_backup() {
     let exec = server("");
     assert_eq!(run(&exec, Ok(())).await, Ok(()));
     let lines = lines(&exec);
-    assert!(lines.iter().any(|line| line.contains("'porthmos-role:operator' > \"$i/principals/deploy\"")));
-    assert_eq!(lines.last().unwrap(), &format!("rm -rf {BEFORE}"));
-    assert!(!lines.iter().any(|line| reversed(line)));
+    let inputs = lines.iter().position(|line| line.contains("'porthmos-role:operator' > \"$i/principals/deploy\""));
+    assert!(armed(&lines) < inputs.unwrap(), "the timer is set before the first change");
+    assert_eq!(lines.last().unwrap(), &disarm_undo());
 }
 
 #[tokio::test]
@@ -68,8 +91,9 @@ async fn a_failed_login_on_a_new_server_removes_the_trust() {
     let exec = server("");
     assert_eq!(run(&exec, Err("refused".into())).await, Err(TrustError::Undone("refused".into())));
     let lines = lines(&exec);
-    assert!(lines.iter().any(|line| line.contains(&format!("mv {BEFORE} {INPUTS}"))));
-    assert!(reversed(lines.last().unwrap()));
+    let script = &lines[armed(&lines)];
+    assert!(script.contains(&format!("mv {BEFORE} {INPUTS}")) && reverses(script));
+    assert!(lines.last().unwrap().ends_with(&format!("sh {UNDO}")));
 }
 
 #[tokio::test]
@@ -77,8 +101,33 @@ async fn a_failed_login_on_a_trusted_server_applies_the_old_inputs_again() {
     let exec = server("trusted\n");
     assert!(matches!(run(&exec, Err("refused".into())).await, Err(TrustError::Undone(_))));
     let lines = lines(&exec);
-    assert!(!lines.iter().any(|line| reversed(line)));
-    assert!(lines.iter().any(|line| line.contains(&format!("mv {BEFORE} {INPUTS}"))));
+    let script = &lines[armed(&lines)];
+    assert!(!reverses(script));
+    assert!(script.contains(&blueprint().unwrap().steps()[0].action));
+}
+
+#[tokio::test]
+async fn a_link_dropped_before_the_test_leaves_the_server_to_undo() {
+    let exec = server("");
+    let link = Dropping { inner: exec.clone(), dropped: false.into() };
+    let roles = vec!["operator".to_string()];
+    let trust = Trust { ca_key: CA, recovery_key: CA, account: "deploy", roles: &roles };
+    let outcome = trust_server(&link, &trust, async {
+        link.dropped.store(true, Ordering::SeqCst);
+        Err("connection lost".to_string())
+    })
+    .await;
+    assert!(matches!(outcome, Err(TrustError::NotUndone(_))), "{outcome:?}");
+    let lines = lines(&exec);
+    assert!(lines[armed(&lines)].contains(&format!("--unit={UNIT}")));
+    assert!(!lines.contains(&disarm_undo()), "the timer still runs");
+}
+
+#[tokio::test]
+async fn a_server_still_waiting_to_undo_is_left_alone() {
+    let exec = server("pending\n");
+    assert_eq!(run(&exec, Ok(())).await, Err(TrustError::Pending));
+    assert_eq!(lines(&exec).len(), 1);
 }
 
 #[tokio::test]
