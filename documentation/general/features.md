@@ -268,7 +268,8 @@ not supported yet.
   (in memory only without a system keyring) and sent to that server's `kubectl`
   on standard input for each request, so the server's administrators can read
   it. One that runs programs or reads files there is not used until you allow
-  it. The current context is used.
+  it. The current context is used. It is kept under the connection's name, so
+  after renaming the connection you add it again.
 - **Hetzner Cloud** — the Hetzner Cloud page creates a server in your Hetzner
   project. Give it an API token with read and write access: it is kept encrypted
   on this computer (in memory only without a system keyring). Choose a name,
