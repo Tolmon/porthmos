@@ -6,13 +6,14 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use porthmos_blueprint::{Blueprint, Checks, Outcome, Plan, Report, apply, plan, revert};
+use porthmos_blueprint::{Checks, Outcome, Plan, Report, apply, plan, revert};
 use porthmos_error::Error;
-use porthmos_exec::{Command, CommandOutput, Exec};
+use porthmos_exec::{Command, CommandOutput, Exec, Privilege};
 use porthmos_kernel::{Context, Envelope, Feature, FeatureId, Outbox, SessionId, Trail, tasks::Scope};
 
 use crate::{
-    ID, Phase, PlanCommand, PlanState, Problem, StepState,
+    ID, Node, Part, Phase, PlanCommand, PlanState, Problem, StepState,
+    cluster::{self, LIST_NODES, WithToken},
     observe::{Direction, Observed, Seen, shown},
 };
 
@@ -31,9 +32,11 @@ enum News {
 }
 
 enum Done {
-    Planned(Plan),
-    Applied(Report),
-    Reverted(Vec<Report>),
+    Planned(Vec<Plan>, Option<Vec<Node>>),
+    /// The reports of the parts it got to, in order.
+    Applied(Vec<Report>, Option<Vec<Node>>),
+    /// What was undone, each with the part it belongs to.
+    Reverted(Vec<(usize, Report)>),
 }
 
 /// Stands in for a server that is not connected: it runs nothing.
@@ -48,16 +51,53 @@ impl Exec for Gone {
 
 /// The one plan on screen.
 struct Current {
-    blueprint: Box<Blueprint>,
-    session: SessionId,
-    /// The connection the plan was made on; approval is for this server, so nothing else ever runs it.
-    exec: Arc<dyn Exec>,
-    plan: Option<Plan>,
-    /// One report for each approved run: a retry must not forget what the first one changed.
-    applied: Vec<Report>,
+    parts: Vec<Part>,
+    /// The connections the plan was made on, one for each part; approval is for these servers, so nothing else
+    /// ever runs it.
+    servers: Vec<(SessionId, Arc<dyn Exec>)>,
+    /// One for each part, once the checks ran.
+    plans: Vec<Plan>,
+    /// One report for each part an approved run got to: a retry must not forget what the first one changed.
+    applied: Vec<(usize, Report)>,
     /// Ties the audit entries of this plan, its retries and its undo together.
     id: u128,
     stop: Arc<AtomicBool>,
+}
+
+impl Current {
+    /// Where each part's steps begin among all the plan's steps.
+    fn starts(&self) -> Vec<usize> {
+        self.parts
+            .iter()
+            .scan(0, |next, part| {
+                let start = *next;
+                *next += part.blueprint.steps().len();
+                Some(start)
+            })
+            .collect()
+    }
+
+    /// The step of `part` with `id`, among all the plan's steps: parts may use the same ids.
+    fn step(&self, part: usize, id: &str) -> Option<usize> {
+        let at = self.parts[part].blueprint.steps().iter().position(|step| step.id == id)?;
+        Some(self.starts()[part] + at)
+    }
+
+    fn exec(&self, part: usize) -> Arc<dyn Exec> {
+        let exec = self.servers[part].1.clone();
+        if !self.parts[part].takes_token {
+            return exec;
+        }
+        let action = self.parts[part].blueprint.steps()[0].action.clone();
+        Arc::new(WithToken { inner: exec, server: self.servers[0].1.clone(), action })
+    }
+}
+
+/// The server lists the nodes of a cluster; a single blueprint has none to list.
+async fn listed(server: Option<Arc<dyn Exec>>) -> Option<Vec<Node>> {
+    let command = Command::shell(LIST_NODES).privilege(Privilege::Root);
+    let output = server?.run(&command).await.ok().filter(|output| output.status == Some(0));
+    Some(output.map(|output| cluster::nodes(&shown(&output.stdout))).unwrap_or_default())
 }
 
 #[derive(Default)]
@@ -94,9 +134,9 @@ fn problem(step: Option<usize>, error: &Error, said: &str) -> Problem {
 }
 
 /// Puts what the engine reports over what was seen while it ran.
-fn settle(state: &mut PlanState, ids: &[String], report: &Report, reverting: bool) {
+fn settle(state: &mut PlanState, current: &Current, part: usize, report: &Report, reverting: bool) {
     for (id, outcome) in report.outcomes() {
-        let Some(step) = ids.iter().position(|known| known == id) else {
+        let Some(step) = current.step(part, id) else {
             continue;
         };
         match outcome {
@@ -120,13 +160,15 @@ fn settle(state: &mut PlanState, ids: &[String], report: &Report, reverting: boo
 }
 
 /// A step any approved run changed stays changed, whatever a later run or check says, unless it failed.
-fn keep_changes(state: &mut PlanState, ids: &[String], applied: &[Report]) {
-    for (id, outcome) in applied.iter().flat_map(Report::outcomes) {
-        if *outcome == Outcome::Changed
-            && let Some(step) = ids.iter().position(|known| known == id)
-            && state.steps[step] != StepState::Failed
-        {
-            state.steps[step] = StepState::Changed;
+fn keep_changes(state: &mut PlanState, current: &Current) {
+    for (part, report) in &current.applied {
+        for (id, outcome) in report.outcomes() {
+            if *outcome == Outcome::Changed
+                && let Some(step) = current.step(*part, id)
+                && state.steps[step] != StepState::Failed
+            {
+                state.steps[step] = StepState::Changed;
+            }
         }
     }
 }
@@ -135,7 +177,7 @@ impl PlansFeature {
     fn publish(&self, context: &Context<'_>) {
         if let Some(state) = &self.state {
             let mut state = state.clone();
-            state.can_apply = self.current.as_ref().is_some_and(|current| current.plan.is_some());
+            state.can_apply = self.current.as_ref().is_some_and(|current| !current.plans.is_empty());
             state.can_undo = self.current.as_ref().is_some_and(|current| !current.applied.is_empty());
             context.emit(ID, state);
         }
@@ -148,45 +190,51 @@ impl PlansFeature {
     fn set_phase(&mut self, phase: Phase) {
         if let Some(state) = self.state.as_mut() {
             state.phase = phase;
+            state.nodes = None;
             state.problem = None;
         }
     }
 
-    fn check(&mut self, context: &Context<'_>, run: u64, connection: String, blueprint: Box<Blueprint>) {
+    fn check(&mut self, context: &Context<'_>, run: u64, parts: Vec<Part>) {
         if self.phase().is_some_and(|(_, phase)| phase.busy()) {
             return;
         }
-        let count = blueprint.steps().len();
+        let Some(connection) = parts.first().map(|part| part.connection.clone()) else {
+            return;
+        };
+        let count = parts.iter().map(|part| part.blueprint.steps().len()).sum();
         let mut state = PlanState {
             run,
-            connection: connection.clone(),
+            connection,
             phase: Phase::Checking,
             needed: Vec::new(),
             steps: vec![StepState::Waiting; count],
             output: vec![String::new(); count],
             can_apply: false,
             can_undo: false,
+            nodes: None,
             problem: None,
         };
-        let found = context
-            .usable_session_for(&connection)
-            .filter(|&id| context.session(id).is_some_and(|session| !session.container))
-            .and_then(|id| Some((id, context.capability::<Arc<dyn Exec>>(id)?)));
-        // Checking the same plan on the same server again must not forget what it changed there.
-        let same_server = self.state.as_ref().is_some_and(|state| state.connection == connection);
+        let found: Option<Vec<(SessionId, Arc<dyn Exec>)>> = parts
+            .iter()
+            .map(|part| {
+                let id = context
+                    .usable_session_for(&part.connection)
+                    .filter(|&id| context.session(id).is_some_and(|session| !session.container))?;
+                Some((id, context.capability::<Arc<dyn Exec>>(id)?))
+            })
+            .collect();
+        // Checking the same plan on the same servers again must not forget what it changed there.
         let (applied, id) = match self.current.take() {
-            Some(before) if same_server && before.blueprint == blueprint && !before.applied.is_empty() => {
-                (before.applied, before.id)
-            }
+            Some(before) if before.parts == parts && !before.applied.is_empty() => (before.applied, before.id),
             _ => (Vec::new(), new_id()),
         };
-        let Some((session, exec)) = found else {
+        let Some(servers) = found else {
             // Kept so that the changes survive until the server is back.
             self.current = (!applied.is_empty()).then(|| Current {
-                blueprint,
-                session: 0,
-                exec: Arc::new(Gone),
-                plan: None,
+                servers: parts.iter().map(|_| (0, Arc::new(Gone) as Arc<dyn Exec>)).collect(),
+                parts,
+                plans: Vec::new(),
                 applied,
                 id,
                 stop: Arc::default(),
@@ -198,44 +246,81 @@ impl PlansFeature {
         };
         self.state = Some(state);
         let stop = Arc::new(AtomicBool::new(false));
-        let checked = blueprint.clone();
-        let runner = exec.clone();
-        self.current = Some(Current { blueprint, session, exec, plan: None, applied, id, stop });
+        let current = Current { parts, servers, plans: Vec::new(), applied, id, stop };
+        let checked: Vec<_> = (0..current.parts.len())
+            .map(|part| {
+                let Part { connection, blueprint, .. } = &current.parts[part];
+                (connection.clone(), current.exec(part), blueprint.clone())
+            })
+            .collect();
+        let server = (current.parts.len() > 1).then(|| current.servers[0].1.clone());
+        self.current = Some(current);
         spawn(context, run, async move {
-            // The person read every check and pressed the button that runs them.
-            plan(runner.as_ref(), &checked, Checks::Approved).await.map(Done::Planned)
+            let mut plans = Vec::with_capacity(checked.len());
+            for (connection, exec, blueprint) in checked {
+                // The person read every check and pressed the button that runs them.
+                let planned = plan(exec.as_ref(), &blueprint, Checks::Approved).await;
+                // A cluster has several servers: say which one could not be checked.
+                plans.push(planned.map_err(|mut error| {
+                    error.affects = format!("{connection}: {}", error.affects);
+                    error
+                })?);
+            }
+            let in_place = plans.iter().all(Plan::is_empty);
+            let nodes = if in_place { listed(server).await } else { None };
+            Ok(Done::Planned(plans, nodes))
         });
         self.publish(context);
     }
 
     /// The observer of one run over `steps`, sending what it sees as it goes.
-    fn observed(&self, context: &Context<'_>, run: u64, direction: Direction, steps: Vec<usize>) -> Option<Observed> {
+    fn observed(
+        &self, context: &Context<'_>, run: u64, direction: Direction, part: usize, steps: Vec<usize>,
+    ) -> Option<Observed> {
         let current = self.current.as_ref()?;
         let outbox = context.outbox();
         let report = Arc::new(move |seen| send(&outbox, run, News::Seen(seen)));
         current.stop.store(false, Ordering::Relaxed);
-        Some(Observed::new(current.exec.clone(), direction, steps, current.stop.clone(), report))
+        Some(Observed::new(current.exec(part), direction, steps, current.stop.clone(), report))
     }
 
     /// The approval is in the log before anything changes, so a run that never ends is still listed.
     fn approved(&self, context: &Context<'_>) {
         if let Some(current) = &self.current {
-            audit(&context.trail(current.session), "plan.approve", true, current);
+            audit(&context.trail(current.servers[0].0), "plan.approve", true, current);
         }
     }
 
     fn apply(&mut self, context: &Context<'_>, run: u64) {
         let ready = matches!(self.phase(), Some((id, Phase::Planned | Phase::Failed)) if id == run);
-        let Some(plan) = self.current.as_ref().filter(|_| ready).and_then(|current| current.plan.clone()) else {
+        let Some(current) = self.current.as_ref().filter(|current| ready && !current.plans.is_empty()) else {
             return;
         };
-        let needed = plan.steps().iter().enumerate().filter(|(_, step)| step.needed).map(|(at, _)| at).collect();
+        let (starts, plans) = (current.starts(), current.plans.clone());
+        let server = (current.parts.len() > 1).then(|| current.servers[0].1.clone());
         self.set_phase(Phase::Applying);
-        let Some(observed) = self.observed(context, run, Direction::Apply, needed) else {
-            return;
-        };
+        let mut work = Vec::with_capacity(plans.len());
+        for (part, plan) in plans.into_iter().enumerate() {
+            let needed = plan.steps().iter().enumerate().filter(|(_, step)| step.needed);
+            let needed = needed.map(|(at, _)| starts[part] + at).collect();
+            let Some(observed) = self.observed(context, run, Direction::Apply, part, needed) else {
+                return;
+            };
+            work.push((observed, plan));
+        }
         self.approved(context);
-        spawn(context, run, async move { Ok(Done::Applied(apply(&observed, &plan).await)) });
+        spawn(context, run, async move {
+            let mut reports = Vec::with_capacity(work.len());
+            for (observed, plan) in work {
+                let report = apply(&observed, &plan).await;
+                let failed = report.failure().is_some();
+                reports.push(report);
+                if failed {
+                    return Ok(Done::Applied(reports, None));
+                }
+            }
+            Ok(Done::Applied(reports, listed(server).await))
+        });
         self.publish(context);
     }
 
@@ -245,33 +330,39 @@ impl PlansFeature {
             return;
         };
         let reports = current.applied.clone();
-        let ids: Vec<&str> = current.blueprint.steps().iter().map(|step| step.id.as_str()).collect();
-        // The order `revert` runs them: the latest run first, its last step first.
-        let order: Vec<usize> = reports
+        // The order `revert` runs them: the latest report first, its last step first.
+        let orders: Vec<Vec<usize>> = reports
             .iter()
             .rev()
-            .flat_map(|report| {
+            .map(|(part, report)| {
                 let mut changed: Vec<usize> = report
                     .outcomes()
                     .filter(|(_, outcome)| **outcome == Outcome::Changed)
-                    .filter_map(|(id, _)| ids.iter().position(|known| *known == id))
-                    .filter(|&at| current.blueprint.steps()[at].reverse.is_some())
+                    .filter_map(|(id, _)| {
+                        let steps = current.parts[*part].blueprint.steps();
+                        steps.iter().any(|step| step.id == id && step.reverse.is_some()).then_some(())?;
+                        current.step(*part, id)
+                    })
                     .collect();
                 changed.reverse();
                 changed
             })
             .collect();
         self.set_phase(Phase::Reverting);
-        let Some(observed) = self.observed(context, run, Direction::Revert, order) else {
-            return;
-        };
+        let mut work = Vec::with_capacity(reports.len());
+        for ((part, report), order) in reports.into_iter().rev().zip(orders) {
+            let Some(observed) = self.observed(context, run, Direction::Revert, part, order) else {
+                return;
+            };
+            work.push((part, observed, report));
+        }
         self.approved(context);
         spawn(context, run, async move {
             let mut done = Vec::new();
-            for report in reports.iter().rev() {
-                let reverted = revert(&observed, report).await;
+            for (part, observed, report) in work {
+                let reverted = revert(&observed, &report).await;
                 let failed = reverted.failure().is_some();
-                done.push(reverted);
+                done.push((part, reverted));
                 if failed {
                     break;
                 }
@@ -296,33 +387,36 @@ impl PlansFeature {
             }
             News::Finished(result) => result,
         };
-        let ids: Vec<String> = current.blueprint.steps().iter().map(|step| step.id.clone()).collect();
-        let trail = context.trail(current.session);
+        let trail = context.trail(current.servers[0].0);
         match result {
-            Ok(Done::Planned(plan)) => {
-                state.needed = plan.steps().iter().map(|step| step.needed).collect();
+            Ok(Done::Planned(plans, nodes)) => {
+                state.needed = plans.iter().flat_map(|plan| plan.steps().iter().map(|step| step.needed)).collect();
                 state.phase = Phase::Planned;
-                current.plan = Some(plan);
-                keep_changes(state, &ids, &current.applied);
+                state.nodes = nodes;
+                current.plans = plans;
+                keep_changes(state, current);
             }
-            Ok(Done::Applied(report)) => {
-                settle(state, &ids, &report, false);
-                let ok = report.failure().is_none();
-                state.phase = if ok { Phase::Done } else { Phase::Failed };
-                audit(&trail, "plan.apply", ok, current);
-                current.applied.push(report);
-                keep_changes(state, &ids, &current.applied);
-            }
-            Ok(Done::Reverted(reports)) => {
-                for report in &reports {
-                    settle(state, &ids, report, true);
+            Ok(Done::Applied(reports, nodes)) => {
+                for (part, report) in reports.iter().enumerate() {
+                    settle(state, current, part, report, false);
                 }
                 let ok = reports.iter().all(|report| report.failure().is_none());
+                state.phase = if ok { Phase::Done } else { Phase::Failed };
+                state.nodes = nodes;
+                audit(&trail, "plan.apply", ok, current);
+                current.applied.extend(reports.into_iter().enumerate());
+                keep_changes(state, current);
+            }
+            Ok(Done::Reverted(reports)) => {
+                for (part, report) in &reports {
+                    settle(state, current, *part, report, true);
+                }
+                let ok = reports.iter().all(|(_, report)| report.failure().is_none());
                 state.phase = if ok { Phase::Reverted } else { Phase::Failed };
                 audit(&trail, "plan.revert", ok, current);
                 // Undone, or partly undone in a way only a new plan can tell.
                 current.applied.clear();
-                current.plan = None;
+                current.plans.clear();
             }
             Err(error) => {
                 state.phase = Phase::Failed;
@@ -339,8 +433,14 @@ fn new_id() -> u128 {
 
 // The name goes last: a long summary is cut at its end.
 fn audit(trail: &Trail, action: &str, ok: bool, current: &Current) {
-    let (id, blueprint) = (current.id, &current.blueprint);
-    trail(action, ok, &format!("plan={id} version={} blueprint={}", blueprint.version(), blueprint.name()));
+    let (id, first) = (current.id, &current.parts[0].blueprint);
+    let (mut nodes, mut name) = (String::new(), first.name());
+    if current.parts.len() > 1 {
+        let mut servers: Vec<&str> = current.parts.iter().map(|part| part.connection.as_str()).collect();
+        servers.dedup();
+        (nodes, name) = (format!(" nodes={}", servers.join(",")), cluster::NAME);
+    }
+    trail(action, ok, &format!("plan={id} version={}{nodes} blueprint={name}", first.version()));
 }
 
 fn spawn(context: &Context<'_>, run: u64, work: impl Future<Output = Result<Done, Error>> + Send + 'static) {
@@ -364,7 +464,7 @@ impl Feature for PlansFeature {
             return;
         };
         match command {
-            PlanCommand::Check { run, connection, blueprint } => self.check(context, run, connection, blueprint),
+            PlanCommand::Check { run, parts } => self.check(context, run, parts),
             PlanCommand::Apply { run } => self.apply(context, run),
             PlanCommand::Revert { run } => self.revert(context, run),
             PlanCommand::Stop { run } => {

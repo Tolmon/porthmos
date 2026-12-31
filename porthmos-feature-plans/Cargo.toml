@@ -17,6 +17,7 @@ porthmos-redact.workspace = true
 porthmos-vfs.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 porthmos-ssh.workspace = true

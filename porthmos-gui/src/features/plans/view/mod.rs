@@ -1,10 +1,11 @@
 //! The plan page: the choice, the plan with its exact commands, progress, failure and undo.
 
-use iced::widget::{column, container, pick_list, progress_bar, row, scrollable, text};
+use iced::widget::{checkbox, column, container, pick_list, progress_bar, row, scrollable, text, text_input};
 use iced::{Background, Border, Element, Length, alignment};
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{AuditRecord, AuditStatus};
-use porthmos_feature_plans::{Phase, PlanState, Problem, Step, StepState};
+use porthmos_feature_plans::cluster::{LIST_NODES, NAME as CLUSTER, READ_TOKEN};
+use porthmos_feature_plans::{Node, Phase, PlanState, Problem, Step, StepState};
 use porthmos_ui::MONO;
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
@@ -20,6 +21,7 @@ use crate::view::{bold_label, filled, label, scroll, wrapped_label};
 const BAR_HEIGHT: f32 = 6.0;
 const STATUS_WIDTH: f32 = 140.0;
 const NAME_CELLS: usize = 40;
+const ADDRESS_WIDTH: f32 = 260.0;
 
 fn words(key: &str, values: &[(&str, &str)]) -> String {
     i18n::text_with(&format!("gui.plans.{key}"), values)
@@ -31,14 +33,17 @@ fn word(key: &str) -> String {
 
 pub fn title(plans: &Plans) -> String {
     match &plans.chosen {
-        Some(chosen) => words("plan_title", &[("name", chosen.blueprint.name()), ("server", &chosen.connection)]),
+        Some(chosen) => {
+            let name = if chosen.is_cluster() { word("k3s_cluster") } else { chosen.parts[0].blueprint.name().into() };
+            words("plan_title", &[("name", &name), ("server", chosen.server())])
+        }
         None => word("title"),
     }
 }
 
 /// The counts of the plan, under its title.
 pub fn summary(plans: &Plans) -> Option<String> {
-    let steps = plans.chosen.as_ref()?.blueprint.steps();
+    let steps = &plans.chosen.as_ref()?.steps;
     let root = steps.iter().filter(|step| step.root).count();
     let undo = steps.iter().filter(|step| step.reverse.is_some()).count();
     Some(words(
@@ -78,7 +83,7 @@ pub fn controls<'a>(plans: &'a Plans, palette: &Palette) -> Vec<Element<'a, Mess
             button(word("run_checks"), Message::Check, Look::Primary),
         ];
     };
-    let (can, _) = undoable(chosen.blueprint.steps(), state);
+    let (can, _) = undoable(&chosen.steps, state);
     if chosen.reverting {
         return vec![
             button(tr("Cancel"), Message::CancelRevert, Look::Normal),
@@ -139,13 +144,14 @@ fn code<'a>(content: String, palette: &Palette) -> Element<'a, Message> {
         .into()
 }
 
-fn commands<'a>(step: &Step, palette: &Palette) -> Element<'a, Message> {
-    let mut list = column![
-        command(word("check"), &step.check, palette),
-        command(word("action"), &step.action, palette),
-        command(word("verify"), &step.verify, palette),
-    ]
-    .spacing(SM);
+/// The step's commands; `token_from` is the server whose join token its change gets as input.
+fn commands<'a>(step: &Step, token_from: Option<&str>, palette: &Palette) -> Element<'a, Message> {
+    let mut list = column![command(word("check"), &step.check, palette)].spacing(SM);
+    if let Some(server) = token_from {
+        list = list.push(command(words("token_first", &[("server", server)]), READ_TOKEN, palette));
+    }
+    list = list.push(command(word("action"), &step.action, palette));
+    list = list.push(command(word("verify"), &step.verify, palette));
     list = match &step.reverse {
         Some(reverse) => list.push(command(word("reverse"), reverse, palette)),
         None => list.push(label(word("no_reverse"), palette.warn)),
@@ -174,7 +180,8 @@ pub fn status(state: Option<&PlanState>, at: usize) -> (&'static str, &'static s
 }
 
 fn step<'a>(chosen: &'a Chosen, at: usize, palette: &Palette) -> Element<'a, Message> {
-    let step = &chosen.blueprint.steps()[at];
+    let step = &chosen.steps[at];
+    let part = &chosen.parts[chosen.part_of[at]];
     let state = chosen.state.as_ref();
     let (mark, key) = status(state, at);
     let color = match key {
@@ -195,7 +202,14 @@ fn step<'a>(chosen: &'a Chosen, at: usize, palette: &Palette) -> Element<'a, Mes
             bold_label(format!("{}. {}", at + 1, step.title), palette.fg_bright)
                 .wrapping(text::Wrapping::Word)
                 .width(Length::Fill),
-            wrapped_label(format!("{runs_as} \u{b7} {changes}"), palette.fg_dim),
+            wrapped_label(
+                if chosen.is_cluster() {
+                    format!("{} \u{b7} {runs_as} \u{b7} {changes}", fit(&part.connection, NAME_CELLS))
+                } else {
+                    format!("{runs_as} \u{b7} {changes}")
+                },
+                palette.fg_dim
+            ),
         ]
         .width(Length::Fill),
     ]
@@ -207,7 +221,7 @@ fn step<'a>(chosen: &'a Chosen, at: usize, palette: &Palette) -> Element<'a, Mes
     }
     let mut body = column![head].spacing(SM);
     if shown {
-        body = body.push(commands(step, palette));
+        body = body.push(commands(step, part.takes_token.then(|| chosen.server()), palette));
         if let Some(output) = state.map(|state| &state.output[at]).filter(|output| !output.is_empty()) {
             body = body.push(command(word("output"), output, palette));
         }
@@ -224,6 +238,7 @@ fn reason(problem: &Problem) -> String {
         "blueprint.command_failed" => "command_failed",
         "blueprint.check_still_fails" => "check_still_fails",
         "blueprint.not_reverted" => "not_reverted",
+        "plans.no_join_token" => "no_join_token",
         _ if problem.stopped() => "stopped",
         _ if problem.unknown_outcome() => "unknown_outcome",
         _ => "other",
@@ -233,7 +248,7 @@ fn reason(problem: &Problem) -> String {
 
 /// What failed, why, what was changed and what was not.
 fn failure<'a>(chosen: &Chosen, state: &PlanState, problem: &Problem, palette: &Palette) -> Element<'a, Message> {
-    let steps = chosen.blueprint.steps();
+    let steps = &chosen.steps;
     let total = steps.len().to_string();
     let heading = match problem.step {
         Some(at) => words("failed_at", &[("n", &(at + 1).to_string()), ("total", &total), ("step", &steps[at].title)]),
@@ -256,7 +271,7 @@ fn failure<'a>(chosen: &Chosen, state: &PlanState, problem: &Problem, palette: &
 }
 
 fn undo_review<'a>(chosen: &'a Chosen, state: &PlanState, palette: &Palette) -> Element<'a, Message> {
-    let steps = chosen.blueprint.steps();
+    let steps = &chosen.steps;
     let (can, cannot) = undoable(steps, state);
     let mut page = column![wrapped_label(word("undo_note"), palette.fg)].spacing(MD);
     if !cannot.is_empty() {
@@ -266,10 +281,16 @@ fn undo_review<'a>(chosen: &'a Chosen, state: &PlanState, palette: &Palette) -> 
         let step = &steps[at];
         let title = bold_label(format!("{}. {}", at + 1, step.title), palette.fg_bright);
         let reverse = step.reverse.as_deref().unwrap_or_default();
-        page = page.push(
-            column![title, command(word("reverse"), reverse, palette), command(word("check"), &step.check, palette)]
-                .spacing(XS),
-        );
+        let mut review = column![title].spacing(XS);
+        if chosen.is_cluster() {
+            let server = fit(&chosen.parts[chosen.part_of[at]].connection, NAME_CELLS);
+            review = review.push(label(server, palette.fg_dim));
+        }
+        page = page.push(review.push(command(word("reverse"), reverse, palette)).push(command(
+            word("check"),
+            &step.check,
+            palette,
+        )));
     }
     page.into()
 }
@@ -289,6 +310,36 @@ fn offered<'a>(palette: &Palette) -> Element<'a, Message> {
     buttons.push(text_button(&word("open_file"), Some(Message::Browse), Look::Normal, palette)).wrap().into()
 }
 
+/// The form of a new cluster: its server is the one chosen above.
+fn cluster_form<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
+    let mut form = column![bold_label(word("k3s_cluster"), palette.fg_bright)].spacing(SM);
+    if plans.connections.len() < 2 {
+        return form.push(wrapped_label(word("cluster_needs_servers"), palette.fg_dim)).into();
+    }
+    form = form.push(wrapped_label(word("cluster_intro"), palette.fg));
+    let agents = plans.agents();
+    let others = plans.connections.iter().filter(|name| Some(*name) != plans.connection.as_ref());
+    for name in others {
+        let ticked = checkbox(agents.contains(name))
+            .label(fit(name, NAME_CELLS))
+            .on_toggle(|on| Message::Agent(name.clone(), on))
+            .style(crate::view::checkbox::style(palette))
+            .text_size(13.0);
+        form = form.push(ticked);
+    }
+    let address = text_input("10.0.0.11", &plans.address)
+        .on_input(Message::Address)
+        .on_submit(Message::Cluster)
+        .style(crate::view::input::style(palette))
+        .size(porthmos_ui::text::BODY)
+        .width(Length::Fixed(ADDRESS_WIDTH));
+    let show = plans.cluster().map(|_| Message::Cluster);
+    form.push(wrapped_label(word("cluster_address"), palette.fg_dim))
+        .push(address)
+        .push(text_button(&word("cluster_show"), show, Look::Normal, palette))
+        .into()
+}
+
 fn choice<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
     let past = history(&plans.history, palette);
     // The manifest and the history need no server.
@@ -305,6 +356,7 @@ fn choice<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
         wrapped_label(word("intro"), palette.fg),
         row![label(word("server"), palette.fg_dim), servers].spacing(SM).align_y(alignment::Vertical::Center),
         offered(palette),
+        cluster_form(plans, palette),
     ]
     .spacing(MD);
     if let Some(problem) = &plans.problem {
@@ -325,7 +377,8 @@ pub fn outcome(result: Outcome) -> (&'static str, &'static str) {
 }
 
 fn past_title(name: &str) -> String {
-    if BUNDLED.iter().any(|blueprint| blueprint.name() == name) { bundled_title(name) } else { fit(name, NAME_CELLS) }
+    let known = name == CLUSTER || BUNDLED.iter().any(|blueprint| blueprint.name() == name);
+    if known { bundled_title(name) } else { fit(name, NAME_CELLS) }
 }
 
 fn entry<'a>(record: &AuditRecord, palette: &Palette) -> Element<'a, Message> {
@@ -403,7 +456,9 @@ pub fn progress(state: &PlanState) -> (usize, usize) {
 
 fn headline<'a>(chosen: &Chosen, palette: &Palette) -> Element<'a, Message> {
     let Some(state) = &chosen.state else {
-        return wrapped_label(words("nothing_ran", &[("server", &chosen.connection)]), palette.fg).into();
+        let mut servers: Vec<&str> = chosen.parts.iter().map(|part| part.connection.as_str()).collect();
+        servers.dedup();
+        return wrapped_label(words("nothing_ran", &[("server", &servers.join(", "))]), palette.fg).into();
     };
     let line = |key: &str| wrapped_label(word(key), palette.fg).into();
     match state.phase {
@@ -434,6 +489,29 @@ fn headline<'a>(chosen: &Chosen, palette: &Palette) -> Element<'a, Message> {
     }
 }
 
+/// The cluster's nodes once they are listed; until then, the command that will list them.
+fn nodes<'a>(server: &str, listed: Option<&[Node]>, palette: &Palette) -> Element<'a, Message> {
+    let Some(listed) = listed else {
+        return command(words("nodes_after", &[("server", server)]), LIST_NODES, palette);
+    };
+    let mut table =
+        column![bold_label(words("nodes", &[("n", &listed.len().to_string())]), palette.fg_bright)].spacing(XS);
+    if listed.is_empty() {
+        table = table.push(wrapped_label(words("nodes_unread", &[("server", server)]), palette.warn));
+    }
+    for node in listed {
+        let color = if node.status == "Ready" { palette.ok } else { palette.warn };
+        table = table.push(
+            row![
+                label(fit(&node.status, NAME_CELLS), color).width(Length::Fixed(STATUS_WIDTH)),
+                wrapped_label(format!("{} \u{b7} {} \u{b7} {}", node.name, node.roles, node.version), palette.fg),
+            ]
+            .spacing(SM),
+        );
+    }
+    table.into()
+}
+
 pub fn body<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
     let page = match &plans.chosen {
         None => choice(plans, palette),
@@ -441,7 +519,11 @@ pub fn body<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
             Some(state) if chosen.reverting => undo_review(chosen, state, palette),
             _ => {
                 let mut page = column![headline(chosen, palette)].spacing(MD);
-                for at in 0..chosen.blueprint.steps().len() {
+                if chosen.is_cluster() {
+                    let listed = chosen.state.as_ref().and_then(|state| state.nodes.as_deref());
+                    page = page.push(nodes(chosen.server(), listed, palette));
+                }
+                for at in 0..chosen.steps.len() {
                     page = page.push(step(chosen, at, palette));
                 }
                 page.into()

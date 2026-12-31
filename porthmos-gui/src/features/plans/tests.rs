@@ -41,6 +41,7 @@ fn state(phase: Phase, steps: Vec<StepState>) -> PlanState {
         output: vec![String::new(); count],
         can_apply: true,
         can_undo: true,
+        nodes: None,
         problem: None,
     }
 }
@@ -62,7 +63,7 @@ fn a_running_plan_cannot_be_closed_and_stale_states_are_ignored() {
     let mut plans = Plans::default();
     sent(&mut plans, Message::Bundled(0));
     sent(&mut plans, Message::Check);
-    let count = plans.chosen.as_ref().unwrap().blueprint.steps().len();
+    let count = plans.chosen.as_ref().unwrap().steps.len();
     let running = state(Phase::Applying, vec![StepState::Waiting; count]);
     let mut other = running.clone();
     other.run = 9;
@@ -108,7 +109,7 @@ fn every_built_in_blueprint_but_the_certificate_one_is_offered_under_its_own_nam
         assert!(!view::bundled_title(blueprint.name()).starts_with("gui."), "{}", blueprint.name());
         let mut plans = Plans::default();
         sent(&mut plans, Message::Bundled(at));
-        assert_eq!(plans.chosen.unwrap().blueprint.name(), blueprint.name());
+        assert_eq!(plans.chosen.unwrap().parts[0].blueprint.name(), blueprint.name());
     }
 }
 
@@ -207,4 +208,28 @@ fn a_route_can_be_added_only_once_the_form_is_complete() {
     assert_eq!(repository.route(), None, "one commit at a time");
     let _ = repository.update(manifest::Message::Loaded(folder, Err(Problem::RouteExists)));
     assert!(repository.route().is_some(), "what was typed stays after a refusal");
+}
+
+#[test]
+fn a_cluster_is_shown_only_when_its_form_is_complete_and_runs_nothing_until_checked() {
+    let open: Vec<String> = ["web", "db", "cache"].map(String::from).into();
+    let mut plans = Plans::default();
+    let tell = |plans: &mut Plans, message| {
+        let mut shell: Shell<'static, ()> = Shell::new(open.clone(), Some("web".into()), &[]);
+        let _ = plans.update(&mut shell, message);
+        shell.into_effects(|()| ()).len()
+    };
+    assert_eq!(tell(&mut plans, Message::Agent("db".into(), true)), 0);
+    // The server cannot also be an agent.
+    tell(&mut plans, Message::Agent("web".into(), true));
+    tell(&mut plans, Message::Agent("cache".into(), true));
+    tell(&mut plans, Message::Cluster);
+    assert!(plans.chosen.is_none(), "no address yet");
+    tell(&mut plans, Message::Address(" 10.0.0.11 ".into()));
+    assert_eq!(tell(&mut plans, Message::Cluster), 0);
+    let chosen = plans.chosen.as_ref().unwrap();
+    assert!(chosen.is_cluster() && chosen.server() == "web");
+    assert_eq!(plans.agents(), ["db", "cache"]);
+    assert_eq!(chosen.steps.len(), chosen.part_of.len());
+    assert_eq!(tell(&mut plans, Message::Check), 1);
 }
