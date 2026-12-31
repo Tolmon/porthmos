@@ -1,7 +1,9 @@
 use iced::Color;
 
-use super::{SCRIM_ALPHA, scrim_color};
+use super::{SCRIM_ALPHA, health_icon, scrim_color};
+use crate::icons::recolored;
 use crate::theme::{ThemeSettings, palette_for};
+use crate::workspace::HealthSection;
 
 #[test]
 fn the_scrim_is_the_window_background_made_translucent() {
@@ -26,4 +28,13 @@ fn the_first_saved_connection_is_the_main_button_unless_reopening_is_offered() {
     assert_eq!(super::quick_look(0, false), Look::Primary);
     assert_eq!(super::quick_look(1, false), Look::Normal);
     assert_eq!(super::quick_look(0, true), Look::Normal);
+}
+
+#[test]
+fn server_page_marks_are_outlines_that_survive_being_painted_one_colour() {
+    for section in [HealthSection::Overview, HealthSection::Services, HealthSection::Ports, HealthSection::Containers] {
+        let drawing = String::from_utf8_lossy(&recolored(health_icon(section), false)).into_owned();
+
+        assert!(!drawing.contains("fill=\"#43454A\""), "{section:?} would be painted as a solid block");
+    }
 }
