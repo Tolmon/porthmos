@@ -9,12 +9,13 @@ use porthmos_ui::MONO;
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
 use super::history::{History, Outcome};
+use super::manifest;
 use super::{BUNDLED, Chosen, Message, Plans};
 use crate::theme::Palette;
 use crate::view::audit;
 use crate::view::button::{Look, compact_button, text_button};
 use crate::view::text_fit::fit;
-use crate::view::{bold_label, empty_state_with, filled, label, scroll, wrapped_label};
+use crate::view::{bold_label, filled, label, scroll, wrapped_label};
 
 const BAR_HEIGHT: f32 = 6.0;
 const STATUS_WIDTH: f32 = 140.0;
@@ -290,16 +291,11 @@ fn offered<'a>(palette: &Palette) -> Element<'a, Message> {
 
 fn choice<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
     let past = history(&plans.history, palette);
+    // The manifest and the history need no server.
+    let manifest = manifest::view(&plans.manifest, palette).map(Message::Manifest);
     if plans.connections.is_empty() {
-        let text = word("connect_first");
-        let empty = empty_state_with(text, tr("Show connections"), Message::Connections, palette);
-        // The history is readable without a server.
-        return if plans.history.plans.is_empty() {
-            empty
-        } else {
-            let connect = text_button(&tr("Show connections"), Some(Message::Connections), Look::Primary, palette);
-            column![wrapped_label(word("connect_first"), palette.fg), connect, past].spacing(MD).into()
-        };
+        let connect = text_button(&tr("Show connections"), Some(Message::Connections), Look::Primary, palette);
+        return column![wrapped_label(word("connect_first"), palette.fg), connect, manifest, past].spacing(MD).into();
     }
     let servers = pick_list(plans.connections.clone(), plans.connection.clone(), Message::Connection)
         .style(crate::view::dropdown::style(palette))
@@ -314,7 +310,7 @@ fn choice<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
     if let Some(problem) = &plans.problem {
         page = page.push(code(problem.clone(), palette));
     }
-    page.push(past).into()
+    page.push(manifest).push(past).into()
 }
 
 /// The words, mark and colour of how a past plan ended.

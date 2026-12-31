@@ -155,3 +155,56 @@ fn sealed_entries_are_not_guessed_at() {
     plans.audit_arrived(vec![sealed], AuditStatus::Intact { records: 1 });
     assert!(plans.history.locked && plans.history.plans.is_empty());
 }
+
+#[test]
+fn a_route_can_be_added_only_once_the_form_is_complete() {
+    use porthmos_feature_plans::manifest::{Manifest, Problem, Snapshot, Tls};
+
+    let mut repository = manifest::Repository::default();
+    let folder = std::path::PathBuf::from("manifest");
+    let _ = repository.update(manifest::Message::Picked(Some(folder.clone())));
+    let app = porthmos_feature_plans::manifest::App {
+        image: "shop:1".into(),
+        hosts: vec![],
+        ports: vec![],
+        env: Default::default(),
+        files: Default::default(),
+    };
+    let environment = |apps| porthmos_feature_plans::manifest::Environment {
+        apply: Default::default(),
+        drift: Default::default(),
+        blueprints: Default::default(),
+        apps,
+        routes: Default::default(),
+    };
+    let manifest = Manifest {
+        name: "shop".into(),
+        hosts: vec![],
+        environments: [
+            ("dev".to_string(), environment(Default::default())),
+            ("prod".to_string(), environment([("web".to_string(), app)].into())),
+        ]
+        .into(),
+    };
+    let snapshot = Box::new(Snapshot { commit: "c".repeat(40), manifest });
+    let elsewhere = manifest::Message::Loaded("other".into(), Ok(snapshot.clone()));
+    let _ = repository.update(elsewhere);
+    assert!(repository.snapshot.is_none(), "an answer about another folder is dropped");
+    let _ = repository.update(manifest::Message::Loaded(folder.clone(), Ok(snapshot)));
+
+    let _ = repository.update(manifest::Message::Host(" shop.example.com ".into()));
+    let _ = repository.update(manifest::Message::Port("0".into()));
+    assert_eq!(repository.route(), None);
+    let _ = repository.update(manifest::Message::Port("8080".into()));
+    let route = repository.route().unwrap();
+    assert_eq!(
+        (route.environment.as_str(), route.app.as_str(), route.host.as_str()),
+        ("prod", "web", "shop.example.com")
+    );
+    assert_eq!(route.tls, Tls::Auto);
+
+    let _ = repository.update(manifest::Message::Add);
+    assert_eq!(repository.route(), None, "one commit at a time");
+    let _ = repository.update(manifest::Message::Loaded(folder, Err(Problem::RouteExists)));
+    assert!(repository.route().is_some(), "what was typed stays after a refusal");
+}

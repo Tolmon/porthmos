@@ -3,6 +3,7 @@
 //! Nothing of the file runs before [`PlanCommand::Check`], which is the approval of its checks, and nothing
 //! changes before [`PlanCommand::Apply`], which runs the very plan that was shown, on the same connection.
 
+pub mod manifest;
 mod observe;
 mod run;
 

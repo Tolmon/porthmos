@@ -241,6 +241,11 @@ not supported yet.
   plans with who approved them and how they ended, and opens the audit log
   entries of each. It is read from the audit log, so it goes back as far as
   that log does.
+- **Manifest** — the Plans page also opens a local manifest repository (it needs
+  `git` and no server). It shows the plan of the last commit, and adds a route as
+  a commit of its own, so a clone of that commit shows the same plan. It refuses
+  to commit over uncommitted manifest changes, never pushes and runs no git
+  hooks. Nothing on a server changes.
 - **SSH certificates** — the Certificates page makes your own certificate
   authority, kept encrypted on this computer, and issues certificates that
   expire after 8 hours (24 at most). "Trust on a server" sets up a Debian 13 or
