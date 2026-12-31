@@ -9,8 +9,13 @@ import sys
 
 # Every workspace crate, and the Porthmos crates it may depend on directly.
 ALLOWED = {
+    "porthmos-ftp": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
     "porthmos-lfs": ["porthmos-vfs"],
+    "porthmos-protocol": ["porthmos-error", "porthmos-exec", "porthmos-vfs"],
+    "porthmos-s3": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
+    "porthmos-tls": ["porthmos-protocol", "porthmos-vfs"],
     "porthmos-vfs": [],
+    "porthmos-webdav": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
 }
 # A published library depending on a `publish = false` crate. Only what already existed; add no more.
 EXCEPTIONS = set()

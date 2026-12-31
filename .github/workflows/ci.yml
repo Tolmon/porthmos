@@ -55,7 +55,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo package --workspace
+      # protocol depends on crates that are not on crates.io yet: patch them in from the tags
+      # Cargo.toml names. Drop this once they are published.
+      - run: |
+          patches=()
+          while read -r name url tag; do
+            patches+=(--config "patch.crates-io.$name.git=\"$url\"" --config "patch.crates-io.$name.tag=\"$tag\"")
+          done < <(sed -nE 's/^(porthmos-[a-z-]+) = \{ git = "([^"]+)", tag = "([^"]+)", version = .*/\1 \2 \3/p' Cargo.toml)
+          cargo "${patches[@]}" package --workspace
       - run: cargo doc --workspace --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
@@ -69,7 +76,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo check --workspace --all-targets --all-features
+      # porthmos-s3's test server (s3s) needs a newer Rust, so only its library is checked here.
+      - run: cargo check --workspace --all-targets --all-features --exclude porthmos-s3
+      - run: cargo check -p porthmos-s3
 
   downstream:
     # Does the desktop still build with this pull request's crates in place of the tagged ones?
