@@ -22,32 +22,39 @@ pub struct VfsPath {
 }
 
 impl VfsPath {
+    /// The path `/`.
     pub fn root() -> Self {
         Self { absolute: true, segments: Vec::new() }
     }
 
+    /// Splits `text` at `/`; a leading `/` makes the path absolute.
     pub fn new(text: &str) -> Self {
         Self::from_segments(text.starts_with(SEPARATOR), text.split(SEPARATOR))
     }
 
+    /// A path from its segments, dropping empty and `.` ones.
     pub fn from_segments<S: Into<OsString>>(absolute: bool, segments: impl IntoIterator<Item = S>) -> Self {
         let segments =
             segments.into_iter().map(Into::into).filter(|segment: &OsString| !segment.is_empty() && segment != CURRENT);
         Self { absolute, segments: segments.collect() }
     }
 
+    /// Whether the path starts at `/`.
     pub fn is_absolute(&self) -> bool {
         self.absolute
     }
 
+    /// Whether the path is `/`.
     pub fn is_root(&self) -> bool {
         self.absolute && self.segments.is_empty()
     }
 
+    /// Whether the path is the empty relative path.
     pub fn is_empty(&self) -> bool {
         !self.absolute && self.segments.is_empty()
     }
 
+    /// This path followed by `relative`; an absolute argument replaces it.
     pub fn join(&self, relative: impl Into<VfsPath>) -> VfsPath {
         let relative = relative.into();
         if relative.absolute {
@@ -75,6 +82,7 @@ impl VfsPath {
         Self { absolute: self.absolute, segments }
     }
 
+    /// The path without its last segment; `None` for `/` and the empty path.
     pub fn parent(&self) -> Option<VfsPath> {
         if self.segments.is_empty() {
             return None;
@@ -84,27 +92,33 @@ impl VfsPath {
         Some(Self { absolute: self.absolute, segments })
     }
 
+    /// The last segment, unless it is `..`.
     pub fn file_name(&self) -> Option<&OsStr> {
         self.segments.last().map(OsString::as_os_str).filter(|name| *name != OsStr::new(PARENT))
     }
 
+    /// The segments in order.
     pub fn segments(&self) -> impl Iterator<Item = &OsStr> {
         self.segments.iter().map(OsString::as_os_str)
     }
 
+    /// This path, then each parent.
     pub fn ancestors(&self) -> impl Iterator<Item = VfsPath> {
         std::iter::successors(Some(self.clone()), VfsPath::parent)
     }
 
+    /// Whether `base` is this path or a leading part of it, by whole segments.
     pub fn starts_with(&self, base: &VfsPath) -> bool {
         self.absolute == base.absolute && self.segments.starts_with(&base.segments)
     }
 
+    /// The relative path left after `base`.
     pub fn strip_prefix(&self, base: &VfsPath) -> Option<VfsPath> {
         self.starts_with(base)
             .then(|| Self { absolute: false, segments: self.segments[base.segments.len()..].to_vec() })
     }
 
+    /// The path with its last segment replaced by `name`.
     pub fn with_file_name(&self, name: &str) -> VfsPath {
         let mut segments = self.segments.clone();
         segments.pop();
@@ -112,6 +126,7 @@ impl VfsPath {
         Self::from_segments(self.absolute, segments)
     }
 
+    /// The path with `suffix` appended to its last segment.
     pub fn with_suffix(&self, suffix: &str) -> VfsPath {
         let mut segments = self.segments.clone();
         match segments.last_mut() {
@@ -121,6 +136,7 @@ impl VfsPath {
         Self { absolute: self.absolute, segments }
     }
 
+    /// The `/`-separated text, with non-UTF-8 bytes replaced.
     pub fn to_string_lossy(&self) -> Cow<'_, str> {
         let mut text = String::new();
         if self.absolute {

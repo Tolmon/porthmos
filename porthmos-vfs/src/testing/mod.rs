@@ -4,6 +4,7 @@ mod fake_remote;
 pub use fake_fs::FakeFs;
 pub use fake_remote::FakeRemote;
 
+/// Whether permissions stop writes here; false for root, so such tests can skip.
 #[cfg(unix)]
 pub fn read_only_folders_block_writes() -> bool {
     use std::os::unix::fs::PermissionsExt;

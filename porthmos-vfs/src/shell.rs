@@ -6,16 +6,24 @@ use tokio::{
 
 use crate::{ErrorKind, ProtocolError};
 
+/// The size of a terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShellSize {
+    /// Width in character cells.
     pub columns: u16,
+    /// Height in character cells.
     pub rows: u16,
 }
 
+/// An open terminal session.
 pub struct ShellStream {
+    /// What the terminal prints.
     pub reader: Box<dyn AsyncRead + Send + Unpin>,
+    /// What is typed into it.
     pub writer: Box<dyn AsyncWrite + Send + Unpin>,
+    /// Tells the other side the new size.
     pub resize: Box<dyn Fn(ShellSize) + Send + Sync>,
+    /// Gives the exit status once, `None` if there was none.
     pub exit: oneshot::Receiver<Option<u32>>,
 }
 

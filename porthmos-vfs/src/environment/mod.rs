@@ -8,17 +8,25 @@ const CHANGE_AND_EXEC: &str = r#"cd -- "$1" && exec "$2" -l"#;
 
 const LAUNCHABLE_EXTENSIONS: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
 
+/// The parts of the process environment needed to start local programs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Environment {
+    /// The user's home folder.
     pub home: Option<PathBuf>,
+    /// The user's name.
     pub user: Option<String>,
+    /// `PATH`, the folders searched for programs.
     pub path: Option<OsString>,
+    /// The preferred editor, from `VISUAL` or `EDITOR`.
     pub editor: Option<String>,
+    /// The preferred shell, from `SHELL`.
     pub shell: Option<String>,
+    /// The extensions a program name may end with on Windows; empty elsewhere.
     pub path_extensions: Vec<String>,
 }
 
 impl Environment {
+    /// Reads the variables of this process.
     pub fn from_process() -> Self {
         Self {
             home: Self::home_from(std::env::var_os("HOME"), std::env::var_os("USERPROFILE")),
@@ -34,6 +42,7 @@ impl Environment {
         }
     }
 
+    /// The launchable extensions listed in a `PATHEXT` value, or the usual ones.
     pub fn path_extensions_from(pathext: Option<OsString>) -> Vec<String> {
         let listed: Vec<String> = pathext
             .map(|text| text.to_string_lossy().into_owned())
@@ -47,6 +56,7 @@ impl Environment {
         if listed.is_empty() { LAUNCHABLE_EXTENSIONS.map(String::from).to_vec() } else { listed }
     }
 
+    /// The file that running `name` would start, looked up in `path`.
     pub fn find_program(&self, name: &str) -> Option<PathBuf> {
         if name.contains(['/', '\\']) {
             return self.first_existing(PathBuf::from(name));
@@ -70,31 +80,40 @@ impl Environment {
         as_given.into_iter().chain(with_extensions).find(|candidate| candidate.is_file())
     }
 
+    /// The first of `HOME` and `USERPROFILE` that is not empty.
     pub fn home_from(home: Option<OsString>, user_profile: Option<OsString>) -> Option<PathBuf> {
         [home, user_profile].into_iter().flatten().find(|value| !value.is_empty()).map(PathBuf::from)
     }
 
+    /// The first of `USER` and `USERNAME` that is not empty.
     pub fn user_from(user: Option<String>, user_name: Option<String>) -> Option<String> {
         [user, user_name].into_iter().flatten().find(|value| !value.is_empty())
     }
 
+    /// A `SHELL` value without surrounding space, if anything is left.
     pub fn shell_from(shell: Option<String>) -> Option<String> {
         shell.map(|shell| shell.trim().to_string()).filter(|shell| !shell.is_empty())
     }
 
+    /// The first of `VISUAL` and `EDITOR` that is not blank.
     pub fn editor_from(visual: Option<String>, editor: Option<String>) -> Option<String> {
         [visual, editor].into_iter().flatten().find(|value| !value.trim().is_empty())
     }
 }
 
+/// A program, its arguments and extra environment, ready to start. `Debug` hides the values in `env`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ShellInvocation {
+    /// The program to run.
     pub program: OsString,
+    /// Its arguments.
     pub args: Vec<OsString>,
+    /// Variables added to its environment.
     pub env: Vec<(OsString, OsString)>,
 }
 
 impl ShellInvocation {
+    /// Makes an `ssh` invocation, whose last argument is the destination, open its shell in `directory`.
     pub fn starting_in(mut self, directory: &VfsPath) -> Self {
         let Some(destination) = self.args.pop() else {
             return self;
@@ -106,6 +125,7 @@ impl ShellInvocation {
         self
     }
 
+    /// A local shell that starts in `directory`.
     pub fn local(directory: &VfsPath, env: &Environment) -> Self {
         Self::local_in(directory, env.shell.as_deref(), cfg!(windows))
     }
@@ -143,6 +163,7 @@ impl ShellInvocation {
         }
     }
 
+    /// The invocation as a [`std::process::Command`].
     pub fn to_command(&self) -> std::process::Command {
         let mut command = std::process::Command::new(&self.program);
         command.args(&self.args);
