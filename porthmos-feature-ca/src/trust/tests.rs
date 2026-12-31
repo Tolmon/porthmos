@@ -45,9 +45,9 @@ fn lines(exec: &FakeExec) -> Vec<String> {
         .collect()
 }
 
-async fn run(exec: &FakeExec, login: Result<(), String>) -> Result<(), TrustError> {
-    let roles = vec!["operator".to_string()];
-    let trust = Trust { ca_key: CA, recovery_key: CA, account: "deploy", roles: &roles };
+async fn run(exec: &FakeExec, login: Result<(), String>) -> Result<Vec<String>, TrustError> {
+    let users = vec!["anna".to_string()];
+    let trust = Trust { ca_key: CA, recovery_key: CA, account: "deploy", users: &users, me: "owner" };
     trust_server(exec, &trust, async { login }).await
 }
 
@@ -79,9 +79,9 @@ fn reverses(line: &str) -> bool {
 #[tokio::test]
 async fn a_tested_login_stops_the_timer_and_drops_the_backup() {
     let exec = server("");
-    assert_eq!(run(&exec, Ok(())).await, Ok(()));
+    assert_eq!(run(&exec, Ok(())).await, Ok(Vec::new()));
     let lines = lines(&exec);
-    let inputs = lines.iter().position(|line| line.contains("'porthmos-role:operator' > \"$i/principals/deploy\""));
+    let inputs = lines.iter().position(|line| line.contains("'porthmos-user:anna' > \"$i/principals/deploy\""));
     assert!(armed(&lines) < inputs.unwrap(), "the timer is set before the first change");
     assert_eq!(lines.last().unwrap(), &disarm_undo());
 }
@@ -103,15 +103,15 @@ async fn a_failed_login_on_a_trusted_server_applies_the_old_inputs_again() {
     let lines = lines(&exec);
     let script = &lines[armed(&lines)];
     assert!(!reverses(script));
-    assert!(script.contains(&blueprint().unwrap().steps()[0].action));
+    assert!(script.contains(&format!("mv {APPLIED} {SSHD_FILES}")));
 }
 
 #[tokio::test]
 async fn a_link_dropped_before_the_test_leaves_the_server_to_undo() {
     let exec = server("");
     let link = Dropping { inner: exec.clone(), dropped: false.into() };
-    let roles = vec!["operator".to_string()];
-    let trust = Trust { ca_key: CA, recovery_key: CA, account: "deploy", roles: &roles };
+    let users = vec!["anna".to_string()];
+    let trust = Trust { ca_key: CA, recovery_key: CA, account: "deploy", users: &users, me: "owner" };
     let outcome = trust_server(&link, &trust, async {
         link.dropped.store(true, Ordering::SeqCst);
         Err("connection lost".to_string())
@@ -150,8 +150,29 @@ fn only_a_plain_public_key_and_account_reach_the_server() {
 #[tokio::test]
 async fn an_account_that_would_reach_the_shell_runs_nothing() {
     let exec = server("");
-    let roles = vec!["operator".to_string()];
-    let trust = Trust { ca_key: CA, recovery_key: CA, account: "x\"; reboot", roles: &roles };
+    let users = vec!["anna".to_string()];
+    let trust = Trust { ca_key: CA, recovery_key: CA, account: "x\"; reboot", users: &users, me: "owner" };
     assert!(trust_server(exec.as_ref(), &trust, async { Ok(()) }).await.is_err());
     assert!(exec.calls().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn accounts_that_listed_roles_go_to_the_owner_and_others_are_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let principals = dir.path().join("principals");
+    std::fs::create_dir_all(&principals).unwrap();
+    for (account, listed) in [("root", "porthmos-role:operator\n"), ("anna", "porthmos-user:anna\n")] {
+        std::fs::write(principals.join(account), listed).unwrap();
+    }
+    let users = vec!["bob".to_string()];
+    let trust = Trust { ca_key: CA, recovery_key: CA, account: "bob", users: &users, me: "owner" };
+    let script = write_inputs(&trust).replace(INPUTS, dir.path().to_str().unwrap()).replace(" /etc/porthmos ", " ");
+    let output = std::process::Command::new("sh").args(["-c", &script]).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "root\n");
+    let listed = |account| std::fs::read_to_string(principals.join(account)).unwrap();
+    assert_eq!(listed("root"), "porthmos-user:owner\n");
+    assert_eq!(listed("anna"), "porthmos-user:anna\n");
+    assert_eq!(listed("bob"), "porthmos-user:bob\n");
 }

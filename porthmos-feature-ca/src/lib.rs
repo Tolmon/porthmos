@@ -23,19 +23,34 @@ pub enum CaCommand {
     },
     Issue {
         passphrase: Passphrase,
+        holder: store::Holder,
         roles: Vec<String>,
         hours: u64,
     },
     Trust(Box<TrustRequest>),
     /// A task finished (sent by the feature to itself): the notice to show, or why it failed.
-    Finished(Result<String, String>),
+    Finished(Result<Done, String>),
 }
 
-/// Make one account of the server behind a connection accept certificates with these roles.
+/// What a task that succeeded brings back.
+pub struct Done {
+    pub notice: String,
+    pub handed: Option<HandedCertificate>,
+}
+
+/// A certificate for someone else's key, to give back to them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandedCertificate {
+    pub user: String,
+    pub certificate: String,
+}
+
+/// Make one account of the server behind a connection accept these users' certificates.
 pub struct TrustRequest {
     pub connection: String,
     pub account: String,
-    pub roles: Vec<String>,
+    /// Everyone who may log in to the account: the whole list, not an addition.
+    pub users: Vec<String>,
     /// The public half of the offline recovery key, already in root's `authorized_keys` on the server.
     pub recovery_key: String,
     pub passphrase: Passphrase,
@@ -58,6 +73,8 @@ pub struct CaState {
     /// What a connection's "Identity file" and "Certificate file" are set to, to log in with the certificate.
     pub identity_file: String,
     pub certificate_file: String,
+    /// The last certificate issued for someone else's key.
+    pub handed: Option<HandedCertificate>,
     pub busy: bool,
     /// Why the last operation failed. It may quote the server's output, so it is shown and never logged.
     pub problem: Option<String>,

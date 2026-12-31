@@ -17,7 +17,7 @@ use std::{
 
 use porthmos_exec::{Exec, Privilege};
 use porthmos_feature_ca::{
-    store::Store,
+    store::{Holder, Store, own_user},
     trust::{Trust, TrustError, key_line, trust_server},
 };
 use porthmos_ssh::{Answer, ConnectOptions, Prompter, Question, SshExec, Target, connect, test_certificate_login};
@@ -122,7 +122,9 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     let ca = store.unlock("correct horse battery").unwrap();
     let ca_line = key_line(&ca.public_key().unwrap()).unwrap();
     let roles = vec!["operator".to_string()];
-    let trust = Trust { ca_key: &ca_line, recovery_key: &recovery_line, account: "porthmos", roles: &roles };
+    let me = own_user();
+    let users = vec![me.clone()];
+    let trust = Trust { ca_key: &ca_line, recovery_key: &recovery_line, account: "porthmos", users: &users, me: &me };
     let test_login = |certificate: PathBuf| {
         let target = machine.target("porthmos", store.device_key(), Some(certificate));
         let options = machine.options();
@@ -131,18 +133,19 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     let failing = async { Err("test refused".to_string()) };
 
     // A failed test on a server that never trusted the authority leaves no trace of it.
-    store.issue(&ca, &roles, Duration::from_secs(300), &store.test_certificate()).unwrap();
+    let owner = Holder::this_computer();
+    store.issue(&ca, &owner, &roles, Duration::from_secs(300), Some(&store.test_certificate())).unwrap();
     let outcome = trust_server(&exec, &trust, failing).await;
     assert_eq!(outcome, Err(TrustError::Undone("test refused".into())));
     assert!(!trusted(&exec).await);
 
     let outcome = trust_server(&exec, &trust, test_login(store.test_certificate())).await;
-    assert_eq!(outcome, Ok(()));
+    assert_eq!(outcome, Ok(Vec::new()));
     assert!(trusted(&exec).await);
 
-    // A failed test of a change keeps the trust, with the roles from before.
+    // A failed test of a change keeps the trust, with the users from before.
     let other = vec!["other".to_string()];
-    let change = Trust { roles: &other, ..trust };
+    let change = Trust { users: &other, ..trust };
     let outcome = trust_server(&exec, &change, async { Err("test refused".to_string()) }).await;
     assert!(matches!(outcome, Err(TrustError::Undone(_))), "{outcome:?}");
     assert!(trusted(&exec).await);
@@ -150,7 +153,7 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     // A link lost before the test: nothing more reaches the server, which undoes the change by itself.
     let lost = connect(&admin, &mut TrustNewHost, &machine.options()).await.unwrap();
     let lost = Dropping { inner: SshExec::new(Arc::new(lost)), dropped: AtomicBool::new(false) };
-    let change = Trust { roles: &other, ..trust };
+    let change = Trust { users: &other, ..trust };
     let outcome = trust_server(&lost, &change, async {
         lost.dropped.store(true, Ordering::SeqCst);
         Err("connection lost".to_string())
@@ -159,16 +162,16 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     assert!(matches!(outcome, Err(TrustError::NotUndone(_))), "{outcome:?}");
     assert_eq!(trust_server(&exec, &trust, async { Ok(()) }).await, Err(TrustError::Pending));
     // What the timer does after five minutes, without the wait.
-    let fire = porthmos_exec::Command::shell(
+    let fire = porthmos_exec::Command::shell(format!(
         "systemctl is-active -q porthmos-ssh-ca-undo.timer && systemctl start porthmos-ssh-ca-undo.service && \
-         sleep 20 && grep -qx porthmos-role:operator /etc/ssh/porthmos/principals/porthmos && \
+         sleep 20 && grep -qx porthmos-user:{me} /etc/ssh/porthmos/principals/porthmos && \
          [ ! -e /etc/porthmos/ssh-ca.undo ] && systemctl stop porthmos-ssh-ca-undo.timer",
-    )
+    ))
     .privilege(Privilege::Root);
     assert_eq!(exec.run(&fire).await.unwrap().status, Some(0));
     assert!(trusted(&exec).await);
 
-    store.issue(&ca, &roles, Duration::from_secs(20), &store.certificate()).unwrap();
+    store.issue(&ca, &owner, &roles, Duration::from_secs(20), Some(&store.certificate())).unwrap();
     assert!(machine.ssh("porthmos", &store.device_key(), Some(&store.certificate())));
     let target = machine.target("porthmos", store.device_key(), Some(store.certificate()));
     connect(&target, &mut TrustNewHost, &machine.options()).await.unwrap();
@@ -177,5 +180,72 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     assert!(!machine.ssh("porthmos", &store.device_key(), Some(&store.certificate())), "expired");
     let refused = connect(&target, &mut TrustNewHost, &machine.options()).await;
     assert!(refused.err().unwrap().to_string().contains("expired"));
+    assert!(machine.ssh("root", &recovery, None), "the recovery key still works");
+
+    // A server as earlier versions left it: accounts list roles, and the certificate names no user.
+    let old = porthmos_exec::Command::shell(
+        "set -e; i=/etc/porthmos/ssh-ca; d=/etc/ssh/porthmos\n\
+         for a in root porthmos; do echo porthmos-role:operator > $i/principals/$a; \
+         cp $i/principals/$a $d/principals/$a; done\n\
+         useradd -m -s /bin/sh anna; usermod -p '*' anna",
+    )
+    .privilege(Privilege::Root);
+    assert_eq!(exec.run(&old).await.unwrap().status, Some(0));
+    let public = store.device_key().with_extension("pub");
+    let derived = Command::new("ssh-keygen").arg("-yf").arg(store.device_key()).output().unwrap();
+    std::fs::write(&public, derived.stdout).unwrap();
+    let signed = Command::new("ssh-keygen")
+        .arg("-qs")
+        .arg(files.path().join("config/ca/ca_key"))
+        .args(["-P", "correct horse battery", "-I", "old", "-n", "porthmos-role:operator", "-V", "+1h"])
+        .arg(&public)
+        .status();
+    assert!(signed.unwrap().success());
+    let old_works = || machine.ssh("porthmos", &store.device_key(), Some(&store.certificate()));
+    assert!(old_works(), "the old certificate, before the change");
+
+    // A failed test puts the server back as it was, though the new blueprint would refuse those files.
+    store.name_current_certificate(&ca).unwrap();
+    let renewed = std::fs::read(store.certificate()).unwrap();
+    assert!(old_works(), "the renewed certificate works on a server not yet changed");
+    store.issue(&ca, &owner, &roles, Duration::from_secs(300), Some(&store.test_certificate())).unwrap();
+    let outcome = trust_server(&exec, &trust, async { Err("test refused".to_string()) }).await;
+    assert_eq!(outcome, Err(TrustError::Undone("test refused".into())));
+    let restored = porthmos_exec::Command::shell(
+        "grep -qx porthmos-role:operator /etc/ssh/porthmos/principals/root && \
+         grep -qx porthmos-role:operator /etc/porthmos/ssh-ca/principals/porthmos",
+    )
+    .privilege(Privilege::Root);
+    assert_eq!(exec.run(&restored).await.unwrap().status, Some(0));
+    assert!(old_works());
+
+    // Trusted again: the other account goes to the owner, whose renewed certificate logs in to both.
+    let outcome = trust_server(&exec, &trust, test_login(store.test_certificate())).await;
+    assert_eq!(outcome, Ok(vec!["root".to_string()]));
+    assert_eq!(std::fs::read(store.certificate()).unwrap(), renewed);
+    assert!(old_works());
+    assert!(machine.ssh("root", &store.device_key(), Some(&store.certificate())));
+
+    // Anna's account accepts anna, and not bob, who has the same role.
+    let annas = vec!["anna".to_string()];
+    let theirs = |user: &str| {
+        let key = files.path().join(user);
+        let keygen = Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(&key).status();
+        assert!(keygen.unwrap().success());
+        let public_key = std::fs::read_to_string(key.with_extension("pub")).unwrap();
+        let holder = Holder { public_key: key_line(&public_key), user: user.into(), device: "pc".into() };
+        let certificate = files.path().join(format!("{user}.cert"));
+        store.issue(&ca, &holder, &roles, Duration::from_secs(300), Some(&certificate)).unwrap();
+        (key, certificate)
+    };
+    let (anna_key, anna) = theirs("anna");
+    let (bob_key, bob) = theirs("bob");
+    let account = Trust { account: "anna", users: &annas, ..trust };
+    let test = async {
+        machine.ssh("anna", &anna_key, Some(&anna)).then_some(()).ok_or_else(|| "anna was refused".to_string())
+    };
+    assert_eq!(trust_server(&exec, &account, test).await, Ok(Vec::new()));
+    assert!(!machine.ssh("anna", &bob_key, Some(&bob)), "bob logged in to anna's account");
+    assert!(!machine.ssh("anna", &store.device_key(), Some(&store.certificate())), "nor does the owner");
     assert!(machine.ssh("root", &recovery, None), "the recovery key still works");
 }
