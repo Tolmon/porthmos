@@ -130,6 +130,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
         .feature(Box::new(authority))
         .feature(Box::<porthmos_feature_plans::PlansFeature>::default())
         .feature(Box::<porthmos_feature_resources::ResourcesFeature>::default())
+        .feature(Box::<porthmos_feature_score::ScoreFeature>::default())
         .feature(Box::new(tunnels))
         .feature(Box::new(porthmos_feature_terminal::TerminalFeature))
         .paths(paths)

@@ -21,6 +21,7 @@ impl App {
             ca: Default::default(),
             plans: Default::default(),
             resources: Default::default(),
+            score: Default::default(),
         }
     }
 

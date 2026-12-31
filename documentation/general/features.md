@@ -241,6 +241,14 @@ not supported yet.
   Below the containers it lists the changes Porthmos made on that server, read from the audit log
   on this computer and matched by the connection's name. It does not list what you typed in a terminal,
   changes made inside a container's own tab, or anything done by hand or from another computer.
+- **Security score** — the Security score page checks a connected Linux server
+  and shows 100 less points for each problem: risky services listening beyond
+  loopback, weak `sshd -T` settings, and expired or soon-expiring certificates
+  of nginx, Apache, Let's Encrypt and Caddy. Each problem has a fix plan you
+  follow yourself; the page only reads. Reading sshd's settings and every
+  certificate needs root or sudo without a password; what cannot be read is
+  shown as unknown, never as fine. Backups are not checked, and a firewall is
+  not read.
 - **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
   blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent), or a TOML file of your own. Every
   command is shown before anything runs. You first allow the checks, then

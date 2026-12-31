@@ -1,0 +1,17 @@
+[package]
+name = "porthmos-feature-score"
+description = "Security score: open ports, SSH settings, certificates and backups of a server, read only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+porthmos-exec.workspace = true
+porthmos-kernel.workspace = true
+porthmos-monitor.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

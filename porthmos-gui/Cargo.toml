@@ -19,6 +19,7 @@ porthmos-core.workspace = true
 porthmos-feature-ca.workspace = true
 porthmos-feature-plans.workspace = true
 porthmos-feature-resources.workspace = true
+porthmos-feature-score.workspace = true
 porthmos-feature-settings.workspace = true
 porthmos-feature-terminal.workspace = true
 porthmos-feature-tunnels.workspace = true
