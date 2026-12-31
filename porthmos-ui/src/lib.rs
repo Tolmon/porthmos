@@ -24,4 +24,4 @@ mod widget;
 pub use font::fonts;
 pub use font::{MONO, SANS, SANS_MEDIUM, SANS_SEMIBOLD, code_mono, set_mono_fonts, terminal_mono};
 pub use palette::{Palette, mix};
-pub use widget::{button, card, form_row, page_header, spinner, state, status, table, template, text_fit};
+pub use widget::{button, card, chart, form_row, page_header, spinner, state, status, table, template, text_fit};

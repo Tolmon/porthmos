@@ -1,7 +1,7 @@
 # porthmos-ui
 
 A theme and widget kit for [iced](https://iced.rs) desktop apps: dense, square-cornered and keyboard-friendly.
-It gives you colour roles, spacing and text sizes, buttons, cards, tables, page templates, and the shared
+It gives you colour roles, spacing and text sizes, buttons, cards, tables, line charts, page templates, and the shared
 states of a page (loading, empty, error, unreachable, warning, notice). It was made for the Porthmos app.
 
 It is opinionated. For a loose set of extra widgets, see [`iced_aw`](https://crates.io/crates/iced_aw).
