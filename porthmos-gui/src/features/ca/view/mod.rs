@@ -43,7 +43,7 @@ pub fn controls<'a>(state: &CaState, palette: &Palette) -> Vec<Element<'a, Messa
 }
 
 fn line<'a>(name: String, body: Element<'a, Message>, palette: &Palette) -> Element<'a, Message> {
-    row![label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
+    row![wrapped_label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
         .spacing(SM)
         .align_y(alignment::Vertical::Center)
         .into()

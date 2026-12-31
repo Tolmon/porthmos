@@ -245,3 +245,20 @@ async fn a_field_focused_below_the_fold_is_scrolled_into_view() {
 
     assert!(shows(&look(&mut ui, &renderer)));
 }
+
+#[tokio::test]
+async fn a_long_title_wraps_and_no_button_is_squeezed_out() {
+    let mut renderer = renderer().await;
+    let name = "quarterly-infrastructure-report-final-revised-version.tar.gz";
+    let open = |harness: &mut Harness| {
+        harness.feed(Event::EditQuestion { edit_id: 1, name: name.to_string(), kind: EditQuestionKind::Conflict });
+    };
+    let title = crate::modal::edit_question_title(name, EditQuestionKind::Conflict);
+
+    let heading = drawn(&mut renderer, 420.0, open, &title);
+    let cancel = drawn(&mut renderer, 420.0, open, "Cancel");
+
+    assert!(heading.height > porthmos_ui::text::BODY_LINE, "{heading:?}");
+    assert!(heading.x + heading.width <= 640.0, "{heading:?}");
+    assert!(cancel.width > 30.0 && cancel.height < 2.0 * porthmos_ui::text::BODY, "{cancel:?}");
+}

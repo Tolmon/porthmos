@@ -71,7 +71,8 @@ pub fn modal_overlay(app: &App) -> Option<Element<'_, Message>> {
 }
 
 pub fn wrapped_label<'a>(content: impl Into<String>, color: Color) -> iced::widget::Text<'a> {
-    label(content, color).wrapping(Wrapping::Word).width(Length::Fill)
+    // A word wider than its column (a path, a Greek compound) breaks instead of running out.
+    label(content, color).wrapping(Wrapping::WordOrGlyph).width(Length::Fill)
 }
 
 pub fn bold_label<'a>(content: impl Into<String>, color: Color) -> iced::widget::Text<'a> {

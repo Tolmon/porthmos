@@ -27,7 +27,7 @@ pub fn accept_title(draft: &TunnelDraft) -> String {
 
 pub fn problem<'a>(errors: &[(Field, DraftError)], field: Field, palette: &Palette) -> Option<Element<'a, Message>> {
     let (_, error) = errors.iter().find(|(candidate, _)| *candidate == field)?;
-    Some(label(spec_error_text(*error), palette.err).into())
+    Some(wrapped_label(spec_error_text(*error), palette.err).into())
 }
 
 fn input<'a>(
@@ -42,7 +42,7 @@ fn input<'a>(
 }
 
 fn line<'a>(name: String, body: Element<'a, Message>, palette: &Palette) -> Element<'a, Message> {
-    row![label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
+    row![wrapped_label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
         .spacing(GAP)
         .align_y(alignment::Vertical::Center)
         .into()
