@@ -233,3 +233,27 @@ fn a_cluster_is_shown_only_when_its_form_is_complete_and_runs_nothing_until_chec
     assert_eq!(chosen.steps.len(), chosen.part_of.len());
     assert_eq!(tell(&mut plans, Message::Check), 1);
 }
+
+#[test]
+fn a_rollout_takes_only_the_ticked_servers_and_keeps_them_once_checked() {
+    let mut open: Vec<String> = (0..25).map(|at| format!("host{at:02}")).collect();
+    let mut plans = Plans::default();
+    let tell = |plans: &mut Plans, open: &[String], message| {
+        let mut shell: Shell<'static, ()> = Shell::new(open.to_vec(), Some("host00".into()), &[]);
+        let _ = plans.update(&mut shell, message);
+        shell.into_effects(|()| ()).len()
+    };
+    tell(&mut plans, &open, Message::Bundled(0));
+    tell(&mut plans, &open, Message::AllServers(true));
+    tell(&mut plans, &open, Message::Wave("ten".into()));
+    assert_eq!(tell(&mut plans, &open, Message::Check), 0, "no wave size, nothing runs");
+    tell(&mut plans, &open, Message::Wave("10".into()));
+    assert_eq!(tell(&mut plans, &open, Message::Check), 1);
+    // A server connected later does not join, and the ticks are closed.
+    open.push("late".into());
+    tell(&mut plans, &open, Message::More("late".into(), true));
+    let chosen = plans.chosen.as_ref().unwrap();
+    assert_eq!((chosen.parts.len(), chosen.rollout, chosen.server()), (25, Some(10), "host00"));
+    assert!(!chosen.is_cluster() && !chosen.more.contains("late"));
+    assert!(view::title(&plans).contains("25"));
+}

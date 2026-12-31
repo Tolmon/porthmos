@@ -19,6 +19,7 @@ pub mod manifest;
 pub mod view;
 
 const SHOW: &str = "show_plans";
+const DEFAULT_WAVE: &str = "10";
 
 /// The built-in blueprints this page offers, parsed once. A test holds that only `ssh-ca` is left out: it needs
 /// files that only the Certificates page writes.
@@ -57,6 +58,14 @@ pub enum Message {
     /// Leave this plan and go back to the choice.
     Close,
     Toggle(usize),
+    /// Whether this connection also gets the blueprint on screen.
+    More(String, bool),
+    /// Tick every other connected server, or none.
+    AllServers(bool),
+    /// How many servers a wave of a rollout takes, as typed.
+    Wave(String),
+    /// Show or hide what one server of a rollout said.
+    ToggleServer(usize),
     /// Show or hide the audit entries of one plan of the history.
     Entries(usize),
     Manifest(manifest::Message),
@@ -74,6 +83,12 @@ pub struct Chosen {
     pub(crate) stopping: bool,
     /// Steps whose commands and output the person opened.
     pub(crate) open: BTreeSet<usize>,
+    /// The connections ticked to get the blueprint too.
+    pub(crate) more: BTreeSet<String>,
+    pub(crate) wave: String,
+    /// The wave size of a rollout, once its checks were asked for: the servers are then fixed.
+    pub(crate) rollout: Option<usize>,
+    pub(crate) open_servers: BTreeSet<usize>,
 }
 
 impl Chosen {
@@ -89,7 +104,35 @@ impl Chosen {
             reverting: false,
             stopping: false,
             open: BTreeSet::new(),
+            more: BTreeSet::new(),
+            wave: DEFAULT_WAVE.into(),
+            rollout: None,
+            open_servers: BTreeSet::new(),
         }
+    }
+
+    pub(crate) fn wave_size(&self) -> Option<usize> {
+        self.wave.trim().parse().ok().filter(|size| *size > 0)
+    }
+
+    /// The ticked servers besides the one the blueprint was chosen for.
+    pub(crate) fn others(&self) -> Vec<&String> {
+        self.more.iter().filter(|name| name.as_str() != self.server()).collect()
+    }
+
+    /// Fixes the servers of a rollout before its checks; `false` when the wave size is not a number.
+    fn spread(&mut self) -> bool {
+        if self.state.is_some() || self.others().is_empty() {
+            return true;
+        }
+        let Some(size) = self.wave_size() else {
+            return false;
+        };
+        let first = self.parts[0].clone();
+        let others = self.others().into_iter().map(|name| Part { connection: name.clone(), ..first.clone() });
+        let parts = std::iter::once(first.clone()).chain(others).collect();
+        *self = Chosen { rollout: Some(size), more: std::mem::take(&mut self.more), ..Chosen::new(parts) };
+        true
     }
 
     /// The only server, or the cluster's.
@@ -98,7 +141,7 @@ impl Chosen {
     }
 
     pub(crate) fn is_cluster(&self) -> bool {
-        self.parts.len() > 1
+        self.rollout.is_none() && self.parts.len() > 1
     }
 }
 
@@ -242,9 +285,13 @@ impl FeatureView for Plans {
                 };
                 match (message, chosen.run) {
                     (Message::Check, _) => {
+                        if !chosen.spread() {
+                            return Task::none();
+                        }
                         self.runs += 1;
                         chosen.run = Some(self.runs);
-                        let command = PlanCommand::Check { run: self.runs, parts: chosen.parts.clone() };
+                        let parts = chosen.parts.clone();
+                        let command = PlanCommand::Check { run: self.runs, parts, wave: chosen.rollout };
                         Self::send(shell, command);
                     }
                     (Message::Approve, Some(run)) => {
@@ -260,6 +307,21 @@ impl FeatureView for Plans {
                     (Message::ApproveRevert, Some(run)) if chosen.reverting => {
                         chosen.reverting = false;
                         Self::send(shell, PlanCommand::Revert { run });
+                    }
+                    (Message::More(name, on), None) => {
+                        if on {
+                            chosen.more.insert(name);
+                        } else {
+                            chosen.more.remove(&name);
+                        }
+                    }
+                    (Message::AllServers(true), None) => chosen.more = self.connections.iter().cloned().collect(),
+                    (Message::AllServers(false), None) => chosen.more.clear(),
+                    (Message::Wave(wave), None) => chosen.wave = wave,
+                    (Message::ToggleServer(part), _) => {
+                        if !chosen.open_servers.remove(&part) {
+                            chosen.open_servers.insert(part);
+                        }
                     }
                     (Message::Toggle(step), _) => {
                         if !chosen.open.remove(&step) {

@@ -53,6 +53,8 @@ struct Engine {
     events: UnboundedSender<Envelope>,
     internal: UnboundedSender<Envelope>,
     exec: Arc<dyn Exec>,
+    /// The connected servers, in the order of their session ids.
+    servers: Vec<String>,
     /// Sessions with a server of their own; the rest use `exec`.
     others: HashMap<SessionId, Arc<dyn Exec>>,
     audit: Arc<Mutex<Vec<(String, bool, String)>>>,
@@ -84,10 +86,10 @@ impl Services for Engine {
         Some(1)
     }
     fn usable_session_for(&self, name: &str) -> Option<SessionId> {
-        SERVERS.iter().position(|known| *known == name).map(|at| at as SessionId + 1)
+        self.servers.iter().position(|known| known == name).map(|at| at as SessionId + 1)
     }
     fn session(&self, id: SessionId) -> Option<Session> {
-        Some(Session { connection: SERVERS[id as usize - 1].into(), container: false, open: None })
+        Some(Session { connection: self.servers[id as usize - 1].clone(), container: false, open: None })
     }
     fn reserve_session(&self, _: &str) -> SessionId {
         0
@@ -116,6 +118,7 @@ impl Run {
             events: events_in,
             internal: internal_in,
             exec,
+            servers: SERVERS.map(String::from).into(),
             others: HashMap::new(),
             audit: Arc::default(),
         };
@@ -144,7 +147,7 @@ impl Run {
     async fn check(&mut self, connection: &str) -> PlanState {
         let blueprint = Box::new(Blueprint::parse(TWO_STEPS).unwrap());
         let part = Part { connection: connection.into(), blueprint, takes_token: false };
-        self.send(PlanCommand::Check { run: 1, parts: vec![part] });
+        self.send(PlanCommand::Check { run: 1, parts: vec![part], wave: None });
         self.settle().await
     }
 }
@@ -353,7 +356,7 @@ async fn a_cluster_is_one_plan_and_the_token_only_travels_as_input() {
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut run = Run::new(machine(&parts, "web", &log));
     run.engine.others = HashMap::from([(2, machine(&parts, "db", &log)), (3, machine(&parts, "cache", &log))]);
-    run.send(PlanCommand::Check { run: 1, parts: parts.clone() });
+    run.send(PlanCommand::Check { run: 1, parts: parts.clone(), wave: None });
     let state = run.settle().await;
     assert_eq!(state.phase, Phase::Planned);
     assert!(state.needed.iter().all(|needed| *needed) && state.nodes.is_none());
@@ -379,4 +382,156 @@ async fn a_cluster_is_one_plan_and_the_token_only_travels_as_input() {
     assert_eq!(state.phase, Phase::Reverted, "{:?}", state.problem);
     let undone: Vec<String> = log.lock().unwrap()[before..].iter().map(|call| call.0.clone()).collect();
     assert_eq!((undone.first().unwrap().as_str(), undone.last().unwrap().as_str()), ("cache", "web"));
+}
+
+const HOSTS: usize = 100;
+
+/// A hundred hosts that rolls out `TWO_STEPS`; `broken` fails its second action until it is mended.
+struct Fleet {
+    run: Run,
+    log: Log,
+    broken: Arc<Mutex<Option<String>>>,
+}
+
+impl Fleet {
+    fn new(broken: Option<&str>) -> Self {
+        let names: Vec<String> = (0..HOSTS).map(|at| format!("host{at}")).collect();
+        let log: Log = Arc::default();
+        let broken = Arc::new(Mutex::new(broken.map(String::from)));
+        let host = |name: String| -> Arc<dyn Exec> {
+            let (log, broken, done) = (log.clone(), broken.clone(), Mutex::new([false; 2]));
+            let exec = FakeExec::new();
+            exec.respond_with(move |command| {
+                let Invocation::Shell(line) = &command.invocation else { return debian() };
+                log.lock().unwrap().push((name.clone(), line.clone(), Vec::new()));
+                let (verb, step) = line.split_once('-').unwrap();
+                let at = usize::from(step == "two");
+                let mut done = done.lock().unwrap();
+                match verb {
+                    "check" => return answer(u32::from(!done[at]), ""),
+                    "do" if at == 1 && broken.lock().unwrap().as_ref() == Some(&name) => return answer(1, ""),
+                    "do" => done[at] = true,
+                    "undo" => done[at] = false,
+                    _ => {}
+                }
+                answer(0, "")
+            });
+            Arc::new(Plain(exec))
+        };
+        let mut run = Run::new(FakeExec::new());
+        run.engine.others =
+            names.iter().enumerate().map(|(at, name)| (at as SessionId + 1, host(name.clone()))).collect();
+        run.engine.servers = names;
+        Self { run, log, broken }
+    }
+
+    fn parts(&self) -> Vec<Part> {
+        let blueprint = Box::new(Blueprint::parse(TWO_STEPS).unwrap());
+        let part = |name: &String| Part { connection: name.clone(), blueprint: blueprint.clone(), takes_token: false };
+        self.run.engine.servers.iter().map(part).collect()
+    }
+
+    async fn check(&mut self) -> PlanState {
+        let parts = self.parts();
+        self.run.send(PlanCommand::Check { run: 1, parts, wave: Some(10) });
+        self.run.settle().await
+    }
+
+    /// The hosts that got `line`.
+    fn got(&self, line: &str) -> usize {
+        self.log.lock().unwrap().iter().filter(|call| call.1 == line).count()
+    }
+
+    fn audited(&self, action: &str, ok: bool) -> usize {
+        self.run.engine.audit.lock().unwrap().iter().filter(|entry| entry.0 == action && entry.1 == ok).count()
+    }
+}
+
+#[tokio::test]
+async fn a_rollout_takes_waves_of_ten_and_stops_after_the_wave_that_failed() {
+    let mut fleet = Fleet::new(Some("host23"));
+    assert_eq!(fleet.check().await.phase, Phase::Planned);
+    assert_eq!((fleet.got("do-one"), fleet.audited("plan.approve", true)), (0, 0));
+
+    fleet.run.send(PlanCommand::Apply { run: 1 });
+    let state = fleet.run.settle().await;
+    assert_eq!(state.phase, Phase::Failed);
+    assert_eq!(state.problem.as_ref().unwrap().step, Some(23 * 2 + 1));
+    // The wave of the failure ran to its end; nothing of the seven later ones was touched.
+    assert_eq!((fleet.got("do-one"), fleet.got("do-two")), (30, 30));
+    assert!(state.steps[60..].iter().all(|step| *step == StepState::Waiting));
+    assert_eq!(state.steps[58], StepState::Changed, "host29, beside the failed one, is done");
+    assert_eq!((fleet.audited("plan.approve", true), fleet.audited("plan.apply", true)), (30, 29));
+    assert_eq!(fleet.audited("plan.apply", false), 1);
+
+    // The retry runs the same approved servers from the first wave and changes only what is missing.
+    *fleet.broken.lock().unwrap() = None;
+    fleet.run.send(PlanCommand::Apply { run: 1 });
+    let state = fleet.run.settle().await;
+    assert_eq!(state.phase, Phase::Done, "{:?}", state.problem);
+    assert_eq!(state.steps, vec![StepState::Changed; HOSTS * 2]);
+    assert_eq!((fleet.got("do-one"), fleet.got("do-two")), (HOSTS, HOSTS + 1));
+}
+
+#[tokio::test]
+async fn a_failed_undo_of_a_rollout_keeps_the_servers_it_never_reached() {
+    let mut fleet = Fleet::new(Some("host95"));
+    fleet.check().await;
+    fleet.run.send(PlanCommand::Apply { run: 1 });
+    assert_eq!(fleet.run.settle().await.phase, Phase::Failed);
+    // A retry leaves a second report for each server, which must not hide what the first one changed.
+    *fleet.broken.lock().unwrap() = None;
+    fleet.run.send(PlanCommand::Apply { run: 1 });
+    assert_eq!(fleet.run.settle().await.phase, Phase::Done);
+    let fail = FakeExec::new();
+    fail.respond_with(|_| answer(1, ""));
+    let host50 = fleet.run.engine.others.insert(51, Arc::new(Plain(fail.clone()))).unwrap();
+    // The undo runs on the sessions the plan was made on, so the failure is set up before a new check.
+    fleet.run.send(PlanCommand::Check { run: 1, parts: fleet.parts(), wave: Some(10) });
+    fleet.run.settle().await;
+    fleet.run.send(PlanCommand::Revert { run: 1 });
+    let state = fleet.run.settle().await;
+    assert_eq!(state.phase, Phase::Failed);
+    assert!(state.can_undo);
+    // Hosts 99 down to 51 are undone, host50 failed, the rest are still to do.
+    assert_eq!((fleet.got("undo-one"), fleet.audited("plan.revert", true)), (49, 49));
+    assert_eq!(fleet.audited("plan.revert", false), 51);
+
+    fleet.run.engine.others.insert(51, host50);
+    fleet.run.send(PlanCommand::Check { run: 1, parts: fleet.parts(), wave: Some(10) });
+    fleet.run.settle().await;
+    fleet.run.send(PlanCommand::Revert { run: 1 });
+    assert_eq!(fleet.run.settle().await.phase, Phase::Reverted);
+    assert_eq!(fleet.got("undo-one"), 99, "host50 was left as its failed undo had it");
+}
+
+#[tokio::test]
+async fn a_stop_keeps_the_next_wave_from_starting() {
+    let mut fleet = Fleet::new(None);
+    fleet.check().await;
+    fleet.run.send(PlanCommand::Apply { run: 1 });
+    // Let the first wave end before the feature hears of it, and stop between the two.
+    while fleet.got("do-two") < 10 {
+        tokio::task::yield_now().await;
+    }
+    fleet.run.send(PlanCommand::Stop { run: 1 });
+    let state = fleet.run.settle().await;
+    assert_eq!(state.phase, Phase::Failed);
+    let problem = state.problem.unwrap();
+    assert!(problem.stopped() && problem.step.is_none() && state.can_apply);
+    assert_eq!(fleet.got("do-one"), 10);
+    assert!(state.steps[20..].iter().all(|step| *step == StepState::Waiting));
+}
+
+#[tokio::test]
+async fn a_rollout_with_a_server_missing_runs_nothing_and_names_it() {
+    let mut fleet = Fleet::new(None);
+    let blueprint = Box::new(Blueprint::parse(TWO_STEPS).unwrap());
+    let part = |name: &str| Part { connection: name.into(), blueprint: blueprint.clone(), takes_token: false };
+    let parts = vec![part("host0"), part("gone")];
+    fleet.run.send(PlanCommand::Check { run: 1, parts, wave: Some(10) });
+    let state = fleet.run.settle().await;
+    let problem = state.problem.unwrap();
+    assert!(problem.text.contains("gone"), "{}", problem.text);
+    assert!(fleet.log.lock().unwrap().is_empty());
 }

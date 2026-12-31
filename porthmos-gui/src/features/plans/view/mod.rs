@@ -18,6 +18,8 @@ use crate::view::button::{Look, compact_button, text_button};
 use crate::view::text_fit::fit;
 use crate::view::{bold_label, filled, label, scroll, wrapped_label};
 
+pub mod rollout;
+
 const BAR_HEIGHT: f32 = 6.0;
 const STATUS_WIDTH: f32 = 140.0;
 const NAME_CELLS: usize = 40;
@@ -35,7 +37,10 @@ pub fn title(plans: &Plans) -> String {
     match &plans.chosen {
         Some(chosen) => {
             let name = if chosen.is_cluster() { word("k3s_cluster") } else { chosen.parts[0].blueprint.name().into() };
-            words("plan_title", &[("name", &name), ("server", chosen.server())])
+            match chosen.rollout {
+                Some(_) => words("rollout_title", &[("name", &name), ("n", &chosen.parts.len().to_string())]),
+                None => words("plan_title", &[("name", &name), ("server", chosen.server())]),
+            }
         }
         None => word("title"),
     }
@@ -43,13 +48,31 @@ pub fn title(plans: &Plans) -> String {
 
 /// The counts of the plan, under its title.
 pub fn summary(plans: &Plans) -> Option<String> {
-    let steps = &plans.chosen.as_ref()?.steps;
+    let chosen = plans.chosen.as_ref()?;
+    // A rollout has the same steps on every server: count them once.
+    let steps = match chosen.rollout {
+        Some(_) => chosen.parts[0].blueprint.steps(),
+        None => &chosen.steps,
+    };
     let root = steps.iter().filter(|step| step.root).count();
     let undo = steps.iter().filter(|step| step.reverse.is_some()).count();
-    Some(words(
+    let counts = words(
         "counts",
         &[("steps", &steps.len().to_string()), ("root", &root.to_string()), ("undo", &undo.to_string())],
-    ))
+    );
+    let Some(size) = chosen.rollout else {
+        return Some(counts);
+    };
+    let servers = chosen.parts.len();
+    let waves = words(
+        "rollout_counts",
+        &[
+            ("servers", &servers.to_string()),
+            ("waves", &servers.div_ceil(size).to_string()),
+            ("size", &size.to_string()),
+        ],
+    );
+    Some(format!("{counts} \u{b7} {waves}"))
 }
 
 /// The steps that changed the server, in the order of the plan.
@@ -78,9 +101,15 @@ pub fn controls<'a>(plans: &'a Plans, palette: &Palette) -> Vec<Element<'a, Mess
         return Vec::new();
     };
     let Some(state) = &chosen.state else {
+        let others = chosen.others().len();
+        let run = match others {
+            0 => word("run_checks"),
+            _ => words("run_checks_on", &[("n", &(others + 1).to_string())]),
+        };
+        let ready = (others == 0 || chosen.wave_size().is_some()).then_some(Message::Check);
         return vec![
             button(tr("Cancel"), Message::Close, Look::Normal),
-            button(word("run_checks"), Message::Check, Look::Primary),
+            text_button(&run, ready, Look::Primary, palette),
         ];
     };
     let (can, _) = undoable(&chosen.steps, state);
@@ -100,7 +129,14 @@ pub fn controls<'a>(plans: &'a Plans, palette: &Palette) -> Vec<Element<'a, Mess
         Phase::Applying | Phase::Reverting => vec![button(word("stop"), Message::Stop, Look::Normal)],
         Phase::Planned if state.needed.contains(&true) => vec![
             button(word("decline"), Message::Close, Look::Normal),
-            button(word("approve"), Message::Approve, Look::Primary),
+            button(
+                match chosen.rollout {
+                    Some(_) => words("approve_on", &[("n", &chosen.parts.len().to_string())]),
+                    None => word("approve"),
+                },
+                Message::Approve,
+                Look::Primary,
+            ),
         ],
         Phase::Planned => undo().into_iter().chain([close()]).collect(),
         Phase::Reverted => vec![close()],
@@ -109,6 +145,10 @@ pub fn controls<'a>(plans: &'a Plans, palette: &Palette) -> Vec<Element<'a, Mess
             // The approved plan is still the same, so run it again; unless the server's state is unknown.
             let known = state.problem.as_ref().filter(|problem| !problem.unknown_outcome());
             let again = match known.and_then(|problem| problem.step) {
+                // A rollout also retries after a stop between two waves, which is at no step.
+                _ if chosen.rollout.is_some() && known.is_some() && state.can_apply && !state.needed.is_empty() => {
+                    button(word("retry_rollout"), Message::Approve, Look::Primary)
+                }
                 Some(step) if state.can_apply => {
                     button(words("retry", &[("n", &(step + 1).to_string())]), Message::Approve, Look::Primary)
                 }
@@ -457,6 +497,7 @@ pub fn progress(state: &PlanState) -> (usize, usize) {
 fn headline<'a>(chosen: &Chosen, palette: &Palette) -> Element<'a, Message> {
     let Some(state) = &chosen.state else {
         let mut servers: Vec<&str> = chosen.parts.iter().map(|part| part.connection.as_str()).collect();
+        servers.extend(chosen.others().into_iter().map(String::as_str));
         servers.dedup();
         return wrapped_label(words("nothing_ran", &[("server", &servers.join(", "))]), palette.fg).into();
     };
@@ -483,7 +524,10 @@ fn headline<'a>(chosen: &Chosen, palette: &Palette) -> Element<'a, Message> {
         Phase::Reverting => line("undoing"),
         Phase::Reverted => wrapped_label(format!("\u{21ba} {}", word("all_undone")), palette.fg).into(),
         Phase::Failed => match &state.problem {
-            Some(problem) => failure(chosen, state, problem, palette),
+            Some(problem) => match chosen.rollout {
+                Some(size) => rollout::failure(chosen, state, problem, size, palette),
+                None => failure(chosen, state, problem, palette),
+            },
             None => line("failed_plan"),
         },
     }
@@ -516,6 +560,7 @@ pub fn body<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
     let page = match &plans.chosen {
         None => choice(plans, palette),
         Some(chosen) => match &chosen.state {
+            Some(state) if chosen.reverting && chosen.rollout.is_some() => rollout::undo_review(chosen, state, palette),
             Some(state) if chosen.reverting => undo_review(chosen, state, palette),
             _ => {
                 let mut page = column![headline(chosen, palette)].spacing(MD);
@@ -523,8 +568,17 @@ pub fn body<'a>(plans: &'a Plans, palette: &Palette) -> Element<'a, Message> {
                     let listed = chosen.state.as_ref().and_then(|state| state.nodes.as_deref());
                     page = page.push(nodes(chosen.server(), listed, palette));
                 }
-                for at in 0..chosen.steps.len() {
-                    page = page.push(step(chosen, at, palette));
+                match chosen.rollout {
+                    Some(size) => page = page.push(rollout::plan(chosen, size, palette)),
+                    None => {
+                        // Above the commands, where it is seen before the checks are run.
+                        if chosen.state.is_none() && !chosen.is_cluster() {
+                            page = page.push(rollout::form(plans, chosen, palette));
+                        }
+                        for at in 0..chosen.steps.len() {
+                            page = page.push(step(chosen, at, palette));
+                        }
+                    }
                 }
                 page.into()
             }
