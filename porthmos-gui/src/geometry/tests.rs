@@ -216,6 +216,14 @@ mod frames {
     }
 
     #[test]
+    fn a_narrow_window_narrows_the_blades_so_the_page_keeps_its_text() {
+        assert_eq!(frame(Size::new(640.0, 420.0), BOTH, false, None).resource, 200.0);
+        let settings = Blades { list: true, resource: false };
+        assert_eq!(frame(Size::new(799.0, 700.0), settings, false, None).list, 200.0);
+        assert_eq!(frame(Size::new(800.0, 700.0), settings, false, None).list, 290.0);
+    }
+
+    #[test]
     fn below_1100_the_menu_shows_icons_only() {
         assert_eq!(frame(Size::new(1099.0, 700.0), BOTH, false, None).menu, 44.0);
         assert_eq!(frame(Size::new(1100.0, 700.0), BOTH, false, None).menu, 220.0);

@@ -106,6 +106,8 @@ struct Item<'a> {
     label: String,
     help: Option<String>,
     control: Element<'a, Message>,
+    /// The control is too wide to leave the text room beside it.
+    below: bool,
 }
 
 struct Group<'a> {
@@ -115,7 +117,7 @@ struct Group<'a> {
 }
 
 fn item<'a>(label: String, help: Option<String>, control: impl Into<Element<'a, Message>>) -> Item<'a> {
-    Item { label, help, control: control.into() }
+    Item { label, help, control: control.into(), below: false }
 }
 
 fn group<'a>(title: String, items: Vec<Item<'a>>) -> Group<'a> {
@@ -443,8 +445,11 @@ fn lock_group<'a>(app: &'a App) -> Group<'a> {
         )
         .secure(true)
         .id(App::lock_new_secret_id());
+        // The button goes under the field where the two do not fit on one line.
         row![secret, text_button(&tr("Turn on"), Some(Message::LockTurnOnPressed), Look::Normal, palette)]
             .spacing(SM)
+            .wrap()
+            .vertical_spacing(SM)
             .into()
     };
     let minutes = [30, 60, 180, 0].map(|minutes| (minutes, minutes_text(minutes)));
@@ -455,7 +460,7 @@ fn lock_group<'a>(app: &'a App) -> Group<'a> {
     group(
         tr("App lock"),
         vec![
-            item(tr("Lock with a PIN or password"), Some(help), control),
+            Item { below: !lock.enabled, ..item(tr("Lock with a PIN or password"), Some(help), control) },
             item(
                 tr("Lock after"),
                 Some(tr(
@@ -671,7 +676,7 @@ fn groups<'a>(app: &'a App, state: &'a SettingsState, which: SettingsSection) ->
 fn group_card<'a>(shown: Group<'a>, stacked: bool, palette: &Palette) -> Element<'a, Message> {
     let mut rows = column![].spacing(MD);
     for item in shown.items {
-        rows = rows.push(form_row(item.label, item.help, item.control, stacked, palette));
+        rows = rows.push(form_row(item.label, item.help, item.control, stacked || item.below, palette));
     }
     if let Some(note) = shown.note {
         rows = rows.push(super::wrapped_label(note, palette.fg_dim));

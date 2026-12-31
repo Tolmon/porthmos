@@ -295,6 +295,11 @@ fn result_panel<'a>(view: &'a RunView, palette: &Palette) -> Element<'a, Message
     .into()
 }
 
+/// The empty page offers the same step, and its button is the one Primary.
+pub fn new_look(empty: bool) -> Look {
+    if empty { Look::Normal } else { Look::Primary }
+}
+
 pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
     let palette = app.palette();
     let import = Some(Message::ActionRequested(Action::ImportSnippets));
@@ -303,7 +308,7 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
     vec![
         text_button(&tr("Import\u{2026}"), import, Look::Normal, palette),
         text_button(&tr("Export\u{2026}"), export, Look::Normal, palette),
-        text_button(&tr("New snippet\u{2026}"), new, Look::Primary, palette),
+        text_button(&tr("New snippet\u{2026}"), new, new_look(app.snippets().rows.is_empty()), palette),
     ]
 }
 

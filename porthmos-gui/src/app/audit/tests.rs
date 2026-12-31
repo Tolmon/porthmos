@@ -57,7 +57,7 @@ fn the_page_filters_by_result_and_copies_what_is_shown() {
     assert_eq!(harness.app.audit().shown().count(), 1);
     let text = harness.app.audit().shown_text();
     assert_eq!(text.lines().count(), 1);
-    assert!(text.contains("boom") && text.contains("run_command"), "{text}");
+    assert!(text.contains("boom") && text.contains("Run command"), "{text}");
 }
 
 #[test]

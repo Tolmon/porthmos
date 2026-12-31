@@ -43,3 +43,9 @@ fn groups_after_a_collapsed_group_do_not_confuse_the_heading() {
 
     assert!(starts_ungrouped_section(&rows, 2));
 }
+
+#[test]
+fn the_list_stands_above_the_page_when_both_cannot_be_whole_side_by_side() {
+    assert!(stacks(394.0));
+    assert!(!stacks(628.0));
+}

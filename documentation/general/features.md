@@ -375,7 +375,8 @@ Settings under Agent > Privacy, for all connections or for one; see
 ## Audit log
 
 The Audit view lists, in columns, what the agent did and what you changed on
-servers. It can be filtered by connection, by who did it and by result, copied
+servers, with actions named in words (in a narrow window each entry's parts
+stand under each other). It can be filtered by connection, by who did it and by result, copied
 as text, and by default shows each call once, on the row that says how it
 ended; "Show every step" lists the asked and approved rows too. It records
 snippet runs, process, service, container and Docker actions, SSH key changes,
