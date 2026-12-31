@@ -1,15 +1,16 @@
 use std::{sync::Arc, time::Duration};
 
-use porthmos_core::{Severity, i18n};
+use porthmos_ca::CaKey;
+use porthmos_core::{Passphrase, Severity, i18n};
 use porthmos_exec::Exec;
 use porthmos_kernel::{Context, Envelope, Feature, FeatureId, Trail, tasks::Scope};
 use porthmos_protocol::Target;
 use porthmos_ssh::{ConnectOptions, test_certificate_login};
 
 use crate::{
-    CaCommand, CaState, Done, HandedCertificate, ID, TrustRequest,
-    store::{Holder, Store, own_user},
-    trust::{Trust, TrustError, key_line, trust_server},
+    CaCommand, CaState, Done, HandedCertificate, ID, Revocation, ServerResult, TrustRequest,
+    store::{Holder, Server, Store, own_user},
+    trust::{Trust, TrustError, key_line, revoke_server, trust_server},
 };
 
 /// The test certificate is used at once.
@@ -21,14 +22,26 @@ pub struct CaFeature {
     busy: bool,
     problem: Option<String>,
     handed: Option<HandedCertificate>,
+    revocation: Option<Revocation>,
+}
+
+/// An open connection to a server.
+struct Link {
+    exec: Arc<dyn Exec>,
+    target: Target,
+    trail: Trail,
 }
 
 impl CaFeature {
     pub fn new(paths: &porthmos_core::Paths) -> Self {
-        Self { store: Store::new(&paths.config_dir, &paths.state_dir), busy: false, problem: None, handed: None }
+        let store = Store::new(&paths.config_dir, &paths.state_dir);
+        Self { store, busy: false, problem: None, handed: None, revocation: None }
     }
 
     fn publish(&self, context: &Context<'_>) {
+        // shortcut: an unreadable record shows as empty here; issuing and revoking report it.
+        let mut servers: Vec<String> = self.store.servers().unwrap_or_default().iter().map(label).collect();
+        servers.dedup();
         let state = CaState {
             public_key: self.store.public_key(),
             certificate: self.store.current_certificate(),
@@ -36,6 +49,9 @@ impl CaFeature {
             certificate_file: self.store.certificate().display().to_string(),
             handed: self.handed.clone(),
             busy: self.busy,
+            revoked: self.store.revoked().unwrap_or_default(),
+            servers,
+            revocation: self.revocation.clone(),
             problem: self.problem.clone(),
         };
         context.emit(ID, state);
@@ -53,19 +69,54 @@ impl CaFeature {
         self.publish(context);
     }
 
+    /// The open SSH connection to a server, if there is one.
+    fn link(context: &Context<'_>, connection: &str) -> Option<Link> {
+        let id = context.usable_session_for(connection)?;
+        context.session(id).filter(|session| !session.container)?;
+        let exec = context.capability::<Arc<dyn Exec>>(id)?;
+        let target = context.capability::<Target>(id)?;
+        Some(Link { exec, target, trail: context.trail(id) })
+    }
+
     fn trust(&mut self, context: &Context<'_>, request: TrustRequest) {
-        let session = context.usable_session_for(&request.connection);
-        let server = session.filter(|&id| context.session(id).is_some_and(|session| !session.container));
-        let found = server
-            .and_then(|id| Some((id, context.capability::<Arc<dyn Exec>>(id)?, context.capability::<Target>(id)?)));
-        let Some((session, exec, target)) = found else {
+        let Some(link) = Self::link(context, &request.connection) else {
             self.problem = Some(i18n::text_with("ca.not_connected", &[("name", &request.connection)]));
             return self.publish(context);
         };
-        let trail = context.trail(session);
         let store = self.store.clone();
-        self.start(context, trust(store, exec, target, request, trail));
+        self.start(context, trust(store, link, request));
     }
+
+    fn revoke(&mut self, context: &Context<'_>, passphrase: Passphrase, user: String, device: Option<String>) {
+        let servers = match self.store.servers() {
+            Ok(servers) => servers,
+            Err(error) => {
+                self.problem = Some(format!("{error:#}"));
+                return self.publish(context);
+            }
+        };
+        // One push per server: the list is for all its accounts.
+        let mut seen = Vec::new();
+        let links = servers.into_iter().filter(|server| {
+            let key = (server.connection.clone(), server.host.clone(), server.port);
+            let new = !seen.contains(&key);
+            seen.push(key);
+            new
+        });
+        let links: Vec<_> = links
+            .map(|server| {
+                let link = Self::link(context, &server.connection)
+                    .filter(|link| link.target.host == server.host && link.target.port == server.port);
+                (server, link)
+            })
+            .collect();
+        let store = self.store.clone();
+        self.start(context, revoke(store, passphrase, user, device, links));
+    }
+}
+
+fn label(server: &Server) -> String {
+    format!("{} ({})", server.connection, server.host)
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> Result<T, String> {
@@ -93,36 +144,65 @@ fn test_target(target: Target, account: &str, store: &Store) -> porthmos_ssh::Ta
     porthmos_ssh::Target { name, host, port, username: account.to_string(), password: None, options }
 }
 
-async fn trust(
-    store: Store, exec: Arc<dyn Exec>, target: Target, request: TrustRequest, trail: Trail,
-) -> Result<Done, String> {
+/// Signs the certificate of one test login as `user`, for this desktop's key, and returns the CA's public key. A
+/// revoked user can still be named: the serial is new and the certificate never leaves this computer.
+fn test_certificate(store: &Store, ca: &CaKey, user: String) -> anyhow::Result<String> {
+    let holder = Holder { public_key: Some(store.device_public_key()?), user, device: "trust-test".into() };
+    // Roles open no account; the CA wants one.
+    store.sign(ca, &holder, &["viewer".into()], TEST_LIFETIME, Some(&store.test_certificate()))?;
+    Ok(ca.public_key()?)
+}
+
+async fn test_login(target: porthmos_ssh::Target) -> Result<(), String> {
+    let options = ConnectOptions { known_hosts: None, use_agent: false };
+    test_certificate_login(&target, &mut Silent, &options).await.map_err(|error| error.to_string())
+}
+
+fn remove_test_certificate(store: &Store) {
+    if let Err(error) = std::fs::remove_file(store.test_certificate()) {
+        tracing::warn!("can't remove the test certificate: {error}");
+    }
+}
+
+async fn trust(store: Store, link: Link, request: TrustRequest) -> Result<Done, String> {
     let TrustRequest { connection, account, users, recovery_key, passphrase } = request;
+    let Link { exec, target, trail } = link;
     let me = own_user();
     // The test logs in as one of the listed users: the owner when they are one.
     let user = if users.contains(&me) { me.clone() } else { users.first().cloned().unwrap_or_default() };
+    let server = Server {
+        connection: connection.clone(),
+        host: target.host.clone(),
+        port: target.port,
+        account: account.clone(),
+        user: user.clone(),
+    };
     let signer = store.clone();
     // Signed before the server is touched, so a wrong passphrase or a full disk changes nothing there.
-    let ca_key = blocking(move || {
+    let (ca_key, serials) = blocking(move || {
         let ca = signer.unlock(passphrase.as_str())?;
-        let public_key = ca.public_key()?;
         signer.name_current_certificate(&ca)?;
-        let holder = Holder { public_key: Some(signer.device_public_key()?), user, device: "trust-test".into() };
-        // Roles open no account; the CA wants one.
-        signer.issue(&ca, &holder, &["viewer".into()], TEST_LIFETIME, Some(&signer.test_certificate()))?;
-        Ok(public_key)
+        // A server set up now refuses what was revoked before.
+        let serials = signer.revoked_serials()?;
+        Ok((test_certificate(&signer, &ca, user)?, serials))
     })
     .await?;
     let ca_key = key_line(&ca_key).ok_or_else(|| i18n::text("ca.bad_key"))?;
     let recovery_key = key_line(&recovery_key).ok_or_else(|| i18n::text("ca.bad_key"))?;
-    let server = Trust { ca_key: &ca_key, recovery_key: &recovery_key, account: &account, users: &users, me: &me };
-    let target = test_target(target, &account, &store);
-    let options = ConnectOptions { known_hosts: None, use_agent: false };
-    let outcome = trust_server(exec.as_ref(), &server, async {
-        test_certificate_login(&target, &mut Silent, &options).await.map_err(|error| error.to_string())
-    })
-    .await;
-    if let Err(error) = std::fs::remove_file(store.test_certificate()) {
-        tracing::warn!("can't remove the test certificate: {error}");
+    let trust = Trust {
+        ca_key: &ca_key,
+        recovery_key: &recovery_key,
+        account: &account,
+        users: &users,
+        me: &me,
+        serials: &serials,
+    };
+    let outcome = trust_server(exec.as_ref(), &trust, test_login(test_target(target, &account, &store))).await;
+    remove_test_certificate(&store);
+    // Listed when the server trusts the authority now, or may still: revocations are sent to the listed ones.
+    if matches!(outcome, Ok(_) | Err(TrustError::NotUndone(_))) {
+        let remembering = store.clone();
+        blocking(move || remembering.remember_server(&server)).await?;
     }
     trail("ssh_ca.trust", outcome.is_ok(), &format!("account={account} users={}", users.join(",")));
     match outcome {
@@ -133,13 +213,59 @@ async fn trust(
                 notice.push(' ');
                 notice.push_str(&i18n::text_with("ca.moved", &[("accounts", &accounts), ("user", &me)]));
             }
-            Ok(Done { notice, handed: None })
+            Ok(Done { notice, handed: None, revocation: None })
         }
-        Err(TrustError::OtherAuthority) => Err(i18n::text("ca.other_authority")),
-        Err(TrustError::Pending) => Err(i18n::text("ca.pending")),
-        Err(TrustError::Undone(why)) => Err(i18n::text_with("ca.undone", &[("why", &why)])),
-        Err(TrustError::NotUndone(why)) => Err(i18n::text_with("ca.not_undone", &[("why", &why)])),
+        Err(error) => Err(explain(error)),
     }
+}
+
+fn explain(error: TrustError) -> String {
+    match error {
+        TrustError::OtherAuthority => i18n::text("ca.other_authority"),
+        TrustError::Pending => i18n::text("ca.pending"),
+        TrustError::NotTrusted => i18n::text("ca.not_trusted"),
+        TrustError::Undone(why) => i18n::text_with("ca.undone", &[("why", &why)]),
+        TrustError::NotUndone(why) => i18n::text_with("ca.not_undone", &[("why", &why)]),
+    }
+}
+
+/// Records the revocation, which stops issuing at once, then tells each server in turn.
+async fn revoke(
+    store: Store, passphrase: Passphrase, user: String, device: Option<String>, links: Vec<(Server, Option<Link>)>,
+) -> Result<Done, String> {
+    let who = device.as_ref().map_or_else(|| user.clone(), |device| format!("{user}/{device}"));
+    let signer = store.clone();
+    let (ca, serials) = blocking(move || {
+        // The passphrase first: a wrong one records nothing.
+        let ca = signer.unlock(passphrase.as_str())?;
+        signer.revoke(&user, device.as_deref())?;
+        Ok((Arc::new(ca), signer.revoked_serials()?))
+    })
+    .await?;
+    let mut servers = Vec::new();
+    for (server, link) in links {
+        let problem = match link {
+            None => Some(i18n::text_with("ca.not_connected", &[("name", &server.connection)])),
+            Some(link) => revoke_on(&store, &ca, &server, link, &serials).await.err(),
+        };
+        servers.push(ServerResult { server: label(&server), problem });
+    }
+    let reached = servers.iter().filter(|server| server.problem.is_none()).count().to_string();
+    let total = servers.len().to_string();
+    let notice = i18n::text_with("ca.revoked", &[("name", &who), ("reached", &reached), ("total", &total)]);
+    Ok(Done { notice, handed: None, revocation: Some(Revocation { who, servers }) })
+}
+
+async fn revoke_on(store: &Store, ca: &Arc<CaKey>, server: &Server, link: Link, serials: &[u64]) -> Result<(), String> {
+    let Link { exec, target, trail } = link;
+    let (signer, ca, user) = (store.clone(), ca.clone(), server.user.clone());
+    let ca_key = blocking(move || test_certificate(&signer, &ca, user)).await?;
+    let ca_key = key_line(&ca_key).ok_or_else(|| i18n::text("ca.bad_key"))?;
+    let login = test_login(test_target(target, &server.account, store));
+    let outcome = revoke_server(exec.as_ref(), &ca_key, serials, login).await;
+    remove_test_certificate(store);
+    trail("ssh_ca.revoke", outcome.is_ok(), &format!("serials={}", serials.len()));
+    outcome.map_err(explain)
 }
 
 impl Feature for CaFeature {
@@ -160,7 +286,13 @@ impl Feature for CaFeature {
             match result {
                 Ok(done) => {
                     self.handed = done.handed;
-                    context.info(done.notice);
+                    let missed = done.revocation.iter().flat_map(|r| &r.servers).any(|s| s.problem.is_some());
+                    self.revocation = done.revocation.or(self.revocation.take());
+                    if missed {
+                        context.report(Severity::Warning, done.notice);
+                    } else {
+                        context.info(done.notice);
+                    }
                 }
                 Err(problem) => {
                     // The problem may quote the server, so only that there is one is reported.
@@ -177,7 +309,7 @@ impl Feature for CaFeature {
         match command {
             CaCommand::Create { passphrase } => self.start(context, async move {
                 blocking(move || store.create(passphrase.as_str())).await?;
-                Ok(Done { notice: i18n::text("ca.created"), handed: None })
+                Ok(Done { notice: i18n::text("ca.created"), handed: None, revocation: None })
             }),
             CaCommand::Issue { passphrase, holder, roles, hours } => self.start(context, async move {
                 let lifetime = Duration::from_secs(hours.saturating_mul(3600));
@@ -190,11 +322,12 @@ impl Feature for CaFeature {
                     let handed = holder
                         .public_key
                         .map(|_| HandedCertificate { user: holder.user, certificate: issued.certificate });
-                    Ok(Done { notice, handed })
+                    Ok(Done { notice, handed, revocation: None })
                 })
                 .await
             }),
             CaCommand::Trust(request) => self.trust(context, *request),
+            CaCommand::Revoke { passphrase, user, device } => self.revoke(context, passphrase, user, device),
             CaCommand::Finished(_) => {}
         }
     }

@@ -47,7 +47,7 @@ fn lines(exec: &FakeExec) -> Vec<String> {
 
 async fn run(exec: &FakeExec, login: Result<(), String>) -> Result<Vec<String>, TrustError> {
     let users = vec!["anna".to_string()];
-    let trust = Trust { ca_key: CA, recovery_key: CA, account: "deploy", users: &users, me: "owner" };
+    let trust = Trust { ca_key: CA, recovery_key: CA, account: "deploy", users: &users, me: "owner", serials: &[] };
     trust_server(exec, &trust, async { login }).await
 }
 
@@ -111,7 +111,7 @@ async fn a_link_dropped_before_the_test_leaves_the_server_to_undo() {
     let exec = server("");
     let link = Dropping { inner: exec.clone(), dropped: false.into() };
     let users = vec!["anna".to_string()];
-    let trust = Trust { ca_key: CA, recovery_key: CA, account: "deploy", users: &users, me: "owner" };
+    let trust = Trust { ca_key: CA, recovery_key: CA, account: "deploy", users: &users, me: "owner", serials: &[] };
     let outcome = trust_server(&link, &trust, async {
         link.dropped.store(true, Ordering::SeqCst);
         Err("connection lost".to_string())
@@ -151,7 +151,8 @@ fn only_a_plain_public_key_and_account_reach_the_server() {
 async fn an_account_that_would_reach_the_shell_runs_nothing() {
     let exec = server("");
     let users = vec!["anna".to_string()];
-    let trust = Trust { ca_key: CA, recovery_key: CA, account: "x\"; reboot", users: &users, me: "owner" };
+    let trust =
+        Trust { ca_key: CA, recovery_key: CA, account: "x\"; reboot", users: &users, me: "owner", serials: &[] };
     assert!(trust_server(exec.as_ref(), &trust, async { Ok(()) }).await.is_err());
     assert!(exec.calls().is_empty());
 }
@@ -166,7 +167,7 @@ fn accounts_that_listed_roles_go_to_the_owner_and_others_are_left_alone() {
         std::fs::write(principals.join(account), listed).unwrap();
     }
     let users = vec!["bob".to_string()];
-    let trust = Trust { ca_key: CA, recovery_key: CA, account: "bob", users: &users, me: "owner" };
+    let trust = Trust { ca_key: CA, recovery_key: CA, account: "bob", users: &users, me: "owner", serials: &[] };
     let script = write_inputs(&trust).replace(INPUTS, dir.path().to_str().unwrap()).replace(" /etc/porthmos ", " ");
     let output = std::process::Command::new("sh").args(["-c", &script]).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -175,4 +176,69 @@ fn accounts_that_listed_roles_go_to_the_owner_and_others_are_left_alone() {
     assert_eq!(listed("root"), "porthmos-user:owner\n");
     assert_eq!(listed("anna"), "porthmos-user:anna\n");
     assert_eq!(listed("bob"), "porthmos-user:bob\n");
+}
+
+#[tokio::test]
+async fn revoking_adds_the_serials_under_the_timer_and_tests_a_login() {
+    let exec = server("trusted\n");
+    assert_eq!(revoke_server(exec.as_ref(), CA, &[3, 7], async { Ok(()) }).await, Ok(()));
+    let lines = lines(&exec);
+    let added = lines.iter().position(|line| line.contains("'3' '7'")).unwrap();
+    assert!(armed(&lines) < added);
+    assert_eq!(lines.last().unwrap(), &disarm_undo());
+
+    let exec = server("trusted\n");
+    let outcome = revoke_server(exec.as_ref(), CA, &[3], async { Err("refused".into()) }).await;
+    assert_eq!(outcome, Err(TrustError::Undone("refused".into())));
+}
+
+#[tokio::test]
+async fn a_server_that_does_not_trust_the_authority_gets_no_revocation() {
+    let exec = server("");
+    assert_eq!(revoke_server(exec.as_ref(), CA, &[3], async { Ok(()) }).await, Err(TrustError::NotTrusted));
+    assert_eq!(lines(&exec).len(), 1);
+}
+
+#[cfg(unix)]
+fn sh(script: &str) {
+    let output = std::process::Command::new("sh").args(["-c", script]).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[cfg(unix)]
+#[test]
+fn serials_are_added_to_the_servers_list_and_none_is_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("revoked");
+    // No newline at the end, as an editor can leave it.
+    std::fs::write(&list, "5\n9").unwrap();
+    sh(&format!("set -e; i={}\n{}", dir.path().display(), add_revoked(&[9, 12])));
+    let mut listed: Vec<String> = std::fs::read_to_string(&list).unwrap().lines().map(String::from).collect();
+    listed.sort();
+    assert_eq!(listed, ["12", "5", "9"]);
+    assert_eq!(add_revoked(&[]), "");
+}
+
+/// Runs the undo of a trusted server in a scratch directory, with `sshd` and `systemctl` left out.
+#[cfg(unix)]
+#[test]
+fn the_undo_restores_the_sshd_settings_and_the_list_they_name_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_str().unwrap();
+    let list = format!("{root}/list");
+    let before = format!("# Porthmos certificate authority\nRevokedKeys {list}\n");
+    let script = arm_undo(true).unwrap();
+    let body = script.split_once("<<'PORTHMOS_UNDO'\n").unwrap().1.split_once("\nPORTHMOS_UNDO").unwrap().0;
+    let body = body
+        .replace("/usr/sbin/sshd -t", "true")
+        .replace("! systemctl is-active -q ssh", "true")
+        .replace(CONFIG, &format!("{root}/conf"))
+        .replace(APPLIED_CONF, &format!("{root}/conf.before"))
+        .replace(SSHD_FILES, &format!("{root}/sshd"))
+        .replace("/etc/porthmos/", &format!("{root}/"));
+    std::fs::write(format!("{root}/conf"), "changed\n").unwrap();
+    std::fs::write(format!("{root}/conf.before"), &before).unwrap();
+    sh(&body);
+    assert_eq!(std::fs::read_to_string(format!("{root}/conf")).unwrap(), before);
+    assert!(std::path::Path::new(&list).exists(), "sshd would refuse every key");
 }

@@ -61,6 +61,9 @@ impl Certificates {
             };
             draft.connection = connection;
         }
+        if kind == Kind::Revoke {
+            draft.servers = self.state.servers.clone();
+        }
         self.draft = Some(draft);
         shell.modal(Modal);
     }
@@ -94,6 +97,8 @@ impl FeatureView for Certificates {
                     draft.apply(change);
                 }
             }
+            // Enter must not revoke: it cannot be taken back.
+            Message::Submit if self.draft.as_ref().is_some_and(|draft| draft.kind == Kind::Revoke) => {}
             Message::Submit => shell.accept_modal(),
             Message::Copy(text) => return iced::clipboard::write(text),
         }
@@ -133,13 +138,14 @@ impl FeatureView for Certificates {
             Kind::Issue => (tr("Issue certificate"), tr("Issue")),
             Kind::Trust => (tr("Trust on a server"), tr("Trust")),
             Kind::Use => (tr("Use for connection"), tr("Use")),
+            Kind::Revoke => (tr("Revoke certificates"), tr("Revoke")),
         };
         Some(ModalContent {
             title,
             body: view::dialog(draft, palette),
             accept,
             cancel: tr("Cancel"),
-            cautious: false,
+            cautious: draft.kind == Kind::Revoke,
             width: DIALOG_WIDTH,
         })
     }

@@ -18,7 +18,7 @@ use std::{
 use porthmos_exec::{Exec, Privilege};
 use porthmos_feature_ca::{
     store::{Holder, Store, own_user},
-    trust::{Trust, TrustError, key_line, trust_server},
+    trust::{Trust, TrustError, key_line, revoke_server, trust_server},
 };
 use porthmos_ssh::{Answer, ConnectOptions, Prompter, Question, SshExec, Target, connect, test_certificate_login};
 use porthmos_vfs::async_trait;
@@ -89,6 +89,13 @@ impl Exec for Dropping {
     }
 }
 
+async fn sh(exec: &dyn Exec, script: &str) -> String {
+    let command = porthmos_exec::Command::shell(script).privilege(Privilege::Root);
+    let output = exec.run(&command).await.unwrap();
+    assert_eq!(output.status, Some(0), "{script}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
 async fn trusted(exec: &dyn Exec) -> bool {
     let command =
         porthmos_exec::Command::shell("/usr/sbin/sshd -T | grep -qx 'trustedusercakeys /etc/ssh/porthmos/ca.pub'")
@@ -111,7 +118,8 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     assert!(keygen.unwrap().success());
     let recovery_line = key_line(&std::fs::read_to_string(recovery.with_extension("pub")).unwrap()).unwrap();
     let authorize = porthmos_exec::Command::shell(format!(
-        "install -d -m 700 /root/.ssh && echo '{recovery_line}' > /root/.ssh/authorized_keys && \
+        "echo 'PerSourcePenalties no' > /etc/ssh/sshd_config.d/00-check.conf && systemctl reload ssh && \
+         install -d -m 700 /root/.ssh && echo '{recovery_line}' > /root/.ssh/authorized_keys && \
          chmod 600 /root/.ssh/authorized_keys"
     ))
     .privilege(Privilege::Root);
@@ -124,7 +132,14 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     let roles = vec!["operator".to_string()];
     let me = own_user();
     let users = vec![me.clone()];
-    let trust = Trust { ca_key: &ca_line, recovery_key: &recovery_line, account: "porthmos", users: &users, me: &me };
+    let trust = Trust {
+        ca_key: &ca_line,
+        recovery_key: &recovery_line,
+        account: "porthmos",
+        users: &users,
+        me: &me,
+        serials: &[],
+    };
     let test_login = |certificate: PathBuf| {
         let target = machine.target("porthmos", store.device_key(), Some(certificate));
         let options = machine.options();
@@ -248,4 +263,61 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     assert!(!machine.ssh("anna", &bob_key, Some(&bob)), "bob logged in to anna's account");
     assert!(!machine.ssh("anna", &store.device_key(), Some(&store.certificate())), "nor does the owner");
     assert!(machine.ssh("root", &recovery, None), "the recovery key still works");
+
+    // Revoking anna. A test that fails takes back the input, and the list sshd reads keeps the serial.
+    let owner_works = || machine.ssh("root", &store.device_key(), Some(&store.certificate()));
+    let annas_works = || machine.ssh("anna", &anna_key, Some(&anna));
+    assert!(annas_works());
+    store.revoke("anna", None).unwrap();
+    let serials = store.revoked_serials().unwrap();
+    assert!(!serials.is_empty());
+    let outcome = revoke_server(&exec, &ca_line, &serials, async { Err("test refused".to_string()) }).await;
+    assert_eq!(outcome, Err(TrustError::Undone("test refused".into())));
+    assert!(!annas_works(), "a serial once on the list stays there");
+    assert!(machine.ssh("root", &recovery, None) && owner_works());
+    let test = async { owner_works().then_some(()).ok_or_else(|| "the owner was refused".to_string()) };
+    assert_eq!(revoke_server(&exec, &ca_line, &serials, test).await, Ok(()));
+    assert!(!annas_works());
+    assert!(machine.ssh("root", &recovery, None) && owner_works());
+    sh(&exec, &format!("grep -qx {} /etc/porthmos/ssh-ca/revoked", serials[0])).await;
+
+    // A server as version 2 left it: no revocation list. A failed change puts exactly that back.
+    let conf = "/etc/ssh/sshd_config.d/50-porthmos-ca.conf";
+    sh(&exec, &format!("sed -i /^RevokedKeys/d {conf} && rm /etc/ssh/porthmos-revoked && systemctl reload ssh")).await;
+    let before = sh(&exec, &format!("cat {conf}")).await;
+    let again = Trust { account: "anna", users: &annas, serials: &serials, ..trust };
+    let outcome = trust_server(&exec, &again, async { Err("test refused".to_string()) }).await;
+    assert_eq!(outcome, Err(TrustError::Undone("test refused".into())));
+    assert_eq!(sh(&exec, &format!("cat {conf}")).await, before);
+    assert!(machine.ssh("root", &recovery, None) && owner_works());
+
+    // The same when the link is lost and the server's timer does the undoing.
+    let lost = connect(&admin, &mut TrustNewHost, &machine.options()).await.unwrap();
+    let lost = Dropping { inner: SshExec::new(Arc::new(lost)), dropped: AtomicBool::new(false) };
+    let outcome = trust_server(&lost, &again, async {
+        lost.dropped.store(true, Ordering::SeqCst);
+        Err("connection lost".to_string())
+    })
+    .await;
+    assert!(matches!(outcome, Err(TrustError::NotUndone(_))), "{outcome:?}");
+    assert_ne!(sh(&exec, &format!("cat {conf}")).await, before);
+    sh(&exec, "systemctl start porthmos-ssh-ca-undo.service && sleep 20 && systemctl stop porthmos-ssh-ca-undo.timer")
+        .await;
+    assert_eq!(sh(&exec, &format!("cat {conf}")).await, before);
+    assert!(machine.ssh("root", &recovery, None) && owner_works());
+
+    // Trusting again sends what was revoked before.
+    let test = async { machine.ssh("root", &recovery, None).then_some(()).ok_or_else(|| "locked out".to_string()) };
+    assert_eq!(trust_server(&exec, &again, test).await, Ok(Vec::new()));
+    assert!(!annas_works());
+
+    // The list goes missing during a change: the undo restores settings that name it, so it makes an empty one.
+    let outcome = trust_server(&exec, &again, async {
+        sh(&exec, "rm /etc/ssh/porthmos-revoked").await;
+        Err("test refused".to_string())
+    })
+    .await;
+    assert_eq!(outcome, Err(TrustError::Undone("test refused".into())));
+    assert!(machine.ssh("root", &recovery, None), "the recovery key is locked out");
+    assert!(owner_works());
 }

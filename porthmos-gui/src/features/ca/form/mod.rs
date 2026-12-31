@@ -14,6 +14,7 @@ pub enum Kind {
     Create,
     Issue,
     Trust,
+    Revoke,
     /// Set the certificate's two files on a saved connection; only `connections` and `connection` are used.
     Use,
 }
@@ -49,6 +50,8 @@ pub struct Draft {
     pub user: String,
     pub device: String,
     pub users: String,
+    /// Where a revocation is sent, to show before it is.
+    pub servers: Vec<String>,
     pub error: Option<String>,
 }
 
@@ -65,9 +68,11 @@ impl Draft {
             account: String::new(),
             recovery_key: String::new(),
             public_key: String::new(),
-            user: own_user(),
-            device: own_device(),
+            // Who to revoke is typed, never filled in.
+            user: if kind == Kind::Revoke { String::new() } else { own_user() },
+            device: if kind == Kind::Revoke { String::new() } else { own_device() },
             users: own_user(),
+            servers: Vec::new(),
             error: None,
         }
     }
@@ -103,6 +108,17 @@ impl Draft {
         }
         if passphrase.as_str().is_empty() {
             return Err(i18n::text("gui.ca.no_passphrase"));
+        }
+        if self.kind == Kind::Revoke {
+            let (user, device) = (self.user.trim().to_string(), self.device.trim());
+            let device = (!device.is_empty()).then(|| device.to_string());
+            if !valid_name(&user) || device.as_deref().is_some_and(|device| !valid_name(device)) {
+                return Err(i18n::text("gui.ca.bad_name"));
+            }
+            if user == own_user() && device.as_deref().is_none_or(|device| device == own_device()) {
+                return Err(i18n::text("gui.ca.revoke_self"));
+            }
+            return Ok(CaCommand::Revoke { passphrase, user, device });
         }
         if self.kind == Kind::Issue {
             let roles = parse_roles(&self.roles).ok_or_else(|| i18n::text("gui.ca.bad_roles"))?;

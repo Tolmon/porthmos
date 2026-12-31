@@ -77,6 +77,32 @@ impl Holder {
     }
 }
 
+/// One account of a server that trusts the authority.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Server {
+    /// The connection it was set up over, and where that connection led.
+    pub connection: String,
+    pub host: String,
+    pub port: u16,
+    pub account: String,
+    /// A user listed for the account, whom a test login names.
+    pub user: String,
+}
+
+impl Server {
+    fn line(&self) -> String {
+        let Self { connection, host, port, account, user } = self;
+        let plain = |text: &str| text.replace(['\t', '\n', '\r'], " ");
+        format!("{}\t{}\t{port}\t{account}\t{user}\n", plain(connection), plain(host))
+    }
+
+    fn parse(line: &str) -> Option<Self> {
+        let mut fields = line.split('\t');
+        let mut next = || fields.next().map(String::from);
+        Some(Self { connection: next()?, host: next()?, port: next()?.parse().ok()?, account: next()?, user: next()? })
+    }
+}
+
 impl Store {
     pub fn new(config_dir: &Path, state_dir: &Path) -> Self {
         Self { ca_dir: config_dir.join("ca"), device_dir: state_dir.join("ca") }
@@ -88,6 +114,71 @@ impl Store {
 
     pub fn issued_log(&self) -> PathBuf {
         self.ca_dir.join("issued.log")
+    }
+
+    fn revoked_log(&self) -> PathBuf {
+        self.ca_dir.join("revoked.log")
+    }
+
+    fn servers_file(&self) -> PathBuf {
+        self.ca_dir.join("servers")
+    }
+
+    /// The revoked users (`anna`) and devices (`bob/laptop`), sorted.
+    pub fn revoked(&self) -> Result<Vec<String>> {
+        let mut entries: Vec<String> = read_or_empty(&self.revoked_log())?.lines().map(String::from).collect();
+        entries.sort();
+        entries.dedup();
+        Ok(entries)
+    }
+
+    /// Records that `user`, or only their `device`, gets no more certificates. There is no way back: a serial on a
+    /// server's list stays there, so they return under another name.
+    pub fn revoke(&self, user: &str, device: Option<&str>) -> Result<()> {
+        if !valid_name(user) || device.is_some_and(|device| !valid_name(device)) {
+            bail!("users and devices are plain names");
+        }
+        // It would end the owner's certificate logins, and with them the test of every later change.
+        if user == own_user() && device.is_none_or(|device| device == own_device()) {
+            bail!("this computer's own user cannot be revoked from it");
+        }
+        private_dir(&self.ca_dir)?;
+        let entry = device.map_or_else(|| user.to_string(), |device| format!("{user}/{device}"));
+        append(&self.revoked_log(), &format!("{entry}\n")).context("can't record the revocation")
+    }
+
+    /// The serials of every certificate issued to a revoked user or device, expired ones too: a server's clock can
+    /// be behind.
+    pub fn revoked_serials(&self) -> Result<Vec<u64>> {
+        let revoked = self.revoked()?;
+        if revoked.is_empty() {
+            return Ok(Vec::new());
+        }
+        let issued = read_or_empty(&self.issued_log())?;
+        let serials = issued.lines().filter_map(|line| {
+            // The last of each: a line cut short by a crash has the next one appended to it.
+            let field = |name| line.split(' ').rev().find_map(|field: &str| field.strip_prefix(name));
+            let (user, device) = field("key_id=user:")?.split_once('/')?;
+            is_listed(&revoked, user, device).then(|| field("serial=")?.parse().ok())?
+        });
+        Ok(serials.collect())
+    }
+
+    /// The accounts the desktop has set up to trust the authority.
+    pub fn servers(&self) -> Result<Vec<Server>> {
+        Ok(read_or_empty(&self.servers_file())?.lines().filter_map(Server::parse).collect())
+    }
+
+    pub fn remember_server(&self, server: &Server) -> Result<()> {
+        let mut servers = self.servers()?;
+        servers.retain(|other| {
+            (&other.connection, &other.host, other.port, &other.account)
+                != (&server.connection, &server.host, server.port, &server.account)
+        });
+        servers.push(server.clone());
+        let text: String = servers.iter().map(Server::line).collect();
+        private_dir(&self.ca_dir)?;
+        write_atomic(&self.servers_file(), text.as_bytes(), PRIVATE_MODE).context("can't record the server")
     }
 
     pub fn device_key(&self) -> PathBuf {
@@ -173,9 +264,21 @@ impl Store {
         Ok(())
     }
 
+    /// [`Store::sign`] for anyone who is not revoked.
+    pub fn issue(
+        &self, ca: &CaKey, holder: &Holder, roles: &[String], lifetime: Duration, into: Option<&Path>,
+    ) -> Result<Issued> {
+        if is_listed(&self.revoked()?, &holder.user, &holder.device) {
+            bail!("{}/{} is revoked", holder.user, holder.device);
+        }
+        self.sign(ca, holder, roles, lifetime, into)
+    }
+
     /// Signs a certificate and writes it to `into`, if given. Its serial is in the log before the certificate
     /// leaves this function: one that cannot be logged is not handed out.
-    pub fn issue(
+    ///
+    /// Skips the revocation record: only for the test login of this desktop, whose key is nobody else's.
+    pub(crate) fn sign(
         &self, ca: &CaKey, holder: &Holder, roles: &[String], lifetime: Duration, into: Option<&Path>,
     ) -> Result<Issued> {
         let Holder { public_key, user, device } = holder;
@@ -199,27 +302,43 @@ impl Store {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let serial = issued.serial;
         let roles = roles.join(",");
-        self.log(&format!("{now} serial={serial} key_id=user:{user}/{device} roles={roles} expires={expires}\n"))
-            .context("can't log the serial")?;
+        append(
+            &self.issued_log(),
+            &format!("{now} serial={serial} key_id=user:{user}/{device} roles={roles} expires={expires}\n"),
+        )
+        .context("can't log the serial")?;
         tracing::info!(serial, %roles, expires, "issued an SSH certificate");
         if let Some(into) = into {
             write_atomic(into, issued.certificate.as_bytes(), PRIVATE_MODE).context("can't write the certificate")?;
         }
         Ok(issued)
     }
+}
 
-    fn log(&self, line: &str) -> io::Result<()> {
-        let mut options = OpenOptions::new();
-        options.append(true).create(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(PRIVATE_MODE);
-        }
-        let mut file = options.open(self.issued_log())?;
-        file.write_all(line.as_bytes())?;
-        file.sync_all()
+fn append(path: &Path, line: &str) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.append(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(PRIVATE_MODE);
     }
+    let mut file = options.open(path)?;
+    file.write_all(line.as_bytes())?;
+    file.sync_all()
+}
+
+/// A file not written yet is empty; one that cannot be read is an error, never "nothing is revoked".
+fn read_or_empty(path: &Path) -> Result<String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(error).with_context(|| format!("can't read {}", path.display())),
+    }
+}
+
+fn is_listed(revoked: &[String], user: &str, device: &str) -> bool {
+    revoked.iter().any(|entry| entry == user || entry.split_once('/') == Some((user, device)))
 }
 
 fn private_dir(dir: &Path) -> io::Result<()> {
