@@ -10,7 +10,6 @@ use porthmos_ui::spacing::{LG, MD, SM, XS};
 
 use super::history::{History, Outcome};
 use super::{BUNDLED, Chosen, Message, Plans};
-use crate::app::audit_field;
 use crate::theme::Palette;
 use crate::view::audit;
 use crate::view::button::{Look, compact_button, text_button};
@@ -336,7 +335,7 @@ fn past_title(name: &str) -> String {
 fn entry<'a>(record: &AuditRecord, palette: &Palette) -> Element<'a, Message> {
     let [when, who, _, action] = audit::columns(record);
     let line = format!("{when} \u{b7} {who} \u{b7} {action} \u{b7} {}", audit::outcome_text(record.outcome));
-    let summary = audit_field(record, "summary").to_string();
+    let summary = audit::summary_text(record);
     column![label(line, palette.fg_muted), wrapped_label(summary, palette.fg_dim)].into()
 }
 

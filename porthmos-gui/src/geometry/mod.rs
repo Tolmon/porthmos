@@ -23,6 +23,9 @@ pub const LIST_WIDTH: f32 = 290.0;
 pub const RESOURCE_WIDTH: f32 = 250.0;
 /// Below this window width the list blade closes, when a resource blade stands in for it.
 pub const LIST_FROM: f32 = 1280.0;
+/// Below this window width the blades are narrower, so the page beside them keeps its text whole.
+pub const NARROW_BELOW: f32 = 800.0;
+pub const BLADE_NARROW: f32 = 200.0;
 /// Below this window width the menu shows icons only.
 pub const MENU_WORDS_FROM: f32 = 1100.0;
 pub const GAP: f32 = 8.0;
@@ -70,8 +73,9 @@ pub fn frame(window: Size, blades: Blades, agent: bool, wanted: Option<f32>) -> 
         return Frame { menu: 0.0, list: 0.0, resource: 0.0, workspace: Rectangle::with_size(Size::ZERO), agent: 0.0 };
     }
     let menu = menu_width(window.width);
-    let list = if blades.list && !(blades.resource && window.width < LIST_FROM) { LIST_WIDTH } else { 0.0 };
-    let resource = if blades.resource { RESOURCE_WIDTH } else { 0.0 };
+    let narrow = |width: f32| if window.width < NARROW_BELOW { BLADE_NARROW } else { width };
+    let list = if blades.list && !(blades.resource && window.width < LIST_FROM) { narrow(LIST_WIDTH) } else { 0.0 };
+    let resource = if blades.resource { narrow(RESOURCE_WIDTH) } else { 0.0 };
     let side = menu + list + resource;
     let room = window.width - side - WORKSPACE_MIN_WIDTH - GAP;
     let agent = if agent && room >= PANEL_AGENT_MIN_WIDTH {

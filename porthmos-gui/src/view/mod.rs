@@ -63,7 +63,7 @@ use crate::panel::Panel;
 use crate::shortcuts::Action;
 use crate::theme::Palette;
 use crate::workspace::{HealthSection, Workspace};
-use spacing::{LG, MD, SM};
+use spacing::{LG, MD, SM, XS};
 
 #[cfg(test)]
 pub fn modal_overlay(app: &App) -> Option<Element<'_, Message>> {
@@ -173,7 +173,8 @@ fn crumbs<'a>(app: &App, title: String) -> Element<'a, Message> {
         }
         line = line.push(part);
     }
-    line.into()
+    // A long last part goes on another line rather than past the edge.
+    line.wrap().vertical_spacing(XS).into()
 }
 
 /// What stands above a page's body.

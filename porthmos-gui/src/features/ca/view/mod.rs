@@ -33,7 +33,8 @@ pub fn controls<'a>(state: &CaState, palette: &Palette) -> Vec<Element<'a, Messa
         text_button(&title, press, look, palette)
     };
     if state.public_key.is_none() {
-        return vec![button(tr("Create certificate authority\u{2026}"), Kind::Create, Look::Primary)];
+        // The empty page's own button is the one Primary.
+        return vec![button(tr("Create certificate authority\u{2026}"), Kind::Create, Look::Normal)];
     }
     vec![
         button(tr("Issue certificate\u{2026}"), Kind::Issue, Look::Primary),

@@ -25,6 +25,8 @@ const SUMMARY_CELLS: usize = 100;
 const OUTCOME_WIDTH: f32 = 96.0;
 const DETAIL_INDENT: f32 = TIME_WIDTH + ACTOR_WIDTH + CONNECTION_WIDTH + 3.0 * SM;
 const FILTER_WIDTH: f32 = 220.0;
+/// Below this workspace width a row's parts stand under each other, so none is cut.
+const COLUMNS_FROM: f32 = 720.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Filter(pub Option<String>);
@@ -55,6 +57,58 @@ pub fn status_color(status: &AuditStatus, palette: &Palette) -> Color {
         AuditStatus::Intact { .. } => palette.fg_muted,
         _ => palette.err,
     }
+}
+
+/// The action in words. One this version does not know keeps its id.
+pub fn action_name(action: &str) -> String {
+    i18n::text_or(&format!("gui.audit.action.{}", action.replace('.', "_")), action)
+}
+
+/// The values of `a=1 b=two words c=3`, when the summary has exactly these keys in this order.
+fn values<'a, const N: usize>(summary: &'a str, keys: [&str; N]) -> Option<[&'a str; N]> {
+    let mut found = [""; N];
+    let mut rest = summary.strip_prefix(keys.first()?)?.strip_prefix('=')?;
+    for (index, value) in found.iter_mut().enumerate() {
+        match keys.get(index + 1) {
+            Some(next) => (*value, rest) = rest.split_once(&format!(" {next}="))?,
+            None => *value = rest,
+        }
+    }
+    Some(found)
+}
+
+/// The summary in words where Porthmos wrote it as ids and `key=value`; commands and paths stay as they are.
+pub fn summary_text(record: &AuditRecord) -> String {
+    let summary = field(record, "summary");
+    let action = record.action.as_str();
+    let words = |key: &str, values: &[(&str, &str)]| i18n::text_with(&format!("gui.audit.summary.{key}"), values);
+    let said = match action {
+        "plan.approve" | "plan.apply" | "plan.revert" => values(summary, ["plan", "version", "blueprint"])
+            .map(|[_, version, blueprint]| words("plan", &[("blueprint", blueprint), ("version", version)])),
+        "ssh_ca.trust" => values(summary, ["account", "roles"])
+            .map(|[account, roles]| words("trust", &[("account", account), ("roles", &roles.replace(',', ", "))])),
+        "model_turn" => values(summary, ["provider", "model", "messages", "tools", "in", "out", "cached"])
+            .map(|[provider, model, messages, tools, input, output, cached]| {
+                let turn = [("provider", provider), ("model", model), ("messages", messages), ("tools", tools)];
+                let used = [("input", input), ("output", output), ("cached", cached)];
+                format!("{} \u{b7} {}", words("turn", &turn), words("tokens", &used))
+            })
+            .or_else(|| {
+                values(summary, ["provider", "model", "messages", "tools"]).map(|[provider, model, messages, tools]| {
+                    let turn = [("provider", provider), ("model", model), ("messages", messages), ("tools", tools)];
+                    words("turn", &turn)
+                })
+            }),
+        "result_review" => values(summary, ["tool", "bytes"])
+            .map(|[tool, bytes]| words("review", &[("tool", &action_name(tool)), ("bytes", bytes)])),
+        // The agent's calls start with the tool's id, which the Action column already names.
+        _ if matches!(record.actor, AuditActor::Agent(_)) => summary
+            .strip_prefix(action)
+            .and_then(|rest| rest.strip_prefix(' '))
+            .map(|rest| rest.strip_prefix("command: ").unwrap_or(rest).to_string()),
+        _ => None,
+    };
+    said.unwrap_or_else(|| summary.to_string())
 }
 
 pub fn outcome_text(outcome: AuditOutcome) -> String {
@@ -112,7 +166,7 @@ pub fn columns(record: &AuditRecord) -> [String; 4] {
     let mut parts = place.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>();
     parts.dedup();
     let place = parts.join(" \u{b7} ");
-    [when, who, place, record.action.clone()]
+    [when, who, place, action_name(&record.action)]
 }
 
 fn cell<'a>(text: String, width: Length, color: Color) -> Element<'a, Message> {
@@ -133,23 +187,37 @@ fn head<'a>(palette: &Palette) -> Element<'a, Message> {
     column_header(titles, palette)
 }
 
-fn entry<'a>(record: &AuditRecord, palette: &Palette) -> Element<'a, Message> {
+fn wrapped<'a>(content: impl Into<String>, color: Color) -> Element<'a, Message> {
+    wrapped_label(content, color).wrapping(iced::widget::text::Wrapping::WordOrGlyph).into()
+}
+
+fn entry<'a>(record: &AuditRecord, narrow: bool, palette: &Palette) -> Element<'a, Message> {
     let [when, who, place, action] = columns(record);
+    let full = summary_text(record);
+    let short = fit(&full, SUMMARY_CELLS);
+    let hint = (short != full).then_some(full);
+    let summary = hinted_if(wrapped(short, palette.fg_dim), hint, tooltip::Position::Bottom, palette);
+    let action = fit(&action, ACTION_CELLS);
+    let result = outcome_text(record.outcome);
+    let color = outcome_color(record.outcome, palette);
+    if narrow {
+        let first = row![container(wrapped(action, palette.fg_bright)).width(Length::Fill), label(result, color)];
+        let parts = [when, who, fit(&place, SUMMARY_CELLS)];
+        let about = parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
+        let lines = column![first.spacing(SM), wrapped(about, palette.fg_muted), summary].spacing(XS);
+        return container(lines).padding([XS, SM]).width(Length::Fill).into();
+    }
     let line = row![
         cell(when, Length::Fixed(TIME_WIDTH), palette.fg_muted),
         cell(who, Length::Fixed(ACTOR_WIDTH), palette.fg),
         cell(fit(&place, CONNECTION_CELLS), Length::Fixed(CONNECTION_WIDTH), palette.fg),
-        cell(fit(&action, ACTION_CELLS), Length::Fill, palette.fg_bright),
-        cell(outcome_text(record.outcome), Length::Fixed(OUTCOME_WIDTH), outcome_color(record.outcome, palette)),
+        cell(action, Length::Fill, palette.fg_bright),
+        cell(result, Length::Fixed(OUTCOME_WIDTH), color),
     ]
     .spacing(SM)
     .align_y(Alignment::Center);
-    let full = field(record, "summary");
-    let short = fit(full, SUMMARY_CELLS);
-    let hint = (short != full).then(|| full.to_string());
-    let summary = hinted_if(label(short, palette.fg_dim).into(), hint, tooltip::Position::Bottom, palette);
     let indent = iced::Padding { left: DETAIL_INDENT + SM, bottom: XS, ..iced::Padding::ZERO };
-    column![table_row(line, false, palette), container(summary).padding(indent).width(Length::Fill).clip(true)].into()
+    column![table_row(line, false, palette), container(summary).padding(indent).width(Length::Fill)].into()
 }
 
 pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
@@ -206,19 +274,20 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     let state = app.audit();
+    let narrow = app.frame().workspace.width < COLUMNS_FROM;
     let mut list = column![].padding([0.0, MD]).width(Length::Fill);
     if state.records.is_empty() && state.loading {
         list = list.push(container(bold_label(tr("Loading\u{2026}"), palette.fg_dim)).padding(MD));
     }
     for record in state.shown() {
-        list = list.push(entry(record, palette));
+        list = list.push(entry(record, narrow, palette));
     }
     let list: Element<Message> = if state.records.is_empty() && !state.loading {
         super::empty_state(i18n::text("gui.audit.empty"), palette)
     } else {
         scrollable(list).height(Length::Fill).style(crate::view::scroll::style(palette)).into()
     };
-    let titles = (!state.records.is_empty()).then(|| head(palette));
+    let titles = (!narrow && !state.records.is_empty()).then(|| head(palette));
     let list = column![].push(titles).push(list);
     match &state.status {
         Some(status) => {
