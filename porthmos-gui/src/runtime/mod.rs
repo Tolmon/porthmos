@@ -132,6 +132,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
         .secrets(secrets)
         .feature(Box::new(clusters))
         .feature(Box::new(authority))
+        .feature(Box::<porthmos_feature_node::NodeFeature>::default())
         .feature(Box::<porthmos_feature_plans::PlansFeature>::default())
         .feature(Box::<porthmos_feature_resources::ResourcesFeature>::default())
         .feature(Box::<porthmos_feature_score::ScoreFeature>::default())

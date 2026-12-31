@@ -5014,6 +5014,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "porthmos-api"
+version = "0.14.0"
+source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.14.0#4ef7b2fb9ad279754dc4ddeff6ee1d07251fb7fc"
+dependencies = [
+ "porthmos-error",
+ "porthmos-ops",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "porthmos-audit"
 version = "0.14.0"
 source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.14.0#4ef7b2fb9ad279754dc4ddeff6ee1d07251fb7fc"
@@ -5215,6 +5227,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "porthmos-feature-node"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "porthmos-api",
+ "porthmos-exec",
+ "porthmos-kernel",
+ "tokio",
+]
+
+[[package]]
 name = "porthmos-feature-plans"
 version = "2026.5.0-dev.4"
 dependencies = [
@@ -5363,6 +5385,7 @@ dependencies = [
  "porthmos-core",
  "porthmos-feature-ca",
  "porthmos-feature-kubernetes",
+ "porthmos-feature-node",
  "porthmos-feature-plans",
  "porthmos-feature-resources",
  "porthmos-feature-score",

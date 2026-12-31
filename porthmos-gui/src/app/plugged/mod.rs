@@ -23,6 +23,7 @@ impl App {
             resources: Default::default(),
             score: Default::default(),
             kubernetes: Default::default(),
+            node: Default::default(),
         }
     }
 
@@ -103,6 +104,12 @@ impl App {
                     self.feature_tasks.push(task);
                 }
                 Effect::Modal(modal) => self.modals.push(Modal::Feature(modal)),
+                Effect::Plan { connection, blueprint } => {
+                    let inputs =
+                        Inputs { open: self.open_names(), active: self.active_name(), entries: self.manager.entries() };
+                    let outcome = self.features.open_plan(inputs, connection, blueprint);
+                    self.apply_outcome(outcome);
+                }
                 Effect::AcceptModal => self.feature_tasks.push(Task::done(Message::ModalAccepted)),
             }
         }
