@@ -18,6 +18,7 @@ const CONFIG: &str = "/etc/ssh/sshd_config.d/50-porthmos-ca.conf";
 const UNDO: &str = "/etc/porthmos/ssh-ca.undo";
 /// What sshd read before the change.
 const APPLIED: &str = "/etc/porthmos/ssh-ca.applied";
+const APPLIED_CONF: &str = "/etc/porthmos/ssh-ca.applied.conf";
 const SSHD_FILES: &str = "/etc/ssh/porthmos";
 const UNIT: &str = "porthmos-ssh-ca-undo";
 /// Far longer than applying and one test login take.
@@ -107,6 +108,11 @@ fn arm_undo(trusted_before: bool) -> Result<String, String> {
         // Copied back, not applied again: the blueprint of this version refuses the inputs of an older one.
         format!(
             "[ ! -e {APPLIED} ] || {{ rm -rf {SSHD_FILES} && mv {APPLIED} {SSHD_FILES}; }} || exit 1\n\
+             if [ -e {APPLIED_CONF} ]; then\n\
+             r=$(awk 'tolower($1) == \"revokedkeys\" {{ print $2 }}' {APPLIED_CONF})\n\
+             [ -z \"$r\" ] || [ -e \"$r\" ] || ssh-keygen -kqf \"$r\" /dev/null || exit 1\n\
+             mv {APPLIED_CONF} {CONFIG} || exit 1\n\
+             fi\n\
              /usr/sbin/sshd -t && {{ ! systemctl is-active -q ssh || systemctl reload ssh; }}"
         )
     } else {
@@ -133,7 +139,7 @@ fn disarm_undo() -> String {
     format!(
         "systemctl is-active -q {UNIT}.timer && systemctl stop {UNIT}.timer || \
          {{ echo 'the server has already undone the change' >&2; exit 1; }}\n\
-         rm -rf {UNDO} {BEFORE} {APPLIED} || echo 'a backup stays on the server' >&2"
+         rm -rf {UNDO} {BEFORE} {APPLIED} {APPLIED_CONF} || echo 'a backup stays on the server' >&2"
     )
 }
 
@@ -174,9 +180,9 @@ where
              [ ! -e {UNDO} ] || sh {UNDO} >&2\n\
              [ ! -e {INPUTS}/ca.pub ] || [ \"$(awk '{{print $2}}' {INPUTS}/ca.pub)\" = '{blob}' ] || \
              {{ echo other; exit 0; }}\n\
-             rm -rf {BEFORE} {APPLIED}; [ ! -e {INPUTS} ] || cp -a {INPUTS} {BEFORE}\n\
+             rm -rf {BEFORE} {APPLIED} {APPLIED_CONF}; [ ! -e {INPUTS} ] || cp -a {INPUTS} {BEFORE}\n\
              [ ! -e {SSHD_FILES} ] || cp -a {SSHD_FILES} {APPLIED}\n\
-             [ ! -e {CONFIG} ] || echo trusted"
+             [ ! -e {CONFIG} ] || {{ cp -p {CONFIG} {APPLIED_CONF}; echo trusted; }}"
         ),
     )
     .await

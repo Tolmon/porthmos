@@ -176,3 +176,33 @@ fn accounts_that_listed_roles_go_to_the_owner_and_others_are_left_alone() {
     assert_eq!(listed("anna"), "porthmos-user:anna\n");
     assert_eq!(listed("bob"), "porthmos-user:bob\n");
 }
+
+#[cfg(unix)]
+fn sh(script: &str) {
+    let output = std::process::Command::new("sh").args(["-c", script]).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+/// Runs the undo of a trusted server in a scratch directory, with `sshd` and `systemctl` left out.
+#[cfg(unix)]
+#[test]
+fn the_undo_restores_the_sshd_settings_and_the_list_they_name_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_str().unwrap();
+    let list = format!("{root}/list");
+    let before = format!("# Porthmos certificate authority\nRevokedKeys {list}\n");
+    let script = arm_undo(true).unwrap();
+    let body = script.split_once("<<'PORTHMOS_UNDO'\n").unwrap().1.split_once("\nPORTHMOS_UNDO").unwrap().0;
+    let body = body
+        .replace("/usr/sbin/sshd -t", "true")
+        .replace("! systemctl is-active -q ssh", "true")
+        .replace(CONFIG, &format!("{root}/conf"))
+        .replace(APPLIED_CONF, &format!("{root}/conf.before"))
+        .replace(SSHD_FILES, &format!("{root}/sshd"))
+        .replace("/etc/porthmos/", &format!("{root}/"));
+    std::fs::write(format!("{root}/conf"), "changed\n").unwrap();
+    std::fs::write(format!("{root}/conf.before"), &before).unwrap();
+    sh(&body);
+    assert_eq!(std::fs::read_to_string(format!("{root}/conf")).unwrap(), before);
+    assert!(std::path::Path::new(&list).exists(), "sshd would refuse every key");
+}
