@@ -35,7 +35,6 @@ async fn the_file_system_offers_a_forwarder_that_reaches_a_target() {
     });
     let fs = connected(&server).await;
 
-    assert!(fs.can_forward());
     let mut stream = fs.forwarder().expect("scp forwards").connect("127.0.0.1", port).await.unwrap();
     stream.write_all(b"ping").await.unwrap();
     let mut received = [0u8; 4];

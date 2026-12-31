@@ -10,7 +10,10 @@ use tokio::sync::mpsc;
 use super::*;
 
 fn entry(path: &str) -> Entry {
-    Entry { name: path.rsplit('/').next().unwrap().to_string(), path: VfsPath::new(path), ..Default::default() }
+    let mut entry =
+        porthmos_vfs::Entry::new(VfsPath::new(path), porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 0));
+    entry.name = path.rsplit('/').next().unwrap().to_string();
+    entry
 }
 
 fn paths(count: usize) -> Vec<String> {

@@ -1,3 +1,4 @@
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{
     io::SeekFrom,
     sync::{Arc, atomic::AtomicBool},
@@ -6,8 +7,8 @@ use std::{
 use futures_util::future::BoxFuture;
 use porthmos_ssh::Session;
 use porthmos_vfs::{
-    DirItem, Entry, ErrorKind, FileKind, FileSystem, Metadata, ProtocolError, Reader, SearchQuery, SearchSender,
-    VfsPath, Writer, async_trait, join_remote,
+    Entry, ErrorKind, FileKind, FileSystem, Metadata, ProtocolError, Reader, SearchQuery, SearchSender, Shell, VfsPath,
+    Writer, async_trait,
 };
 use russh_sftp::{
     client::{SftpSession, error::Error as SftpError, fs::Metadata as SftpMetadata},
@@ -65,7 +66,10 @@ pub fn metadata_from_sftp(metadata: &SftpMetadata) -> Metadata {
     } else {
         FileKind::File
     };
-    Metadata { size: metadata.len(), modified: metadata.mtime.map(u64::from), kind, permissions: metadata.permissions }
+    let mut facts = Metadata::new(kind, metadata.len());
+    facts.modified = metadata.mtime.and_then(|seconds| UNIX_EPOCH.checked_add(Duration::from_secs(seconds.into())));
+    facts.permissions = metadata.permissions;
+    facts
 }
 
 pub(crate) fn sftp_time(seconds: u64) -> u32 {
@@ -100,12 +104,17 @@ async fn rename_overwriting(sftp: &SftpSession, from: &str, to: &str) -> Result<
     }
 }
 
+/// `name` under `parent`. Not `VfsPath::join`: a server's name starting with `/` would replace the folder.
+pub(crate) fn join_name(parent: &str, name: &str) -> String {
+    if parent.ends_with('/') { format!("{parent}{name}") } else { format!("{parent}/{name}") }
+}
+
 fn remove_dir_recursive<'a>(sftp: &'a SftpSession, path: &'a str) -> BoxFuture<'a, Result<(), SftpError>> {
     Box::pin(async move {
         let children: Vec<_> = sftp.read_dir(path).await?.collect();
 
         for child in children {
-            let child_path = join_remote(path, &child.file_name());
+            let child_path = join_name(path, &child.file_name());
             if child.metadata().is_dir() {
                 remove_dir_recursive(sftp, &child_path).await?;
             } else {
@@ -118,23 +127,7 @@ fn remove_dir_recursive<'a>(sftp: &'a SftpSession, path: &'a str) -> BoxFuture<'
 }
 
 #[async_trait]
-impl FileSystem for SftpFs {
-    fn server_info(&self) -> Option<String> {
-        self.session.server_version()
-    }
-
-    fn can_open_shell(&self) -> bool {
-        true
-    }
-
-    fn can_forward(&self) -> bool {
-        true
-    }
-
-    fn forwarder(&self) -> Option<Arc<dyn porthmos_vfs::PortForwarder>> {
-        Some(Arc::new(porthmos_ssh::SshForwarder::new(self.session.clone())))
-    }
-
+impl Shell for SftpFs {
     async fn open_shell(
         &self, term: &str, size: porthmos_vfs::ShellSize, env: &[(&str, &str)],
     ) -> Result<porthmos_vfs::ShellStream, ProtocolError> {
@@ -145,6 +138,21 @@ impl FileSystem for SftpFs {
         &self, command: &str, term: &str, size: porthmos_vfs::ShellSize,
     ) -> Result<porthmos_vfs::ShellStream, ProtocolError> {
         porthmos_ssh::open_command_stream(&self.session, command, term, size).await
+    }
+}
+
+#[async_trait]
+impl FileSystem for SftpFs {
+    fn server_info(&self) -> Option<String> {
+        self.session.server_version()
+    }
+
+    fn shell(&self) -> Option<&dyn Shell> {
+        Some(self)
+    }
+
+    fn forwarder(&self) -> Option<Arc<dyn porthmos_vfs::PortForwarder>> {
+        Some(Arc::new(porthmos_ssh::SshForwarder::new(self.session.clone())))
     }
 
     async fn connection_alive(&self) -> Option<bool> {
@@ -166,7 +174,7 @@ impl FileSystem for SftpFs {
         for dir_entry in listing {
             let metadata = dir_entry.metadata();
             let name = dir_entry.file_name();
-            let entry_path = join_remote(&path, &name);
+            let entry_path = join_name(&path, &name);
 
             let is_dir = if metadata.is_symlink() {
                 self.sftp.metadata(&entry_path).await.map(|resolved| resolved.is_dir()).unwrap_or(false)
@@ -181,24 +189,23 @@ impl FileSystem for SftpFs {
             };
             let (owner, group) = identities.ownership(&metadata);
 
-            entries.push(Entry {
-                path: VfsPath::new(&entry_path),
-                name,
-                is_dir,
-                size: metadata.len(),
-                permissions: metadata.permissions,
-                modified: metadata_from_sftp(&metadata).modified,
-                owner,
-                group,
-                link_target,
-                hidden: false,
-            });
+            let mut facts = metadata_from_sftp(&metadata);
+            // A link to a folder lists as a folder.
+            if is_dir {
+                facts.kind = FileKind::Dir;
+            }
+            let mut entry = Entry::new(VfsPath::new(&entry_path), facts);
+            entry.name = name;
+            entry.owner = owner;
+            entry.group = group;
+            entry.link_target = link_target;
+            entries.push(entry);
         }
 
         Ok(entries)
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         let path = remote(dir);
         Ok(self
             .sftp
@@ -207,11 +214,10 @@ impl FileSystem for SftpFs {
             .map_err(sftp_error)?
             .map(|dir_entry| {
                 let name = dir_entry.file_name();
-                DirItem {
-                    path: VfsPath::new(&join_remote(&path, &name)),
-                    metadata: metadata_from_sftp(&dir_entry.metadata()),
-                    name,
-                }
+                let path = VfsPath::new(&join_name(&path, &name));
+                let mut entry = Entry::new(path, metadata_from_sftp(&dir_entry.metadata()));
+                entry.name = name;
+                entry
             })
             .collect())
     }
@@ -247,8 +253,8 @@ impl FileSystem for SftpFs {
         self.sftp.remove_dir(remote(path)).await.map_err(sftp_error)
     }
 
-    async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {
-        let stamp = sftp_time(seconds);
+    async fn set_modified(&self, path: &VfsPath, modified: SystemTime) -> Result<(), ProtocolError> {
+        let stamp = sftp_time(modified.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs());
         let mut attributes = FileAttributes::empty();
         attributes.atime = Some(stamp);
         attributes.mtime = Some(stamp);
