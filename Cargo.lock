@@ -1235,7 +1235,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-harness"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "async-trait",
  "porthmos-blueprint",
@@ -1247,7 +1247,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-keys"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "rand",
  "ssh-key",
@@ -1294,7 +1294,7 @@ source = "git+https://github.com/Tolmon/porthmos-common?tag=v0.13.0#434ad11d2b7b
 
 [[package]]
 name = "porthmos-ssh"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1314,7 +1314,7 @@ dependencies = [
 
 [[package]]
 name = "porthmos-tunnel"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "porthmos-vfs",
@@ -1324,8 +1324,8 @@ dependencies = [
 
 [[package]]
 name = "porthmos-vfs"
-version = "0.3.1"
-source = "git+https://github.com/Tolmon/porthmos-vfs?tag=v0.3.1#a63ed27c8769507eca14f0a21a69f038faf19c89"
+version = "0.4.0"
+source = "git+https://github.com/Tolmon/porthmos-vfs?tag=v0.4.0#fec7a13f69fdc0681e176ca97695337e462e2de7"
 dependencies = [
  "async-trait",
  "serde",
