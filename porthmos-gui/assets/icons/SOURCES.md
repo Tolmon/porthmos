@@ -77,6 +77,7 @@ From Lucide (https://lucide.dev, ISC License, see LICENSE-LUCIDE.txt), drawn wit
 | rail/connections.svg | server |
 | rail/health.svg | activity |
 | rail/tunnels.svg | arrow-left-right |
+| rail/score.svg | shield-check |
 | rail/settings.svg | sliders-horizontal |
 | rail/panelBottom.svg | panel-bottom |
 | rail/panelRight.svg | panel-right |

@@ -75,6 +75,7 @@ icons! {
     RailConnections => "rail/connections.svg",
     RailHealth => "rail/health.svg",
     RailTunnels => "rail/tunnels.svg",
+    RailScore => "rail/score.svg",
     RailSettings => "rail/settings.svg",
     Computer => "main/computer.svg",
     Bookmark => "main/bookmark.svg",

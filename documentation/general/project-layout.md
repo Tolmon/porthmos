@@ -61,6 +61,8 @@ The repository is a Cargo workspace:
 - `porthmos-feature-resources` — the engine half of the Resources page: it
   lists a server's containers, says who owns them and compares them with a
   manifest, read only.
+- `porthmos-feature-score` — the engine half of the Security score page: it
+  checks a server's open ports, SSH settings and certificates, read only.
 - `porthmos-agent` — the agent loop: turns, limits and the system prompt.
 - `porthmos-provider` — the model services the agent can talk to.
 - `porthmos-broker` — the tools the agent may use, the permission modes and the
