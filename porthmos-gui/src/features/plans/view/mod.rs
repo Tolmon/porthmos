@@ -191,10 +191,13 @@ fn step<'a>(chosen: &'a Chosen, at: usize, palette: &Palette) -> Element<'a, Mes
     let shown = approving || at_work || chosen.open.contains(&at);
     let mut head = row![
         label(format!("{mark} {}", word(key)), color).width(Length::Fixed(STATUS_WIDTH)),
-        bold_label(format!("{}. {}", at + 1, step.title), palette.fg_bright)
-            .wrapping(text::Wrapping::Word)
-            .width(Length::Fill),
-        label(format!("{runs_as} \u{b7} {changes}"), palette.fg_dim),
+        column![
+            bold_label(format!("{}. {}", at + 1, step.title), palette.fg_bright)
+                .wrapping(text::Wrapping::Word)
+                .width(Length::Fill),
+            wrapped_label(format!("{runs_as} \u{b7} {changes}"), palette.fg_dim),
+        ]
+        .width(Length::Fill),
     ]
     .spacing(SM)
     .align_y(alignment::Vertical::Center);
@@ -236,7 +239,8 @@ fn failure<'a>(chosen: &Chosen, state: &PlanState, problem: &Problem, palette: &
         Some(at) => words("failed_at", &[("n", &(at + 1).to_string()), ("total", &total), ("step", &steps[at].title)]),
         None => word("failed_plan"),
     };
-    let mut lines = column![bold_label(format!("\u{2715} {heading}"), palette.err)].spacing(SM);
+    let heading = bold_label(format!("\u{2715} {heading}"), palette.err).wrapping(text::Wrapping::Word);
+    let mut lines = column![heading.width(Length::Fill)].spacing(SM);
     lines = lines.push(wrapped_label(reason(problem), palette.fg));
     lines = lines.push(code(problem.text.clone(), palette));
     if !state.needed.is_empty() {
@@ -350,13 +354,16 @@ fn past_plan<'a>(history: &History, at: usize, palette: &Palette) -> Element<'a,
     let [when, who, ..] = audit::columns(&plan.entries[0]);
     let head = row![
         label(format!("{mark} {}", word(key)), color).width(Length::Fixed(STATUS_WIDTH)),
-        bold_label(
-            words("plan_title", &[("name", &past_title(&plan.name)), ("server", &fit(&plan.server, NAME_CELLS))]),
-            palette.fg_bright
-        )
-        .wrapping(text::Wrapping::Word)
+        column![
+            bold_label(
+                words("plan_title", &[("name", &past_title(&plan.name)), ("server", &fit(&plan.server, NAME_CELLS))]),
+                palette.fg_bright
+            )
+            .wrapping(text::Wrapping::Word)
+            .width(Length::Fill),
+            wrapped_label(words("approved_by", &[("who", &who), ("when", &when)]), palette.fg_dim),
+        ]
         .width(Length::Fill),
-        label(words("approved_by", &[("who", &who), ("when", &when)]), palette.fg_dim),
         compact_button(&title, Some(Message::Entries(at)), palette),
     ]
     .spacing(SM)

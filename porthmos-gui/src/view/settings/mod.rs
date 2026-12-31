@@ -14,7 +14,7 @@ use porthmos_ui::form_row::form_row;
 
 use super::button::{Look, hinted, text_button};
 use super::spacing::{LG, MD, SM, XS};
-use super::{hairline_across, label, page_title};
+use super::{hairline_across, label, page_title, wrapped_label};
 use crate::app::{App, Message};
 use crate::refresh;
 use crate::settings_view::{
@@ -715,9 +715,9 @@ fn agent_page<'a>(app: &'a App, state: &'a SettingsState) -> Element<'a, Message
 
 fn message_line<'a>(state: &SettingsState, palette: &Palette) -> Element<'a, Message> {
     let line = match &state.message {
-        Some(SettingsMessage::Error(text)) => label(text.clone(), palette.err),
-        Some(SettingsMessage::Note(text)) => label(text.clone(), palette.fg_dim),
-        None => label(tr("Settings are saved as you change them"), palette.fg_dim),
+        Some(SettingsMessage::Error(text)) => wrapped_label(text.clone(), palette.err),
+        Some(SettingsMessage::Note(text)) => wrapped_label(text.clone(), palette.fg_dim),
+        None => wrapped_label(tr("Settings are saved as you change them"), palette.fg_dim),
     };
     container(line).width(Length::Fill).clip(true).into()
 }
