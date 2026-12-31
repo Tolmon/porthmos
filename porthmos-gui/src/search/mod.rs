@@ -133,7 +133,7 @@ impl SearchState {
             return PreviewSync::Keep;
         }
         self.previewed = Some(entry.path.clone());
-        if entry.is_dir {
+        if entry.is_dir() {
             self.preview = Some(SearchPreview::Folder(entry.name.clone()));
             return PreviewSync::Cancel;
         }

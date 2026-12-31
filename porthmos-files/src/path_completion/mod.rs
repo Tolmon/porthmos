@@ -54,7 +54,7 @@ pub fn complete(text: &str, location: Location, folder_entries: &[Entry]) -> Com
     let mut candidates: Vec<String> = folder_entries
         .iter()
         .filter(|entry| {
-            entry.is_dir && (wants_hidden || !entry.name.starts_with('.')) && entry.name.starts_with(fragment)
+            entry.is_dir() && (wants_hidden || !entry.name.starts_with('.')) && entry.name.starts_with(fragment)
         })
         .map(|entry| entry.name.clone())
         .collect();

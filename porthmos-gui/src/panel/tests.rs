@@ -12,11 +12,20 @@ fn folder() -> VfsPath {
 }
 
 fn file(name: &str) -> Entry {
-    Entry { name: name.to_string(), path: folder().join(name), size: 10, ..Entry::default() }
+    let mut entry = porthmos_core::Entry::new(
+        porthmos_core::VfsPath::default(),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.metadata.size = 10;
+    entry.path = folder().join(name);
+    entry.name = name.to_string();
+    entry
 }
 
 fn dir(name: &str) -> Entry {
-    Entry { is_dir: true, ..file(name) }
+    let mut entry = file(name);
+    entry.metadata.kind = porthmos_core::FileKind::Dir;
+    entry
 }
 
 fn panel_with(entries: Vec<Entry>) -> Panel {
@@ -158,7 +167,14 @@ fn entering_another_folder_resets_cursor_and_selection() {
     panel.click(3, CTRL);
 
     let other = VfsPath::new("/data/sub");
-    panel.replace_listing(other.clone(), vec![Entry { path: other.join("a"), ..file("a") }]);
+    panel.replace_listing(
+        other.clone(),
+        vec![{
+            let mut entry = file("a");
+            entry.path = other.join("a");
+            entry
+        }],
+    );
 
     assert_eq!(panel.path(), &other);
     assert_eq!(panel.cursor(), 0);

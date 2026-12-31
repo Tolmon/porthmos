@@ -6,7 +6,7 @@ use std::{
 use porthmos_broker::{Desk, DeskRequest, TunnelDesk, TunnelDeskAction};
 use porthmos_kernel::{Envelope, FeatureId};
 use porthmos_lfs::{from_os_path, to_os_path};
-use porthmos_vfs::{Entry, ErrorKind, FileKind, FileSystem, VfsPath, async_trait};
+use porthmos_vfs::{Entry, ErrorKind, FileKind, FileSystem, Metadata, VfsPath, async_trait};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use super::super::super::{Engine, Internal, Location, SessionId};
@@ -46,18 +46,10 @@ impl CoreDesk {
             Ok(_) => return Err(format!("{} already exists", target.to_string_lossy())),
             Err(_) => return Err("the destination could not be checked".to_string()),
         }
-        let entry = Box::new(Entry {
-            name: name.to_string(),
-            path: source.clone(),
-            is_dir: false,
-            size: found.size,
-            permissions: found.permissions,
-            modified: found.modified,
-            owner: None,
-            group: None,
-            link_target: None,
-            hidden: false,
-        });
+        let mut entry = Box::new(Entry::new(source.clone(), Metadata::new(FileKind::File, found.size)));
+        entry.name = name.to_string();
+        entry.metadata.permissions = found.permissions;
+        entry.metadata.modified = found.modified;
         let action = DeskAction::Copy { session: self.session, upload, entry, folder };
         self.internal.send(Internal::Desk(action)).map_err(|_| NOT_ANSWERING)?;
         Ok(format!("added to the transfer queue, to be written as {}", target.to_string_lossy()))

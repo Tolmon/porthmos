@@ -1,5 +1,5 @@
 use iced::Size;
-use porthmos_core::{Entry, Event, Location};
+use porthmos_core::{Event, Location};
 
 use super::more_hint;
 use crate::app::Message;
@@ -38,10 +38,14 @@ fn the_overlay_builds_with_many_entries() {
     let mut harness = Harness::new();
     let start = harness.start_folder();
     let entries = (0..50_000)
-        .map(|index| Entry {
-            name: format!("file-{index}.txt"),
-            path: start.join(format!("file-{index}.txt")),
-            ..Entry::default()
+        .map(|index| {
+            let mut entry = porthmos_core::Entry::new(
+                porthmos_core::VfsPath::default(),
+                porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+            );
+            entry.path = start.join(format!("file-{index}.txt"));
+            entry.name = format!("file-{index}.txt");
+            entry
         })
         .collect();
     harness.feed(Event::Listed { location: Location::Local, path: start, entries });

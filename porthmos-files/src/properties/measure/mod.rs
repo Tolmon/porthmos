@@ -4,7 +4,7 @@ use std::{
     time::Instant,
 };
 
-use porthmos_vfs::{DirItem, ErrorKind, FileKind, FileSystem, Metadata, ProtocolError, VfsPath};
+use porthmos_vfs::{Entry, ErrorKind, FileKind, FileSystem, Metadata, ProtocolError, VfsPath};
 
 use super::PROGRESS_INTERVAL;
 
@@ -25,7 +25,7 @@ impl Measured {
 }
 
 async fn kind_of_root(
-    fs: &dyn FileSystem, root: &VfsPath, listings: &mut HashMap<VfsPath, Option<Vec<DirItem>>>,
+    fs: &dyn FileSystem, root: &VfsPath, listings: &mut HashMap<VfsPath, Option<Vec<Entry>>>,
 ) -> Result<Metadata, ProtocolError> {
     if let Some(parent) = root.parent().filter(|_| root.file_name().is_some()) {
         if !listings.contains_key(&parent) {
@@ -54,7 +54,7 @@ pub(crate) async fn measure_with_interval(
 ) -> Result<Option<Measured>, ProtocolError> {
     let mut total = Measured::default();
     let mut pending: Vec<VfsPath> = Vec::new();
-    let mut listings: HashMap<VfsPath, Option<Vec<DirItem>>> = HashMap::new();
+    let mut listings: HashMap<VfsPath, Option<Vec<Entry>>> = HashMap::new();
     for root in roots {
         let metadata = kind_of_root(fs, root, &mut listings).await?;
         match metadata.kind {

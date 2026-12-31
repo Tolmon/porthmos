@@ -35,7 +35,14 @@ fn named(harness: &mut Harness, key: Named) {
 }
 
 fn file(folder: &VfsPath, name: &str) -> Entry {
-    Entry { name: name.to_string(), path: folder.join(name), size: 10, ..Entry::default() }
+    let mut entry = porthmos_core::Entry::new(
+        porthmos_core::VfsPath::default(),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.metadata.size = 10;
+    entry.path = folder.join(name);
+    entry.name = name.to_string();
+    entry
 }
 
 fn local_harness() -> Harness {
@@ -44,7 +51,14 @@ fn local_harness() -> Harness {
     harness.feed(Event::Listed {
         location: Location::Local,
         path: folder.clone(),
-        entries: vec![Entry { is_dir: true, ..file(&folder, "docs") }, file(&folder, "a.txt")],
+        entries: vec![
+            {
+                let mut entry = file(&folder, "docs");
+                entry.metadata.kind = porthmos_core::FileKind::Dir;
+                entry
+            },
+            file(&folder, "a.txt"),
+        ],
     });
     harness.sent();
     harness

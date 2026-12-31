@@ -2,9 +2,7 @@ use std::{io, sync::Arc};
 
 use bytes::Bytes;
 use futures_util::TryStreamExt;
-use porthmos_vfs::{
-    DirItem, Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, VfsPath, Writer, async_trait,
-};
+use porthmos_vfs::{Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, VfsPath, Writer, async_trait};
 use reqwest::{
     Body, Method, RequestBuilder, Response, StatusCode,
     header::{CONTENT_TYPE, RANGE},
@@ -170,23 +168,10 @@ impl FileSystem for WebDavFs {
     }
 
     async fn list(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
-        Ok(self
-            .read_dir(dir)
-            .await?
-            .into_iter()
-            .map(|item| Entry {
-                is_dir: item.metadata.is_dir(),
-                size: item.metadata.size,
-                permissions: item.metadata.permissions,
-                modified: item.metadata.modified,
-                name: item.name,
-                path: item.path,
-                ..Default::default()
-            })
-            .collect())
+        self.read_dir(dir).await
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         let dir = normalize(dir);
         let response = propfind(&self.client, &dir, true, "1").await.map_err(other)?;
         let resources = multistatus(&self.client, response, &dir).await?;
@@ -205,7 +190,9 @@ impl FileSystem for WebDavFs {
             .filter(|(path, _)| *path != dir)
             .filter_map(|(path, resource)| {
                 let name = path.file_name()?.to_string_lossy().into_owned();
-                Some(DirItem { name, metadata: resource.metadata(), path })
+                let mut entry = Entry::new(path, resource.metadata());
+                entry.name = name;
+                Some(entry)
             })
             .collect())
     }

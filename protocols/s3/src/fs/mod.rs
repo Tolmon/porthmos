@@ -1,3 +1,4 @@
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{
     collections::BTreeMap,
     io,
@@ -8,8 +9,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use md5::{Digest, Md5};
 use porthmos_vfs::{
-    DirItem, Entry, ErrorKind, FileKind, FileSystem, Metadata, PART_SUFFIX, ProtocolError, Reader, VfsPath, Writer,
-    async_trait,
+    Entry, ErrorKind, FileKind, FileSystem, Metadata, PART_SUFFIX, ProtocolError, Reader, VfsPath, Writer, async_trait,
 };
 use reqwest::{
     Method, Response, StatusCode,
@@ -75,11 +75,24 @@ fn already_exists(path: &VfsPath) -> ProtocolError {
 }
 
 fn folder() -> Metadata {
-    Metadata { size: 0, modified: None, kind: FileKind::Dir, permissions: None }
+    Metadata::new(FileKind::Dir, 0)
+}
+
+/// An entry under the name the server gave, which the path may not repeat.
+fn named(path: VfsPath, metadata: Metadata, name: String) -> Entry {
+    let mut entry = Entry::new(path, metadata);
+    entry.name = name;
+    entry
+}
+
+fn system_time(seconds: Option<u64>) -> Option<SystemTime> {
+    UNIX_EPOCH.checked_add(Duration::from_secs(seconds?))
 }
 
 fn file(size: u64, modified: Option<u64>) -> Metadata {
-    Metadata { size, modified, kind: FileKind::File, permissions: None }
+    let mut facts = Metadata::new(FileKind::File, size);
+    facts.modified = system_time(modified);
+    facts
 }
 
 pub(crate) fn copy_ranges(size: u64, part: u64) -> Vec<(u64, u64)> {
@@ -482,34 +495,34 @@ impl S3Fs {
         Ok(())
     }
 
-    async fn items(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn items(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         let base = panel_path(dir);
         let (bucket, prefix) = match self.locate(dir) {
             Location::Root => {
                 let response = self.send(Call::new(Method::GET, None, ""), dir).await?;
                 return Ok(xml::buckets(&self.client.text(response).await?)?
                     .into_iter()
-                    .map(|bucket| DirItem {
-                        path: base.join(&bucket.name),
-                        metadata: Metadata { modified: bucket.created, ..folder() },
-                        name: bucket.name,
+                    .map(|bucket| {
+                        let mut facts = folder();
+                        facts.modified = system_time(bucket.created);
+                        named(base.join(&bucket.name), facts, bucket.name)
                     })
                     .collect());
             }
             location => (location.bucket().unwrap_or_default().to_string(), location.prefix()),
         };
         let listing = self.listing(&bucket, &prefix, true, dir).await?;
-        let mut items: Vec<DirItem> = Vec::new();
+        let mut items: Vec<Entry> = Vec::new();
         for folder_prefix in &listing.prefixes {
             let name = folder_prefix[prefix.len().min(folder_prefix.len())..].trim_end_matches('/').to_string();
             if !name.is_empty() && !name.contains('/') {
-                items.push(DirItem { path: base.join(&name), metadata: folder(), name });
+                items.push(named(base.join(&name), folder(), name));
             }
         }
         for object in &listing.objects {
             let name = object.key[prefix.len().min(object.key.len())..].to_string();
             if !name.is_empty() && !name.contains('/') {
-                items.push(DirItem { path: base.join(&name), metadata: file(object.size, object.modified), name });
+                items.push(named(base.join(&name), file(object.size, object.modified), name));
             }
         }
         let uploads = self.uploads(&bucket, &prefix, true, dir).await?;
@@ -527,11 +540,8 @@ impl S3Fs {
                 continue;
             }
             let progress = contiguous(&self.known_parts(&bucket, &newest.key, &newest.id, dir).await?);
-            items.push(DirItem {
-                path: base.join(&name),
-                metadata: file(progress.size, adjust(progress.modified.or(newest.initiated), self.client.skew())),
-                name,
-            });
+            let modified = adjust(progress.modified.or(newest.initiated), self.client.skew());
+            items.push(named(base.join(&name), file(progress.size, modified), name));
         }
         Ok(items)
     }
@@ -544,23 +554,10 @@ impl FileSystem for S3Fs {
     }
 
     async fn list(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
-        Ok(self
-            .items(dir)
-            .await?
-            .into_iter()
-            .map(|item| Entry {
-                is_dir: item.metadata.is_dir(),
-                size: item.metadata.size,
-                permissions: None,
-                modified: item.metadata.modified,
-                name: item.name,
-                path: item.path,
-                ..Default::default()
-            })
-            .collect())
+        self.items(dir).await
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         self.items(dir).await
     }
 

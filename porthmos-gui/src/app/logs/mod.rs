@@ -48,7 +48,7 @@ impl App {
         let Some(path) = self
             .panel_of(PanelSide::Remote)
             .and_then(crate::panel::Panel::cursor_entry)
-            .filter(|entry| !entry.is_dir)
+            .filter(|entry| !entry.is_dir())
             .map(|entry| entry.path.to_string_lossy().into_owned())
         else {
             return;

@@ -32,7 +32,7 @@ impl Engine {
         let Some(live) = self.book.sessions.get(&session) else {
             return;
         };
-        let (preserves_times, embedded_shell) = (live.fs.can_set_modified(), live.fs.can_open_shell());
+        let (preserves_times, embedded_shell) = (live.fs.can_set_modified(), live.fs.shell().is_some());
         let can_exec = live.exec.is_some();
         self.emit(Event::SessionCapabilities { session, preserves_times, embedded_shell, can_exec });
     }

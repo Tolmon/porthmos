@@ -30,7 +30,13 @@ fn state_of(rows: Vec<QueueRow>, awaiting: usize) -> TransferState {
 }
 
 fn entry(name: &str) -> Entry {
-    Entry { name: name.to_string(), path: VfsPath::new("/src").join(name), ..Entry::default() }
+    let mut entry = porthmos_core::Entry::new(
+        porthmos_core::VfsPath::default(),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.path = VfsPath::new("/src").join(name);
+    entry.name = name.to_string();
+    entry
 }
 
 #[test]

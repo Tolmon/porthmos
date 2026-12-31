@@ -6,7 +6,7 @@ use iced::keyboard::{Key, Modifiers};
 #[cfg(unix)]
 use porthmos_core::Severity;
 use porthmos_core::edit::EditorExit;
-use porthmos_core::{Command, Entry, Event, Location, ShellInvocation, VfsPath};
+use porthmos_core::{Command, Event, Location, ShellInvocation, VfsPath};
 
 use crate::shortcuts::KeyPress;
 use crate::testing::Harness;
@@ -28,7 +28,15 @@ fn connect(harness: &mut Harness, session: u64, name: &str, shell_available: boo
     harness.feed(Event::Listed {
         location: Location::Session(session),
         path: VfsPath::new("/srv/data"),
-        entries: vec![Entry { name: "r.log".to_string(), path: VfsPath::new("/srv/data/r.log"), ..Entry::default() }],
+        entries: vec![{
+            let mut entry = porthmos_core::Entry::new(
+                porthmos_core::VfsPath::default(),
+                porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+            );
+            entry.path = VfsPath::new("/srv/data/r.log");
+            entry.name = "r.log".to_string();
+            entry
+        }],
     });
     harness.sent();
 }

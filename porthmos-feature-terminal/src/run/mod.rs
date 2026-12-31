@@ -29,9 +29,13 @@ fn start(
 ) {
     let outbox = context.outbox();
     context.tasks().spawn("terminal", Scope::Background, move |_| async move {
-        let opened = match &command {
-            Some(command) => fs.open_command(command, TERMINAL_TYPE, size).await,
-            None => fs.open_shell(TERMINAL_TYPE, size, &[]).await,
+        let opened = match (fs.shell(), &command) {
+            (Some(shell), Some(command)) => shell.open_command(command, TERMINAL_TYPE, size).await,
+            (Some(shell), None) => shell.open_shell(TERMINAL_TYPE, size, &[]).await,
+            (None, _) => Err(porthmos_vfs::ProtocolError::new(
+                porthmos_vfs::ErrorKind::Unsupported,
+                "this connection can't open a terminal",
+            )),
         };
         let reply = match opened {
             Ok(stream) => TerminalReply::Opened { id, session, stream: Handover::new(stream) },

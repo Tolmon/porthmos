@@ -84,15 +84,12 @@ fn local_changed(events: &[Event]) -> bool {
 }
 
 fn local_entry(t: &TestEngine, name: &str, is_dir: bool) -> Entry {
-    Entry {
-        modified: None,
-        name: name.to_string(),
-        path: from_os_path(&t.dir.path().join(name)),
-        is_dir,
-        size: 1,
-        permissions: None,
-        ..Default::default()
-    }
+    let mut entry = porthmos_vfs::Entry::new(
+        from_os_path(&t.dir.path().join(name)),
+        porthmos_vfs::Metadata::new(if is_dir { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File }, 1),
+    );
+    entry.name = name.to_string();
+    entry
 }
 
 fn conflict_file(name: &str, existing: bool) -> PlannedFile {
@@ -271,11 +268,13 @@ async fn one_warning_summarises_the_renamed_names() {
     let mut entries = Vec::new();
     for name in ["a:b.txt", "CON", "report."] {
         remote.file(format!("/srv/{name}"), b"x", None);
-        entries.push(Entry {
-            name: name.to_string(),
-            path: VfsPath::from(format!("/srv/{name}")),
-            size: 1,
-            ..Default::default()
+        entries.push({
+            let mut entry = porthmos_vfs::Entry::new(
+                VfsPath::from(format!("/srv/{name}")),
+                porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 1),
+            );
+            entry.name = name.to_string();
+            entry
         });
     }
 

@@ -100,15 +100,15 @@ async fn ensure_local_directory_is_a_no_op_when_it_already_exists() {
 }
 
 fn sample_entry(name: &str, path: &str, is_dir: bool, size: u64) -> Entry {
-    Entry {
-        modified: None,
-        name: name.to_string(),
-        path: VfsPath::from(path),
-        is_dir,
-        size,
-        permissions: None,
-        ..Default::default()
-    }
+    let mut entry = porthmos_vfs::Entry::new(
+        VfsPath::from(path),
+        porthmos_vfs::Metadata::new(
+            if is_dir { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File },
+            size,
+        ),
+    );
+    entry.name = name.to_string();
+    entry
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn planned_file_for_loose_entry_maps_paths_for_an_upload() {
 #[test]
 fn planned_file_for_loose_entry_carries_the_modification_time_of_the_entry() {
     let mut entry = sample_entry("a.txt", "/local/a.txt", false, 10);
-    entry.modified = Some(1_234);
+    entry.metadata.modified = porthmos_copy::times::from_unix_seconds(1_234);
 
     let planned = planned_file_for_loose_entry(&entry, &VfsPath::new("/remote/dest"));
 
@@ -397,28 +397,12 @@ fn a_folder_named_like_the_partial_is_not_a_partial() {
 
 fn dir_entry(path: &str) -> Entry {
     let path = VfsPath::from(path);
-    Entry {
-        modified: None,
-        name: path.file_name().unwrap().to_string_lossy().into(),
-        path,
-        is_dir: true,
-        size: 0,
-        permissions: None,
-        ..Default::default()
-    }
+    porthmos_vfs::Entry::new(path, porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::Dir, 0))
 }
 
 fn file_entry(path: &str, size: u64) -> Entry {
     let path = VfsPath::from(path);
-    Entry {
-        modified: None,
-        name: path.file_name().unwrap().to_string_lossy().into(),
-        path,
-        is_dir: false,
-        size,
-        permissions: None,
-        ..Default::default()
-    }
+    porthmos_vfs::Entry::new(path, porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, size))
 }
 
 fn ready(outcome: Result<PlanOutcome, ProtocolError>) -> DirectoryPlan {
@@ -738,7 +722,12 @@ async fn a_file_and_a_folder_that_clean_to_the_same_name_are_kept_apart() {
 }
 
 fn entry(path: &str, name: &str, is_dir: bool) -> Entry {
-    Entry { name: name.to_string(), path: VfsPath::from(path), is_dir, ..Default::default() }
+    let mut entry = porthmos_vfs::Entry::new(
+        VfsPath::from(path),
+        porthmos_vfs::Metadata::new(if is_dir { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File }, 0),
+    );
+    entry.name = name.to_string();
+    entry
 }
 
 #[tokio::test]

@@ -5,15 +5,15 @@ use porthmos_vfs::Entry;
 use super::*;
 
 fn entry(name: &str, is_dir: bool, size: u64) -> Entry {
-    Entry {
-        modified: None,
-        name: name.to_string(),
-        path: VfsPath::from(format!("/{name}")),
-        is_dir,
-        size,
-        permissions: None,
-        ..Default::default()
-    }
+    let mut entry = porthmos_vfs::Entry::new(
+        VfsPath::from(format!("/{name}")),
+        porthmos_vfs::Metadata::new(
+            if is_dir { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File },
+            size,
+        ),
+    );
+    entry.name = name.to_string();
+    entry
 }
 
 fn names(entries: &[Entry]) -> Vec<&str> {
@@ -75,7 +75,9 @@ fn cycled_walks_every_key_ascending_then_descending_and_wraps() {
 }
 
 fn dated(name: &str, modified: Option<u64>) -> Entry {
-    Entry { modified, ..entry(name, false, 0) }
+    let mut entry = entry(name, false, 0);
+    entry.metadata.modified = modified.and_then(porthmos_copy::times::from_unix_seconds);
+    entry
 }
 
 #[test]

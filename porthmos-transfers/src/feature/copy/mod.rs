@@ -75,7 +75,7 @@ impl Transfers {
         }
         let batch_id = self.transfers.start_batch(display_name.clone());
         if moving {
-            let roots = entries.iter().filter(|entry| entry.is_dir).map(|entry| entry.path.clone()).collect();
+            let roots = entries.iter().filter(|entry| entry.is_dir()).map(|entry| entry.path.clone()).collect();
             self.work.moves.insert(batch_id, MoveBatch { session_id, direction, roots });
         }
         self.work.planning.push(PlanningScan { batch_id, session_id, direction, display_name });

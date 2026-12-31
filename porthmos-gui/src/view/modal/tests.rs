@@ -70,12 +70,16 @@ fn properties_harness(entries: &[(&str, bool)]) -> Harness {
     let folder = harness.start_folder();
     let entries = entries
         .iter()
-        .map(|(name, is_dir)| porthmos_core::Entry {
-            name: name.to_string(),
-            path: folder.join(*name),
-            is_dir: *is_dir,
-            size: 10,
-            ..porthmos_core::Entry::default()
+        .map(|(name, is_dir)| {
+            let mut entry = porthmos_core::Entry::new(
+                porthmos_core::VfsPath::default(),
+                porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+            );
+            entry.metadata.kind = if *is_dir { porthmos_core::FileKind::Dir } else { porthmos_core::FileKind::File };
+            entry.metadata.size = 10;
+            entry.path = folder.join(*name);
+            entry.name = name.to_string();
+            entry
         })
         .collect();
     harness.feed(Event::Listed { location: porthmos_core::Location::Local, path: folder, entries });

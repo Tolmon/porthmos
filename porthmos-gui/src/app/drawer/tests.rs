@@ -1514,7 +1514,15 @@ async fn keys_the_search_input_did_not_take_never_reach_the_file_panes() {
     harness.feed(Event::Listed {
         location: Location::Local,
         path: start.clone(),
-        entries: vec![Entry { name: "a.txt".to_string(), path: start.join("a.txt"), ..Entry::default() }],
+        entries: vec![{
+            let mut entry = porthmos_core::Entry::new(
+                porthmos_core::VfsPath::default(),
+                porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+            );
+            entry.path = start.join("a.txt");
+            entry.name = "a.txt".to_string();
+            entry
+        }],
     });
     let (_id, mut end) = opened_and_ready(&mut harness).await;
     open_search(&mut harness);
@@ -3085,10 +3093,11 @@ async fn ended_terminal_beside_two_local_files() -> Harness {
     let mut harness = Harness::new();
     let (id, _end) = opened_and_ready(&mut harness).await;
     let path = harness.start_folder();
-    let entries = ["a", "b"].into_iter().map(|name| Entry {
-        name: name.to_string(),
-        path: path.join(name),
-        ..Default::default()
+    let entries = ["a", "b"].into_iter().map(|name| {
+        let mut entry =
+            porthmos_core::Entry::new(path.join(name), porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0));
+        entry.name = name.to_string();
+        entry
     });
     let entries = entries.collect();
     harness.feed(Event::Listed { location: Location::Local, path, entries });

@@ -12,7 +12,14 @@ fn at(x: f32, y: f32) -> Point {
 }
 
 fn entry(folder: &str, name: &str, is_dir: bool) -> Entry {
-    Entry { name: name.to_string(), path: VfsPath::new(folder).join(name), is_dir, ..Entry::default() }
+    let mut entry = porthmos_core::Entry::new(
+        porthmos_core::VfsPath::default(),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.metadata.kind = if is_dir { porthmos_core::FileKind::Dir } else { porthmos_core::FileKind::File };
+    entry.path = VfsPath::new(folder).join(name);
+    entry.name = name.to_string();
+    entry
 }
 
 fn source(side: PanelSide, entries: Vec<Entry>) -> DragSource {

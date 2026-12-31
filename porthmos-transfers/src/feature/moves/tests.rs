@@ -19,28 +19,30 @@ use crate::{
 fn local_entry(t: &TestEngine, name: &str) -> Entry {
     let path = t.dir.path().join(name);
     let metadata = std::fs::metadata(&path).unwrap();
-    Entry {
-        modified: None,
-        name: name.to_string(),
-        path: from_os_path(&path),
-        is_dir: metadata.is_dir(),
-        size: metadata.len(),
-        permissions: None,
-        ..Default::default()
+    {
+        let mut entry = porthmos_vfs::Entry::new(
+            from_os_path(&path),
+            porthmos_vfs::Metadata::new(
+                if metadata.is_dir() { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File },
+                metadata.len(),
+            ),
+        );
+        entry.name = name.to_string();
+        entry
     }
 }
 
 async fn remote_entry(remote: &FakeFs, path: &str) -> Entry {
     let path = VfsPath::from(path);
     let metadata = remote.stat(&path).await.unwrap();
-    Entry {
-        modified: None,
-        name: path.file_name().unwrap().to_string_lossy().into_owned(),
-        path,
-        is_dir: metadata.is_dir(),
-        size: metadata.size,
-        permissions: None,
-        ..Default::default()
+    {
+        porthmos_vfs::Entry::new(
+            path,
+            porthmos_vfs::Metadata::new(
+                if metadata.is_dir() { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File },
+                metadata.size,
+            ),
+        )
     }
 }
 
@@ -311,14 +313,13 @@ async fn a_source_that_cannot_be_removed_fails_the_job_and_keeps_the_copy() {
     std::fs::create_dir(local(&t, "sealed")).unwrap();
     std::fs::write(local(&t, "sealed/a.txt"), b"hello").unwrap();
     std::fs::set_permissions(local(&t, "sealed"), std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
-    let entry = Entry {
-        modified: None,
-        name: "a.txt".to_string(),
-        path: from_os_path(&local(&t, "sealed/a.txt")),
-        is_dir: false,
-        size: 5,
-        permissions: None,
-        ..Default::default()
+    let entry = {
+        let mut entry = porthmos_vfs::Entry::new(
+            from_os_path(&local(&t, "sealed/a.txt")),
+            porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 5),
+        );
+        entry.name = "a.txt".to_string();
+        entry
     };
 
     t.engine.move_entries(Location::Local, vec![entry], Location::Session(session), VfsPath::from("/up"));
@@ -562,14 +563,13 @@ async fn a_symlink_selected_directly_is_never_followed_or_moved() {
     let mut t = test_engine();
     let (session, remote) = t.add_session("srv");
     remote.file("/var/www/index.html", b"site", None).symlink("/srv/www", "/var/www");
-    let entry = Entry {
-        modified: None,
-        name: "www".to_string(),
-        path: VfsPath::from("/srv/www"),
-        is_dir: true,
-        size: 0,
-        permissions: None,
-        ..Default::default()
+    let entry = {
+        let mut entry = porthmos_vfs::Entry::new(
+            VfsPath::from("/srv/www"),
+            porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::Dir, 0),
+        );
+        entry.name = "www".to_string();
+        entry
     };
 
     t.engine.move_entries(Location::Session(session), vec![entry], Location::Local, from_os_path(t.dir.path()));
@@ -644,14 +644,13 @@ async fn retrying_after_the_original_could_not_be_removed_moves_it_once_it_can_b
     std::fs::create_dir(local(&t, "sealed")).unwrap();
     std::fs::write(local(&t, "sealed/a.txt"), b"hello").unwrap();
     std::fs::set_permissions(local(&t, "sealed"), std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
-    let entry = Entry {
-        modified: None,
-        name: "a.txt".to_string(),
-        path: from_os_path(&local(&t, "sealed/a.txt")),
-        is_dir: false,
-        size: 5,
-        permissions: None,
-        ..Default::default()
+    let entry = {
+        let mut entry = porthmos_vfs::Entry::new(
+            from_os_path(&local(&t, "sealed/a.txt")),
+            porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 5),
+        );
+        entry.name = "a.txt".to_string();
+        entry
     };
     t.engine.move_entries(Location::Local, vec![entry], Location::Session(session), VfsPath::from("/up"));
     t.settle().await;

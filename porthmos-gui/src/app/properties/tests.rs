@@ -12,7 +12,15 @@ use crate::testing::Harness;
 const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 fn file(folder: &VfsPath, name: &str, is_dir: bool) -> Entry {
-    Entry { name: name.to_string(), path: folder.join(name), is_dir, size: 10, ..Entry::default() }
+    let mut entry = porthmos_core::Entry::new(
+        porthmos_core::VfsPath::default(),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.metadata.kind = if is_dir { porthmos_core::FileKind::Dir } else { porthmos_core::FileKind::File };
+    entry.metadata.size = 10;
+    entry.path = folder.join(name);
+    entry.name = name.to_string();
+    entry
 }
 
 fn harness_with(entries: &[(&str, bool)]) -> Harness {

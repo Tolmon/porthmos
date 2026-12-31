@@ -238,14 +238,16 @@ impl Rig {
 
     fn entry(path: &Path, is_dir: bool) -> Entry {
         let size = if is_dir { 0 } else { std::fs::metadata(path).unwrap().len() };
-        Entry {
-            modified: None,
-            name: path.file_name().unwrap().to_string_lossy().into_owned(),
-            path: from_os_path(path),
-            is_dir,
-            size,
-            permissions: None,
-            ..Default::default()
+        {
+            let mut entry = porthmos_vfs::Entry::new(
+                from_os_path(path),
+                porthmos_vfs::Metadata::new(
+                    if is_dir { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File },
+                    size,
+                ),
+            );
+            entry.name = path.file_name().unwrap().to_string_lossy().into_owned();
+            entry
         }
     }
 

@@ -68,14 +68,14 @@ impl SortSpec {
 }
 
 pub fn sort_entries(entries: &mut [Entry], spec: SortSpec) {
-    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| compare_by(a, b, spec)));
+    entries.sort_by(|a, b| b.is_dir().cmp(&a.is_dir()).then_with(|| compare_by(a, b, spec)));
 }
 
 fn compare_by(a: &Entry, b: &Entry, spec: SortSpec) -> Ordering {
     let primary = match spec.key {
         SortKey::Name => natural_cmp(&a.name, &b.name),
-        SortKey::Size => a.size.cmp(&b.size),
-        SortKey::Modified => a.modified.cmp(&b.modified),
+        SortKey::Size => a.metadata.size.cmp(&b.metadata.size),
+        SortKey::Modified => a.metadata.modified.cmp(&b.metadata.modified),
         SortKey::Type => natural_cmp(extension_of(&a.name), extension_of(&b.name)),
     };
     let primary = match spec.order {

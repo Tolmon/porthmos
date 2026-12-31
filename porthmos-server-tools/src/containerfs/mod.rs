@@ -12,7 +12,7 @@ use std::{
 use porthmos_exec::{CommandOutput, Exec, StreamEnd};
 use porthmos_monitor::{ContainerRef, Privilege, in_container};
 use porthmos_vfs::{
-    DirItem, Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, VfsPath, Writer, async_trait, posix,
+    Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, VfsPath, Writer, async_trait, posix,
 };
 use tokio::{
     io::{AsyncRead, ReadBuf},
@@ -128,26 +128,25 @@ impl FileSystem for ContainerFs {
         let lines = self.lines(&posix::list(dir), dir).await?;
         Ok(lines
             .into_iter()
-            .map(|line| Entry {
-                is_dir: line.metadata.is_dir(),
-                size: line.metadata.size,
-                permissions: line.metadata.permissions,
-                modified: line.metadata.modified,
-                path: dir.join(&line.name),
-                name: line.name,
-                owner: Some(line.owner),
-                group: Some(line.group),
-                link_target: None,
-                hidden: false,
+            .map(|line| {
+                let mut entry = Entry::new(dir.join(&line.name), line.metadata);
+                entry.name = line.name;
+                entry.owner = Some(line.owner);
+                entry.group = Some(line.group);
+                entry
             })
             .collect())
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         let lines = self.lines(&posix::list(dir), dir).await?;
         Ok(lines
             .into_iter()
-            .map(|line| DirItem { path: dir.join(&line.name), name: line.name, metadata: line.metadata })
+            .map(|line| {
+                let mut entry = Entry::new(dir.join(&line.name), line.metadata);
+                entry.name = line.name;
+                entry
+            })
             .collect())
     }
 
@@ -208,8 +207,8 @@ impl FileSystem for ContainerFs {
         Ok(Writer { stream, offset })
     }
 
-    async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {
-        self.run_ok(&posix::touch(path, seconds), path).await
+    async fn set_modified(&self, path: &VfsPath, modified: SystemTime) -> Result<(), ProtocolError> {
+        self.run_ok(&posix::touch(path, modified), path).await
     }
 
     fn can_set_modified(&self) -> bool {
@@ -229,8 +228,8 @@ impl FileSystem for ContainerFs {
         Ok(posix::parse_free_space(&String::from_utf8_lossy(&output.stdout)))
     }
 
-    fn time_resolution(&self) -> u64 {
-        60
+    fn time_resolution(&self) -> Duration {
+        Duration::from_secs(60)
     }
 
     fn transfer_limit(&self) -> Option<usize> {

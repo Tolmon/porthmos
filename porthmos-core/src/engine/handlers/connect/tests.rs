@@ -428,14 +428,13 @@ async fn disconnecting_during_a_copy_cancels_it_and_late_results_do_not_bring_it
         .iter()
         .map(|name| {
             std::fs::write(t.dir.path().join(name), vec![0u8; 64]).unwrap();
-            Entry {
-                modified: None,
-                name: name.to_string(),
-                path: from_os_path(&t.dir.path().join(name)),
-                is_dir: false,
-                size: 64,
-                permissions: None,
-                ..Default::default()
+            {
+                let mut entry = porthmos_vfs::Entry::new(
+                    from_os_path(&t.dir.path().join(name)),
+                    porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 64),
+                );
+                entry.name = name.to_string();
+                entry
             }
         })
         .collect();

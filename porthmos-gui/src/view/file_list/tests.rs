@@ -1,4 +1,3 @@
-use porthmos_core::Entry;
 use porthmos_core::listing::Row;
 
 use porthmos_core::folder_compare::Mark;
@@ -34,7 +33,15 @@ fn palette() -> Palette {
 }
 
 fn entry(name: &str, is_dir: bool) -> Row {
-    Row::Entry(Entry { name: name.to_string(), is_dir, ..Entry::default() })
+    Row::Entry({
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.metadata.kind = if is_dir { porthmos_core::FileKind::Dir } else { porthmos_core::FileKind::File };
+        entry.name = name.to_string();
+        entry
+    })
 }
 
 fn state(cursor: bool, selected: bool, focused: bool, drop: bool) -> RowState {
@@ -81,7 +88,15 @@ fn the_accent_edge_marks_selection_cursor_and_drop_in_the_active_panel() {
 }
 
 fn link(name: &str, target: &str) -> Row {
-    Row::Entry(Entry { name: name.to_string(), link_target: Some(target.to_string()), ..Entry::default() })
+    Row::Entry({
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.name = name.to_string();
+        entry.link_target = Some(target.to_string());
+        entry
+    })
 }
 
 #[test]

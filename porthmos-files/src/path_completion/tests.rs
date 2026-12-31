@@ -6,18 +6,13 @@ use porthmos_kernel::Location;
 const REMOTE: Location = Location::Session(1);
 
 fn entry(name: &str, is_dir: bool) -> Entry {
-    Entry {
-        name: name.to_string(),
-        path: VfsPath::new(&format!("/{name}")),
-        is_dir,
-        size: 0,
-        permissions: None,
-        modified: None,
-        owner: None,
-        group: None,
-        link_target: None,
-        hidden: name.starts_with('.'),
-    }
+    let mut entry = porthmos_vfs::Entry::new(
+        VfsPath::new(&format!("/{name}")),
+        porthmos_vfs::Metadata::new(if is_dir { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File }, 0),
+    );
+    entry.name = name.to_string();
+    entry.hidden = name.starts_with('.');
+    entry
 }
 
 fn folders(names: &[&str]) -> Vec<Entry> {

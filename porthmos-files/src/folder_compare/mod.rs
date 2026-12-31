@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use porthmos_copy::times::unix_seconds;
 use porthmos_i18n as i18n;
 use porthmos_vfs::Entry;
 
@@ -40,13 +41,15 @@ impl FolderMarks {
 }
 
 fn paired_marks(left: &Entry, right: &Entry) -> Option<(Mark, Mark)> {
-    if left.is_dir != right.is_dir {
+    if left.is_dir() != right.is_dir() {
         return Some((Mark::KindDiffers, Mark::KindDiffers));
     }
-    if left.is_dir {
+    if left.is_dir() {
         return None;
     }
-    if let (Some(left_time), Some(right_time)) = (left.modified, right.modified) {
+    if let (Some(left_time), Some(right_time)) =
+        (unix_seconds(left.metadata.modified), unix_seconds(right.metadata.modified))
+    {
         if left_time > right_time.saturating_add(TIME_TOLERANCE_SECS) {
             return Some((Mark::Newer, Mark::Older));
         }
@@ -54,7 +57,7 @@ fn paired_marks(left: &Entry, right: &Entry) -> Option<(Mark, Mark)> {
             return Some((Mark::Older, Mark::Newer));
         }
     }
-    (left.size != right.size).then_some((Mark::SizeDiffers, Mark::SizeDiffers))
+    (left.metadata.size != right.metadata.size).then_some((Mark::SizeDiffers, Mark::SizeDiffers))
 }
 
 pub fn compare_folders(left: &[Entry], right: &[Entry]) -> FolderMarks {

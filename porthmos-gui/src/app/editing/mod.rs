@@ -39,7 +39,7 @@ impl App {
             return;
         };
         let file = match panel.target_entries().as_slice() {
-            [entry] if !entry.is_dir => entry.clone(),
+            [entry] if !entry.is_dir() => entry.clone(),
             [] | [_] => return self.push_notice(Severity::Warning, tr("Can't edit a folder")),
             _ => return self.push_notice(Severity::Warning, tr("Select one file to edit")),
         };

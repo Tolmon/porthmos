@@ -328,7 +328,7 @@ pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
         ),
         Modal::Permissions { mode, entries, recursive, .. } => (
             permissions_title(entries),
-            permissions_body(*mode, *recursive, entries.iter().any(|entry| entry.is_dir), palette),
+            permissions_body(*mode, *recursive, entries.iter().any(|entry| entry.is_dir()), palette),
             buttons(&tr("Apply"), &tr("Cancel"), palette),
         ),
         Modal::Properties { pane, .. } => {
