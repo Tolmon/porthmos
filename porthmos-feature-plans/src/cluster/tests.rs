@@ -1,43 +1,48 @@
-use std::{
-    fs,
-    io::Write,
-    process::{Command as Process, Stdio},
-};
-
 use super::*;
 
-/// Runs a command of the join step for real, on a file of the test's own.
-fn sh(script: &str, file: &std::path::Path, input: &str) -> bool {
-    let script = script.replace("/etc/rancher/k3s/config.yaml", file.to_str().unwrap());
-    let script = script.replace("/etc/rancher/k3s", file.parent().unwrap().to_str().unwrap());
-    let mut child =
-        Process::new("sh").args(["-c", &script]).stdin(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
-    // A script that refuses may close its input first.
-    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
-    child.wait().unwrap().success()
-}
-
+/// The join step's shell, run for real on a file of the test's own.
 #[cfg(target_os = "linux")]
-#[test]
-fn the_join_step_keeps_other_settings_and_its_undo_takes_out_only_its_own() {
-    let blueprint = join("10.0.0.11").unwrap();
-    let step = &blueprint.steps()[0];
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("config.yaml");
+mod join_step {
+    use std::{
+        fs,
+        io::Write,
+        process::{Command as Process, Stdio},
+    };
 
-    for before in [None, Some("node-name: worker-1")] {
-        if let Some(text) = before {
-            fs::write(&file, text).unwrap();
+    use super::*;
+
+    /// Runs a command of the join step for real, on a file of the test's own.
+    fn sh(script: &str, file: &std::path::Path, input: &str) -> bool {
+        let script = script.replace("/etc/rancher/k3s/config.yaml", file.to_str().unwrap());
+        let script = script.replace("/etc/rancher/k3s", file.parent().unwrap().to_str().unwrap());
+        let mut child =
+            Process::new("sh").args(["-c", &script]).stdin(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        // A script that refuses may close its input first.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        child.wait().unwrap().success()
+    }
+
+    #[test]
+    fn the_join_step_keeps_other_settings_and_its_undo_takes_out_only_its_own() {
+        let blueprint = join("10.0.0.11").unwrap();
+        let step = &blueprint.steps()[0];
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.yaml");
+
+        for before in [None, Some("node-name: worker-1")] {
+            if let Some(text) = before {
+                fs::write(&file, text).unwrap();
+            }
+            assert!(!sh(&step.check, &file, ""));
+            assert!(!sh(&step.action, &file, ""), "no token, no change");
+            assert!(sh(&step.action, &file, "K10abc::server:def\n"));
+            assert!(sh(&step.check, &file, "") && sh(&step.verify, &file, ""));
+            let written = fs::read_to_string(&file).unwrap();
+            assert!(written.ends_with("server: https://10.0.0.11:6443\ntoken: K10abc::server:def\n"), "{written}");
+            assert!(!sh(&step.action, &file, "other\n"), "a server or token already there is left alone");
+            assert!(sh(step.reverse.as_deref().unwrap(), &file, ""));
+            assert_eq!(fs::read_to_string(&file).ok(), before.map(|text| format!("{text}\n")));
         }
-        assert!(!sh(&step.check, &file, ""));
-        assert!(!sh(&step.action, &file, ""), "no token, no change");
-        assert!(sh(&step.action, &file, "K10abc::server:def\n"));
-        assert!(sh(&step.check, &file, "") && sh(&step.verify, &file, ""));
-        let written = fs::read_to_string(&file).unwrap();
-        assert!(written.ends_with("server: https://10.0.0.11:6443\ntoken: K10abc::server:def\n"), "{written}");
-        assert!(!sh(&step.action, &file, "other\n"), "a server or token already there is left alone");
-        assert!(sh(step.reverse.as_deref().unwrap(), &file, ""));
-        assert_eq!(fs::read_to_string(&file).ok(), before.map(|text| format!("{text}\n")));
     }
 }
 
