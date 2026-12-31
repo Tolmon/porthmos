@@ -801,3 +801,17 @@ fn an_empty_provider_key_says_so() {
     assert_eq!(key.expose(), "");
     assert_eq!(format!("{key:?}"), "ProviderKey(<redacted>)");
 }
+
+#[tokio::test]
+async fn settle_waits_for_a_task_that_outlasts_the_quiet_period() {
+    let mut t = test_engine();
+    let internal = t.engine.internal.clone();
+    t.engine.tasks.spawn("slow", Scope::Background, move |_| async move {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let _ = internal.send(Internal::AuditVerified(AuditStatus::Unavailable));
+    });
+
+    t.settle().await;
+
+    assert!(t.drain().iter().any(|event| matches!(event, Event::AuditVerified(_))));
+}
