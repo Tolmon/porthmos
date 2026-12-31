@@ -307,8 +307,8 @@ fn the_server_blades_list_every_page_and_mark_the_shown_one() {
     assert_eq!(shown, ["SSH keys"]);
     assert_eq!(
         pages.len(),
-        12,
-        "four health pages, logs, tunnels, resources, score, kubernetes, plans, keys and certificates"
+        13,
+        "four health pages, logs, tunnels, resources, score, kubernetes, node, plans, keys and certificates"
     );
     assert!(crate::view::side::items(&harness.app).iter().any(|item| item.title == "alpha"));
 }

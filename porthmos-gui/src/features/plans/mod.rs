@@ -126,6 +126,19 @@ impl Plans {
         self.chosen = Some(Chosen::new(vec![Part { connection, blueprint, takes_token: false }]));
     }
 
+    /// Shows the plan of a built-in blueprint for `connection`, as if both were chosen on the page. A plan that
+    /// is running stays on screen instead.
+    pub(crate) fn open_built_in(&mut self, shell: &mut Shell<'_, ()>, connection: String, name: &str) -> Task<Message> {
+        if !self.busy() {
+            self.read(shell);
+            self.connection = Some(connection);
+            if let Some(blueprint) = BUNDLED.iter().find(|blueprint| blueprint.name() == name) {
+                self.choose(shell, Box::new(blueprint.clone()));
+            }
+        }
+        self.run_action(shell, SHOW)
+    }
+
     /// The ticked agents that are still connected and are not the server, in the order of the list.
     pub(crate) fn agents(&self) -> Vec<String> {
         let server = self.connection.as_ref();

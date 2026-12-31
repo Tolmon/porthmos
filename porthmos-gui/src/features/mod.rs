@@ -13,6 +13,7 @@ use crate::theme::Palette;
 
 pub mod ca;
 pub mod kubernetes;
+pub mod node;
 pub mod plans;
 pub mod resources;
 pub mod score;
@@ -42,6 +43,11 @@ pub enum Effect<Modal> {
     /// Switch the main area to the saved connections.
     ShowConnections,
     Modal(Modal),
+    /// Show the plan of a built-in blueprint for a server; nothing runs until it is approved there.
+    Plan {
+        connection: String,
+        blueprint: &'static str,
+    },
     /// Press the accept button of the dialog in front.
     AcceptModal,
 }
@@ -71,6 +77,10 @@ impl<'a, Modal> Shell<'a, Modal> {
         self.effects.push(Effect::Modal(modal));
     }
 
+    pub fn plan(&mut self, connection: String, blueprint: &'static str) {
+        self.effects.push(Effect::Plan { connection, blueprint });
+    }
+
     pub fn accept_modal(&mut self) {
         self.effects.push(Effect::AcceptModal);
     }
@@ -84,6 +94,7 @@ impl<'a, Modal> Shell<'a, Modal> {
                 Effect::Show(feature) => Effect::Show(feature),
                 Effect::ShowConnections => Effect::ShowConnections,
                 Effect::Modal(modal) => Effect::Modal(wrap(modal)),
+                Effect::Plan { connection, blueprint } => Effect::Plan { connection, blueprint },
                 Effect::AcceptModal => Effect::AcceptModal,
             })
             .collect()
@@ -367,13 +378,20 @@ impl<'a> Inputs<'a> {
     }
 }
 
-features! { tunnels: Tunnels(tunnels::Tunnels), ca: Certificates(ca::Certificates), plans: Plans(plans::Plans), resources: Resources(resources::Resources), score: Score(score::Score), kubernetes: Kubernetes(kubernetes::Kubernetes) }
+features! { tunnels: Tunnels(tunnels::Tunnels), ca: Certificates(ca::Certificates), plans: Plans(plans::Plans), resources: Resources(resources::Resources), score: Score(score::Score), kubernetes: Kubernetes(kubernetes::Kubernetes), node: Node(node::NodePage) }
 
 impl Features {
     pub fn change_audit_arrived(
         &mut self, records: Vec<porthmos_core::AuditRecord>, status: porthmos_core::AuditStatus,
     ) {
         self.resources.history.read(records, status);
+    }
+
+    /// Opens the Plans page on a built-in blueprint for one server.
+    pub fn open_plan(&mut self, inputs: Inputs<'_>, connection: String, blueprint: &str) -> Outcome {
+        let mut shell = inputs.shell();
+        let task = self.plans.open_built_in(&mut shell, connection, blueprint).map(FeatureMessage::Plans);
+        Outcome { task, effects: shell.into_effects(FeatureModal::Plans) }
     }
 
     pub fn plan_audit_arrived(&mut self, records: Vec<porthmos_core::AuditRecord>, status: porthmos_core::AuditStatus) {

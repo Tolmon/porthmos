@@ -257,6 +257,11 @@ not supported yet.
   on standard input for each request, so the server's administrators can read
   it. One that runs programs or reads files there is not used until you allow
   it. The current context is used.
+- **Porthmos Node** — the Porthmos Node page asks the Node of a connected
+  server what it can do, by running `porthmos-node bridge` over the SSH
+  connection: no port is opened and nothing is changed. What the Node lacks is
+  greyed, and a banner offers to install or update it through a plan you read
+  and approve. Your account must be in the server's `porthmos` group.
 - **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
   blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent), or a TOML file of your own. Every
   command is shown before anything runs. You first allow the checks, then
