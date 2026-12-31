@@ -49,6 +49,34 @@ pub enum Problem {
     Expired(Vec<String>),
     /// Certificate files that expire within 30 days.
     Expiring(Vec<String>),
+    /// Every place looked at was read, and none schedules a restic or borg backup.
+    NoBackupJob,
+}
+
+/// The program a scheduled backup job runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Restic,
+    Borg,
+    Borgmatic,
+    Resticprofile,
+    Autorestic,
+    Emborg,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Schedule {
+    SystemTimer,
+    UserTimer,
+    SystemCron,
+    UserCron,
+}
+
+/// A scheduled backup job. Nothing else about it is collected: its command line can hold a password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Job {
+    pub tool: Tool,
+    pub schedule: Schedule,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,8 +92,6 @@ pub enum State {
     /// Something could not be read: no findings does not mean no problems.
     Partial(Reason),
     Unknown(Reason),
-    /// Porthmos has no honest way to check it.
-    NotChecked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,6 +108,10 @@ pub enum Reason {
     CertificatesUnreadable,
     /// No certificate in the places looked at; there may be others.
     NoCertificates,
+    /// Without root, other users' crontabs and timers are hidden.
+    BackupsNeedRoot,
+    /// Some crontabs, timers or scripts could not be read.
+    BackupsUnreadable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,11 +121,13 @@ pub struct AreaReport {
     pub findings: Vec<Finding>,
     /// How many items were read (certificates).
     pub read: usize,
+    /// The scheduled backup jobs found.
+    pub jobs: Vec<Job>,
 }
 
 impl AreaReport {
     pub(crate) fn unknown(area: Area, reason: Reason) -> Self {
-        Self { area, state: State::Unknown(reason), findings: Vec::new(), read: 0 }
+        Self { area, state: State::Unknown(reason), findings: Vec::new(), read: 0, jobs: Vec::new() }
     }
 }
 

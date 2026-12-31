@@ -38,5 +38,5 @@ pub(super) fn read(answer: &str) -> AreaReport {
         (_, true) => State::Partial(Reason::CertificatesUnreadable),
         (_, false) => State::Checked,
     };
-    AreaReport { area: Area::Certificates, state, findings, read }
+    AreaReport { area: Area::Certificates, state, findings, read, jobs: Vec::new() }
 }

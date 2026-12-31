@@ -53,5 +53,5 @@ pub(super) fn read(snapshot: Option<&PortsSnapshot>, answer: &str) -> AreaReport
     }
     let whole = section(answer, "ports").is_some_and(|lines| lines.is_empty()) && snapshot.listening.len() < CUT;
     let state = if whole { State::Checked } else { State::Partial(Reason::Sockets) };
-    AreaReport { area: Area::Ports, state, findings, read: snapshot.listening.len() }
+    AreaReport { area: Area::Ports, state, findings, read: snapshot.listening.len(), jobs: Vec::new() }
 }

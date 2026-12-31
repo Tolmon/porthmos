@@ -1,5 +1,7 @@
 use porthmos_core::{Command, Envelope};
-use porthmos_feature_score::{Area, AreaReport, Problem, Reason, Refusal, ScoreCommand, Scored, State};
+use porthmos_feature_score::{
+    Area, AreaReport, Job, Problem, Reason, Refusal, Schedule, ScoreCommand, Scored, State, Tool,
+};
 
 use super::view::{plan, verdict};
 use super::*;
@@ -46,10 +48,12 @@ fn an_answer_is_shown_only_for_the_server_and_request_it_belongs_to() {
 #[test]
 fn only_an_area_read_in_full_says_no_problem() {
     let fine = porthmos_core::i18n::text("gui.score.no_problem");
-    let says =
-        |state| verdict(&AreaReport { area: Area::Certificates, state, findings: Vec::new(), read: 1 }).contains(&fine);
+    let says = |state| {
+        let area = AreaReport { area: Area::Certificates, state, findings: Vec::new(), read: 1, jobs: Vec::new() };
+        verdict(&area).contains(&fine)
+    };
     assert!(says(State::Checked));
-    for state in [State::Partial(Reason::Sockets), State::Unknown(Reason::NoCertificates), State::NotChecked] {
+    for state in [State::Partial(Reason::Sockets), State::Unknown(Reason::NoCertificates)] {
         assert!(!says(state), "{state:?}");
     }
 }
@@ -61,4 +65,14 @@ fn every_problem_has_a_plan_and_ssh_plans_show_their_setting() {
     let port = plan(&Problem::Port { port: 6379, service: "Redis", udp: false });
     let certificate = plan(&Problem::Expired(vec!["/a".into()]));
     assert!(port != certificate && !port.contains("gui.") && !certificate.contains("gui."));
+}
+
+#[test]
+fn a_found_backup_job_is_listed_and_never_called_fine() {
+    let jobs = vec![Job { tool: Tool::Borg, schedule: Schedule::UserCron }];
+    let area = AreaReport { area: Area::Backups, state: State::Checked, findings: Vec::new(), read: 1, jobs };
+    let lines = verdict(&area);
+    assert!(lines[0].contains("borg") && !lines.join(" ").contains("gui."), "{lines:?}");
+    assert!(!lines.contains(&porthmos_core::i18n::text("gui.score.no_problem")));
+    assert!(plan(&Problem::NoBackupJob).contains("restic"));
 }
