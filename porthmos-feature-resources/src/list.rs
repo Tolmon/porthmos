@@ -1,9 +1,14 @@
 //! The one command and the reading of its answer. All of the answer is untrusted text.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use porthmos_exec::{Command, Exec};
 use porthmos_manifest::{ManifestId, Owner};
+use tokio::time::timeout;
+
+/// A server that says nothing must not hold a place in a search for ever.
+const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// More than this is refused rather than shown in part.
 pub const MAX_CONTAINERS: usize = 1000;
@@ -53,7 +58,8 @@ pub enum Refusal {
 
 pub(crate) async fn list(exec: &dyn Exec) -> Result<Vec<Container>, Refusal> {
     let command = Command::new("sh").arg("-s");
-    let output = exec.run_with_input(&command, SCRIPT.as_bytes()).await.map_err(|_| Refusal::Unreadable)?;
+    let ran = timeout(TIMEOUT, exec.run_with_input(&command, SCRIPT.as_bytes())).await;
+    let output = ran.map_err(|_| Refusal::Unreadable)?.map_err(|_| Refusal::Unreadable)?;
     if output.status != Some(0) {
         return Err(Refusal::Unreadable);
     }
