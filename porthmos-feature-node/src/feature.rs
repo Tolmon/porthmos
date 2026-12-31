@@ -3,7 +3,7 @@ use std::sync::Arc;
 use porthmos_exec::Exec;
 use porthmos_kernel::{Context, Envelope, Feature, FeatureId, tasks::Scope};
 
-use crate::{Answered, Checked, ID, NodeCommand, Recalled, checks, history, probe};
+use crate::{Answered, Checked, Hushed, ID, NodeCommand, Recalled, checks, history, probe, silence};
 
 /// Keeps nothing between requests and writes nothing, on either end.
 #[derive(Default)]
@@ -52,6 +52,17 @@ impl Feature for NodeFeature {
                 });
             }
             NodeCommand::Checked(checked) => context.emit(ID, checked),
+            NodeCommand::Silence { run, connection, group, names, length } => {
+                let Some(exec) = exec_of(context, &connection) else {
+                    return context.emit(ID, Hushed { run, connection, group, silence: None });
+                };
+                let outbox = context.outbox();
+                context.tasks().spawn("node", Scope::Background, move |_| async move {
+                    let silence = Some(silence(exec.as_ref(), &names, length).await);
+                    outbox(Envelope::new(ID, NodeCommand::Hushed(Hushed { run, connection, group, silence })));
+                });
+            }
+            NodeCommand::Hushed(hushed) => context.emit(ID, hushed),
         }
     }
 }

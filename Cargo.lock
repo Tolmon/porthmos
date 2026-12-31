@@ -4811,10 +4811,12 @@ dependencies = [
 name = "porthmos-feature-node"
 version = "2026.5.0-dev.4"
 dependencies = [
+ "chrono",
  "porthmos-api",
  "porthmos-exec",
  "porthmos-kernel",
  "porthmos-ops",
+ "serde_json",
  "tokio",
 ]
 

@@ -65,7 +65,7 @@ The repository is a Cargo workspace:
   backups, read only.
 - `porthmos-feature-node` — the engine half of the Porthmos Node page: it asks
   a server's Node what it can do, whether the server can run virtual machines
-  for its recorded history and how its checks stand, read only.
+  for its recorded history and how its checks stand, and silences a check.
 - `porthmos-feature-kubernetes` — the engine half of the Kubernetes page: the
   sealed kubeconfigs and the read-only `kubectl` commands.
 - `porthmos-feature-ca` — the engine half of the Certificates page: your
