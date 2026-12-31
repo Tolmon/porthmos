@@ -76,7 +76,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo check --workspace --all-targets --all-features
+      # porthmos-s3's test server (s3s) needs a newer Rust, so only its library is checked here.
+      - run: cargo check --workspace --all-targets --all-features --exclude porthmos-s3
+      - run: cargo check -p porthmos-s3
 
   downstream:
     # Does the desktop still build with this pull request's crates in place of the tagged ones?

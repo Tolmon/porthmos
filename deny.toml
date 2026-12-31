@@ -11,7 +11,10 @@ unmaintained = "workspace"
 unsound = "all"
 # A yanked version was withdrawn by its author and `cargo update` moves off it.
 yanked = "deny"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0253", reason = "lru comes from dav-server, the fake server porthmos-webdav is tested against; nothing shipped uses it. Review by 2027-03-15." },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not known vulnerable. porthmos-ftp uses it for one date; replacing it is its own change. Review by 2027-03-15." },
+]
 
 [licenses]
 allow = [
