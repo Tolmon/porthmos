@@ -324,8 +324,10 @@ not supported yet.
   at the next attempt to trust it). It needs root or sudo without a password, and
   an offline recovery key already in root's `authorized_keys`. To log in,
   "Use for connection…" on that page sets the "Identity file" and "Certificate
-  file" of a saved SFTP or SCP connection. There is no revocation: a certificate
-  works until it expires. Issued serials are listed in `ca/issued.log` next to the settings.
+  file" of a saved SFTP or SCP connection. Issued serials are listed in
+  `ca/issued.log` next to the settings. There is no revoke button: to refuse a
+  certificate before it expires, add its serial, one a line, to
+  `/etc/porthmos/ssh-ca/revoked` on each server and trust that server again.
 
 ## Agent
 
