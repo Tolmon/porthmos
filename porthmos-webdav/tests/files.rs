@@ -34,7 +34,8 @@ async fn read_dir_reports_kinds_sizes_and_times_without_the_directory_itself() {
     assert_eq!(entries.len(), 2);
 }
 
-fn within_a_day_of_now(modified: Option<u64>) -> bool {
+fn within_a_day_of_now(modified: Option<std::time::SystemTime>) -> bool {
+    let modified = modified.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|age| age.as_secs());
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     modified.is_some_and(|seconds| seconds.abs_diff(now) < 86_400)
 }
@@ -46,7 +47,7 @@ async fn list_reports_the_modification_time_of_a_new_file() {
 
     let entries = fs.list(&VfsPath::new("/")).await.unwrap();
 
-    assert!(within_a_day_of_now(entries[0].modified), "{:?}", entries[0].modified);
+    assert!(within_a_day_of_now(entries[0].metadata.modified), "{:?}", entries[0].metadata.modified);
 }
 
 #[tokio::test]
@@ -232,7 +233,10 @@ async fn the_connection_cannot_keep_modification_times() {
     let (_server, fs, _dir) = open(Options::default()).await;
 
     assert!(!fs.can_set_modified());
-    assert_eq!(fs.time_resolution(), 2);
-    let error = fs.set_modified(&VfsPath::new("/anything"), 5).await.unwrap_err();
+    assert_eq!(fs.time_resolution(), std::time::Duration::from_secs(2));
+    let error = fs
+        .set_modified(&VfsPath::new("/anything"), std::time::UNIX_EPOCH + std::time::Duration::from_secs(5))
+        .await
+        .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported);
 }
