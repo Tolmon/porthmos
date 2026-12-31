@@ -65,7 +65,8 @@ The repository is a Cargo workspace:
 - `porthmos-feature-score` — the engine half of the Security score page: it
   checks a server's open ports, SSH settings and certificates, read only.
 - `porthmos-feature-node` — the engine half of the Porthmos Node page: it asks
-  a server's Node what it can do, read only.
+  a server's Node what it can do and whether the server can run virtual
+  machines, read only.
 - `porthmos-agent` — the agent loop: turns, limits and the system prompt.
 - `porthmos-provider` — the model services the agent can talk to.
 - `porthmos-broker` — the tools the agent may use, the permission modes and the

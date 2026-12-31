@@ -16,7 +16,7 @@ ALLOWED = {
     "porthmos-core": ["porthmos-agent", "porthmos-audit", "porthmos-broker", "porthmos-connections", "porthmos-copy", "porthmos-error", "porthmos-exec", "porthmos-files", "porthmos-ftp", "porthmos-highlight", "porthmos-i18n", "porthmos-kernel", "porthmos-keys", "porthmos-lfs", "porthmos-monitor", "porthmos-protocol", "porthmos-provider", "porthmos-redact", "porthmos-s3", "porthmos-scp", "porthmos-server-tools", "porthmos-sftp", "porthmos-storage", "porthmos-transfers", "porthmos-update", "porthmos-vfs", "porthmos-webdav"],
     "porthmos-feature-ca": ["porthmos-blueprint", "porthmos-ca", "porthmos-core", "porthmos-exec", "porthmos-kernel", "porthmos-protocol", "porthmos-ssh", "porthmos-storage", "porthmos-vfs"],
     "porthmos-feature-kubernetes": ["porthmos-connections", "porthmos-exec", "porthmos-kernel", "porthmos-storage"],
-    "porthmos-feature-node": ["porthmos-api", "porthmos-exec", "porthmos-kernel"],
+    "porthmos-feature-node": ["porthmos-api", "porthmos-exec", "porthmos-kernel", "porthmos-ops"],
     "porthmos-feature-plans": ["porthmos-blueprint", "porthmos-core", "porthmos-error", "porthmos-exec", "porthmos-kernel", "porthmos-manifest", "porthmos-redact", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-feature-score": ["porthmos-exec", "porthmos-kernel", "porthmos-monitor"],
     "porthmos-feature-resources": ["porthmos-exec", "porthmos-feature-score", "porthmos-kernel", "porthmos-manifest"],

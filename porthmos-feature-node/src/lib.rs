@@ -1,6 +1,6 @@
-//! The Node, engine half: ask the Porthmos Node of a server what it can do. It sends one `hello` through
-//! `porthmos-node bridge` on the SSH connection that is already open, so no port is opened and nothing is changed.
-//! Everything that comes back is untrusted.
+//! The Node, engine half: ask the Porthmos Node of a server what it can do, and whether that server can run
+//! virtual machines. It asks through `porthmos-node bridge` on the SSH connection that is already open, so no port is
+//! opened and nothing is changed. Everything that comes back is untrusted.
 
 mod feature;
 mod probe;
@@ -8,7 +8,8 @@ mod probe;
 use porthmos_kernel::FeatureId;
 
 pub use feature::NodeFeature;
-pub use probe::{Node, Part, probe};
+pub use porthmos_api::discovery::Virtualization;
+pub use probe::{Host, Node, Part, probe};
 
 pub const ID: FeatureId = FeatureId("node");
 

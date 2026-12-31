@@ -2,10 +2,10 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Operation;
 use iced_runtime::user_interface::{Cache, UserInterface};
 use porthmos_core::{Command, Envelope};
-use porthmos_feature_node::{Answered, Node, NodeCommand, Part};
+use porthmos_feature_node::{Answered, Host, Node, NodeCommand, Part, Virtualization};
 use porthmos_ui::state::Kind;
 
-use super::view::{Availability, Fix, availability, banner_of, body};
+use super::view::{Availability, Fix, Verdict, availability, banner_of, body, verdict};
 use super::*;
 use crate::features::Effect;
 
@@ -20,7 +20,7 @@ fn update(page: &mut NodePage, message: Message) -> Vec<Effect<()>> {
 }
 
 fn old() -> Node {
-    Node::Ready { version: "porthmos-node 0.1.0".into(), missing: vec![Part::Logs, Part::Metrics] }
+    Node::Ready { version: "porthmos-node 0.1.0".into(), missing: vec![Part::Logs, Part::Metrics], host: Host::NotYet }
 }
 
 fn answered(node: Node) -> NodePage {
@@ -64,7 +64,7 @@ fn nothing_is_offered_where_a_plan_would_not_help() {
         assert_eq!(banner_of(&node, "web").expect("a banner").3, None, "{node:?}");
         assert_eq!(availability(&node, Part::Logs), Availability::Unknown);
     }
-    let complete = Node::Ready { version: "1".into(), missing: Vec::new() };
+    let complete = Node::Ready { version: "1".into(), missing: Vec::new(), host: Host::NotYet };
     assert!(banner_of(&complete, "web").is_none());
 }
 
@@ -73,6 +73,43 @@ fn the_fix_opens_the_node_plan_for_the_chosen_server() {
     let mut page = answered(old());
     let effects = update(&mut page, Message::Plan);
     assert_eq!(effects, [Effect::Plan { connection: "web".into(), blueprint: BLUEPRINT }]);
+}
+
+fn with(host: Host) -> Node {
+    Node::Ready { version: "1".into(), missing: Vec::new(), host }
+}
+
+fn found(cpu: Option<bool>, kvm: bool, libvirt: bool) -> Node {
+    with(Host::Reported(Virtualization { cpu, kvm, nested: Some(true), libvirt }))
+}
+
+#[test]
+fn only_a_report_that_says_so_makes_a_server_capable() {
+    let yes = Verdict::Capable { nested: Some(true) };
+    assert_eq!(verdict(&found(Some(true), true, true)), yes);
+    assert_eq!(verdict(&found(None, true, true)), yes, "a CPU that cannot be read, with KVM loaded");
+    let no = |why: &[&'static str]| Verdict::NotCapable(why.to_vec());
+    assert_eq!(verdict(&found(Some(false), true, true)), no(&["vm_no_cpu"]));
+    assert_eq!(verdict(&found(Some(false), false, false)), no(&["vm_no_cpu", "vm_no_libvirt"]));
+    assert_eq!(verdict(&found(None, false, true)), no(&["vm_no_kvm"]));
+    assert_eq!(verdict(&found(Some(true), true, false)), no(&["vm_no_libvirt"]));
+    let unread = [Host::NotOffered, Host::NotYet, Host::NotRead, Host::Refused("x".into()), Host::NoAnswer];
+    let nodes = unread.map(with).into_iter().chain([Node::Absent, Node::Denied, Node::Silent, Node::Unreachable]);
+    for node in nodes {
+        assert!(matches!(verdict(&node), Verdict::Unknown { .. }), "{node:?}");
+    }
+}
+
+#[tokio::test]
+async fn whether_the_server_can_run_machines_is_drawn_with_its_reason() {
+    let page = answered(found(Some(true), true, false));
+    for width in [1100.0, 640.0] {
+        let texts = drawn(&page, width).await;
+        for wanted in ["Virtual machines", "Cannot run virtual machines", "libvirt is not installed on web."] {
+            let (_, at) = texts.iter().find(|(text, _)| text == wanted).unwrap_or_else(|| panic!("{wanted} {width}"));
+            assert!(at.width > 0.0 && at.x + at.width <= width && at.y + at.height <= 600.0, "{wanted} {at:?}");
+        }
+    }
 }
 
 #[derive(Default)]
