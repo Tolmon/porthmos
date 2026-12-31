@@ -12,8 +12,10 @@ porthmos-blueprint.workspace = true
 porthmos-error.workspace = true
 porthmos-exec.workspace = true
 porthmos-kernel.workspace = true
+porthmos-manifest.workspace = true
 porthmos-redact.workspace = true
 porthmos-vfs.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

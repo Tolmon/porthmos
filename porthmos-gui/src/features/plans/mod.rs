@@ -13,6 +13,7 @@ use crate::icons::Icon;
 use crate::theme::Palette;
 
 pub mod history;
+pub mod manifest;
 pub mod view;
 
 const SHOW: &str = "show_plans";
@@ -50,6 +51,7 @@ pub enum Message {
     Toggle(usize),
     /// Show or hide the audit entries of one plan of the history.
     Entries(usize),
+    Manifest(manifest::Message),
 }
 
 /// A blueprint on screen and, once its checks were approved, the run it belongs to.
@@ -71,6 +73,7 @@ pub struct Plans {
     pub(crate) chosen: Option<Chosen>,
     pub(crate) problem: Option<String>,
     pub(crate) history: history::History,
+    pub(crate) manifest: manifest::Repository,
     runs: u64,
 }
 
@@ -176,6 +179,7 @@ impl FeatureView for Plans {
             }
             Message::Close => {}
             Message::Entries(at) => self.history.toggle(at),
+            Message::Manifest(message) => return self.manifest.update(message).map(Message::Manifest),
             message => {
                 let Some(chosen) = self.chosen.as_mut() else {
                     return Task::none();
@@ -241,6 +245,7 @@ impl FeatureView for Plans {
             self.read(shell);
             shell.show(PLANS_ID);
             shell.send(Command::ReadPlanAudit);
+            return self.manifest.reload().map(Message::Manifest);
         }
         Task::none()
     }
