@@ -1,6 +1,6 @@
 mod support;
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use porthmos_protocol::Protocol;
 use porthmos_s3::S3;
@@ -157,15 +157,10 @@ async fn parallel_uploads_run_while_listing() {
 
 #[tokio::test]
 async fn a_read_the_server_never_answers_times_out() {
-    let server = support::start(Options { quirk: Quirk::HangGet, ..Options::default() }).await;
+    let (server, fs, _dir) = open(Options { quirk: Quirk::HangGet, ..Options::default() }).await;
     std::fs::write(server.bucket_dir().join("f"), b"f").unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let fs = S3::new(dir.path().join("k.toml"))
-        .with_timeout(Duration::from_millis(100))
-        .connect(&support::target(server.port, Some(BUCKET), Some(SECRET)), &mut support::answers(vec![]))
-        .await
-        .unwrap()
-        .fs;
+    // Paused only now, so a busy machine cannot time out the connection; the clock then skips the wait.
+    tokio::time::pause();
 
     let error = fs.open_read(&VfsPath::new("/f"), 0).await.err().unwrap();
 

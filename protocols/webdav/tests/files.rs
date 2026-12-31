@@ -213,17 +213,18 @@ async fn a_partially_failed_move_is_an_error() {
 
 #[tokio::test]
 async fn a_move_the_server_never_answers_times_out() {
-    let server = support::start(Options { quirk: support::Quirk::HangMove, ..Options::default() }).await;
+    let (server, fs, _dir) = open(Options { quirk: support::Quirk::HangMove, ..Options::default() }).await;
     std::fs::write(server.root.path().join("f"), b"f").unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let fs = WebDav::new(dir.path().join("k.toml"))
-        .with_timeout(std::time::Duration::from_millis(50))
-        .connect(&support::target(server.port, "", None), &mut support::answers(vec![]))
-        .await
-        .unwrap()
-        .fs;
+    let (from, to) = (VfsPath::new("/f"), VfsPath::new("/g"));
+    let mut rename = fs.rename(&from, &to);
+    tokio::select! {
+        result = &mut rename => panic!("the rename finished: {result:?}"),
+        () = server.hung.notified() => {}
+    }
+    // Paused only now, so a busy machine cannot time out an earlier request; the clock then skips the wait.
+    tokio::time::pause();
 
-    let error = fs.rename(&VfsPath::new("/f"), &VfsPath::new("/g")).await.unwrap_err();
+    let error = rename.await.unwrap_err();
 
     assert_eq!(error.to_string(), "the server did not respond in time");
 }

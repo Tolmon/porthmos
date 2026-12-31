@@ -23,7 +23,7 @@ use hyper_util::rt::TokioIo;
 use md5::{Digest, Md5};
 use porthmos_protocol::{Answer, Prompter, Question, Target};
 use porthmos_vfs::async_trait;
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::Notify};
 
 pub const USER: &str = "u";
 pub const REALM: &str = "porthmos";
@@ -78,6 +78,7 @@ pub fn self_signed_tls() -> TlsFiles {
 pub struct Server {
     pub port: u16,
     pub root: tempfile::TempDir,
+    pub hung: Arc<Notify>,
 }
 
 struct State {
@@ -85,6 +86,7 @@ struct State {
     options: Options,
     generation: AtomicU64,
     authenticated: AtomicU64,
+    hung: Arc<Notify>,
 }
 
 fn acceptor(tls: &TlsFiles) -> tokio_rustls::TlsAcceptor {
@@ -116,7 +118,9 @@ pub async fn start_with_tls(options: Options, tls: Option<&TlsFiles>) -> Server 
         options,
         generation: AtomicU64::new(0),
         authenticated: AtomicU64::new(0),
+        hung: Arc::default(),
     });
+    let hung = state.hung.clone();
     let acceptor = tls.map(acceptor);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -145,7 +149,7 @@ pub async fn start_with_tls(options: Options, tls: Option<&TlsFiles>) -> Server 
             });
         }
     });
-    Server { port, root }
+    Server { port, root, hung }
 }
 
 fn plain(status: StatusCode, body: &'static str) -> Response<Body> {
@@ -183,7 +187,10 @@ async fn serve(state: &State, mut request: Request<Incoming>) -> Response<Body> 
         (Quirk::IgnoreRange, "GET") => {
             request.headers_mut().remove(RANGE);
         }
-        (Quirk::HangPropfind, "PROPFIND") | (Quirk::HangMove, "MOVE") => std::future::pending::<()>().await,
+        (Quirk::HangPropfind, "PROPFIND") | (Quirk::HangMove, "MOVE") => {
+            state.hung.notify_one();
+            std::future::pending::<()>().await;
+        }
         (Quirk::PartialMove, "MOVE") => {
             let mut response = plain(
                 StatusCode::MULTI_STATUS,

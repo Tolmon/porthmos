@@ -137,11 +137,13 @@ async fn parallel_transfers_stay_within_the_channel_cap() {
 
 #[tokio::test]
 async fn a_stalled_read_times_out() {
-    let (server, fs) = open_with(Options::default(), Duration::from_millis(200)).await;
+    let (server, fs) = open(Options::default()).await;
     let fifo = server.root.path().join("fifo");
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
 
     let mut reader = fs.open_read(&from_os_path(&fifo), 1).await.unwrap();
+    // Paused only now, so a busy machine cannot time out the connection; the clock then skips the wait.
+    tokio::time::pause();
     let mut buffer = [0u8; 16];
     let error = reader.read(&mut buffer).await.unwrap_err();
 
