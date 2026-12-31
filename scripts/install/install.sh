@@ -2,6 +2,8 @@
 set -eu
 
 RELEASES="https://github.com/Tolmon/porthmos/releases/download"
+# The key in scripts/release/checksums.pub, which signs SHA256SUMS in every release.
+CHECKSUMS_KEY="vh3iGanrPrTEA6I+lw7na0fcAWdoRU8b9FhLU34N0ko="
 
 say() {
   printf '%s\n' "$*"
@@ -58,6 +60,9 @@ Installs the Porthmos window app (porthmos-gui) into $PORTHMOS_INSTALL_DIR
 Before it changes anything the installer prints a plan and asks whether to
 continue. The question is read from the terminal, so it works through
 curl | sh as well.
+
+The download is installed only if the release's SHA256SUMS carries a valid
+signature and lists it. Checking that needs OpenSSL 3 or newer.
 USAGE
 }
 
@@ -85,20 +90,41 @@ download() {
   curl -fsSL "$@"
 }
 
+# Ed25519 needs OpenSSL 3; the openssl that comes with macOS cannot check it.
+find_openssl() {
+  for candidate in openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do
+    case $("$candidate" version 2> /dev/null) in
+      "OpenSSL "[3-9]*)
+        printf '%s\n' "$candidate"
+        return 0
+        ;;
+    esac
+  done
+  return 1
+}
+
+verify_signature() {
+  printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA%s\n-----END PUBLIC KEY-----\n' "$CHECKSUMS_KEY" > "$temp/key.pem"
+  "$openssl" base64 -d -A -in "$temp/SHA256SUMS.sig" -out "$temp/SHA256SUMS.sig.bin" 2> /dev/null &&
+    "$openssl" pkeyutl -verify -pubin -inkey "$temp/key.pem" -rawin -in "$temp/SHA256SUMS" \
+      -sigfile "$temp/SHA256SUMS.sig.bin" > /dev/null 2>&1
+}
+
+# The signed line has to name this archive, so another signed file cannot stand in for it.
 verify_checksum() {
-  directory=$1
-  sums=$2
+  awk -v name="$archive" '$2 == name' "$temp/SHA256SUMS" > "$temp/expected"
+  [ -s "$temp/expected" ] || return 1
   if command -v sha256sum > /dev/null 2>&1; then
-    (cd "$directory" && sha256sum -c "$sums" > /dev/null 2>&1)
+    (cd "$temp" && sha256sum -c expected > /dev/null 2>&1)
   elif command -v shasum > /dev/null 2>&1; then
-    (cd "$directory" && shasum -a 256 -c "$sums" > /dev/null 2>&1)
+    (cd "$temp" && shasum -a 256 -c expected > /dev/null 2>&1)
   else
     fail "sha256sum or shasum is required to check the download"
   fi
 }
 
 download_release_files() {
-  for name in "$archive" "$archive.sha256"; do
+  for name in "$archive" SHA256SUMS SHA256SUMS.sig; do
     code=0
     download "$@" -o "$temp/$name" "$base/$name" || code=$?
     [ "$code" -eq 0 ] && continue
@@ -113,16 +139,16 @@ fetch_verified() {
   step "Downloading"
   download_release_files "$@"
   step_done "done"
-  step "Checking SHA-256"
+  step "Verifying"
   attempt=1
-  until verify_checksum "$temp" "$archive.sha256"; do
-    [ "$attempt" -lt 2 ] || fail "the download does not match its checksum; nothing was installed"
+  until verify_signature && verify_checksum; do
+    [ "$attempt" -lt 2 ] || fail "the download does not match the signed checksums; nothing was installed"
     printf 'no match, fetching again ... '
     attempt=$((attempt + 1))
     sleep "${PORTHMOS_RETRY_DELAY:-3}"
     download_release_files "$@"
   done
-  step_done "matches"
+  step_done "signed and matching"
 }
 
 data_home() {
@@ -206,7 +232,7 @@ print_plan() {
   say ""
   say "This will:"
   say "  download  $base/$archive"
-  say "  check     its SHA-256 against the $archive.sha256 file in the same release"
+  say "  check     the signature of the release's SHA256SUMS, and the SHA-256 listed there"
   say "  install   $(tilde "$install_dir/$program")   (${existing:-new install})"
   say "  link      $(tilde "$bin_dir/$program")"
   if [ "$(uname -s)" = Linux ]; then
@@ -261,6 +287,10 @@ main() {
   esac
   if [ "$dry_run" -eq 0 ]; then
     command -v curl > /dev/null 2>&1 || fail "curl is required"
+  fi
+
+  if [ "$dry_run" -eq 0 ]; then
+    openssl=$(find_openssl) || fail "OpenSSL 3 or newer is required to check the release signature (macOS: brew install openssl@3)"
   fi
 
   if [ -n "${PORTHMOS_TARGET:-}" ]; then

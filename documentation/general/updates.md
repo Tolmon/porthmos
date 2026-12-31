@@ -63,6 +63,10 @@ archive, never the installer, and replace the installed program in place.
 
 ## Verifying a download
 
+`install.sh` does this itself and installs nothing if the signature or the
+checksum does not match. It needs OpenSSL 3 or newer (on macOS,
+`brew install openssl@3`). The script itself is not signed.
+
 Each release carries `SHA256SUMS` and its Ed25519 signature `SHA256SUMS.sig`.
 The public key is [`scripts/release/checksums.pub`](../../scripts/release/checksums.pub)
 in the repository; take it from there, not from the place you downloaded from.

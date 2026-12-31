@@ -220,7 +220,9 @@ jobs:
             [ -e "$file" ] || continue
             mv "$file" "${file//\~/.}"
           done
-          (cd dist && sha256sum -- "$PROGRAM-$VERSION-"*) > SHA256SUMS
+          # The unversioned archives are what install.sh downloads from a feed.
+          shopt -s extglob
+          (cd dist && sha256sum -- "$PROGRAM"-!(*.sha256)) > SHA256SUMS
           (cd packages && sha256sum -- *) >> SHA256SUMS
           cat SHA256SUMS
       - name: Release notes
@@ -436,7 +438,7 @@ jobs:
               *) feed_assets+=("$file") ;;
             esac
           done
-          feed_assets+=(scripts/install/install.sh scripts/install/uninstall.sh)
+          feed_assets+=(SHA256SUMS SHA256SUMS.sig scripts/install/install.sh scripts/install/uninstall.sh)
           if gh release view "$FEED" > /dev/null 2>&1; then
             gh release edit "$FEED" --title "$label ($CHANNEL, latest)" --notes "$note" --prerelease="$is_prerelease" --latest=false
             gh release upload "$FEED" "${feed_assets[@]}" --clobber

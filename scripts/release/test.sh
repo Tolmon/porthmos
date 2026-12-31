@@ -262,6 +262,8 @@ test_the_release_checksums_name_the_files_as_github_will() {
   mkdir -p "$dir/dist" "$dir/packages"
   echo a > "$dir/dist/porthmos-gui-1.0.0-dev-x86_64-unknown-linux-gnu.tar.gz"
   echo b > "$dir/packages/porthmos-gui_1.0.0~dev_amd64.deb"
+  echo c > "$dir/dist/porthmos-gui-x86_64-unknown-linux-gnu.tar.gz"
+  echo d > "$dir/dist/porthmos-gui-x86_64-unknown-linux-gnu.tar.gz.sha256"
   # The step's own script, cut out of the workflow.
   awk '/- name: Checksums of the downloads/ { step = 1 } step && /run: \|/ { run = 1; next }
     run && /- name:/ { exit } run' "$ROOT/.github/workflows/release.yml" > "$dir/step.sh"
@@ -269,6 +271,9 @@ test_the_release_checksums_name_the_files_as_github_will() {
   [ -f "$dir/packages/porthmos-gui_1.0.0.dev_amd64.deb" ]
   grep -q '  porthmos-gui_1.0.0.dev_amd64.deb$' "$dir/SHA256SUMS"
   grep -q '  porthmos-gui-1.0.0-dev-x86_64-unknown-linux-gnu.tar.gz$' "$dir/SHA256SUMS"
+  # install.sh looks up the unversioned name it downloads from a feed.
+  grep -q '  porthmos-gui-x86_64-unknown-linux-gnu.tar.gz$' "$dir/SHA256SUMS"
+  if grep -q '\.sha256$' "$dir/SHA256SUMS"; then return 1; fi
 }
 
 test_the_release_publishes_only_with_checksums_signed_by_their_own_key() {
