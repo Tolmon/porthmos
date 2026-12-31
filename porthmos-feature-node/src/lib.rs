@@ -1,11 +1,12 @@
 //! The Node, engine half: ask the Porthmos Node of a server what it can do, and whether that server can run
 //! virtual machines. It asks through `porthmos-node bridge` on the SSH connection that is already open, so no port is
-//! opened and nothing is changed. Everything that comes back is untrusted.
+//! opened; the one change it can make is silencing a check. Everything that comes back is untrusted.
 
 mod checks;
 mod feature;
 mod history;
 mod probe;
+mod silence;
 
 use porthmos_kernel::FeatureId;
 
@@ -15,6 +16,7 @@ pub use history::{Figures, History, Point, Range, Usage, history};
 pub use porthmos_api::checks::{Check, Report, State as CheckState};
 pub use porthmos_api::discovery::Virtualization;
 pub use probe::{Host, Node, Part, probe};
+pub use silence::{Failure, Length, Silence, silence};
 
 pub const ID: FeatureId = FeatureId("node");
 
@@ -32,6 +34,10 @@ pub enum NodeCommand {
     Checks { run: u64, connection: String },
     /// The end of that question (sent by the feature to itself).
     Checked(Checked),
+    /// Silence the checks `names` of a connection, which are failing in `group`.
+    Silence { run: u64, connection: String, group: String, names: Vec<String>, length: Length },
+    /// The end of that (sent by the feature to itself).
+    Hushed(Hushed),
 }
 
 /// The answer to [`NodeCommand::Ask`].
@@ -57,4 +63,14 @@ pub struct Checked {
     pub connection: String,
     /// `None` when the server is not connected.
     pub checks: Option<Checks>,
+}
+
+/// The answer to [`NodeCommand::Silence`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hushed {
+    pub run: u64,
+    pub connection: String,
+    pub group: String,
+    /// `None` when the server is not connected.
+    pub silence: Option<Silence>,
 }

@@ -170,7 +170,7 @@ pub fn controls<'a>(page: &NodePage, palette: &Palette) -> Vec<Element<'a, Messa
     if page.connections.is_empty() {
         return Vec::new();
     }
-    let busy = if page.tab == Tab::Alerts { page.checking() > 0 } else { page.waiting() };
+    let busy = if page.tab == Tab::Alerts { page.checking() > 0 || page.silencing() } else { page.waiting() };
     let refresh = (!busy).then_some(Message::Refresh);
     vec![text_button(&tr("Refresh"), refresh, Look::Normal, palette)]
 }

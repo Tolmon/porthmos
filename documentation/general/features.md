@@ -283,7 +283,7 @@ not supported yet.
   delete servers; do that in the Hetzner Console.
 - **Porthmos Node** — the Porthmos Node page asks the Node of a connected
   server what it can do, by running `porthmos-node bridge` over the SSH
-  connection: no port is opened and nothing is changed. What the Node lacks is
+  connection: no port is opened, and only silencing an alert changes anything. What the Node lacks is
   greyed, and where it can help a banner offers to install or update it through
   a plan you read and approve. Your account must be in the server's `porthmos` group. The page
   also says whether the server can run virtual machines (CPU support, KVM and
@@ -301,8 +301,12 @@ not supported yet.
   Failing checks with the same group name are one alert, which lists the servers
   and checks behind it and any silence set on the server. A server that could
   not be read is named, so an empty list is not taken for all clear. It is read
-  when you open the tab or press Refresh, and it cannot silence or change a
-  check.
+  when you open the tab or press Refresh. An alert can be silenced for 1 hour,
+  24 hours or 7 days, which sets the silence of each failing check on each
+  server and nothing else of it; this needs the owner role there and a Node
+  that offers it. The result is shown per server, and only a Node's
+  confirmation counts as silenced. A longer silence is left as it is, and a
+  silence cannot be lifted from the app.
 - **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
   blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent,
   Argo CD, Porthmos Node, Remove Porthmos Node), or a TOML file of your own. Every

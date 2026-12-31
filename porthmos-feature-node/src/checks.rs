@@ -1,5 +1,5 @@
 //! How a server's checks stand: one `checks` question through `porthmos-node bridge`. The report names each check, its
-//! group and its state, not what it tries, so nothing here can change or silence one.
+//! group and its state, not what it tries, so nothing here can change one (see `silence`).
 
 use porthmos_api::checks::{self, Report};
 use porthmos_api::{MAX_MESSAGE_BYTES, Message, decode};

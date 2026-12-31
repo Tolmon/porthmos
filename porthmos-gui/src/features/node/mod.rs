@@ -1,5 +1,5 @@
 //! The desktop half of the Node page: what the server's Node can do, and the plan that installs or updates it.
-//! Nothing here changes a server; the plan is read and approved on the Plans page.
+//! The one change made from here is silencing a check; a plan is read and approved on the Plans page.
 
 use std::collections::BTreeMap;
 
@@ -7,7 +7,8 @@ use iced::Task;
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{Command, Envelope};
 use porthmos_feature_node::{
-    Answered, Checked, Checks, History, ID as NODE_ID, Node, NodeCommand, Part, Range, Recalled,
+    Answered, CheckState, Checked, Checks, History, Hushed, ID as NODE_ID, Length, Node, NodeCommand, Part, Range,
+    Recalled, Silence,
 };
 
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
@@ -35,6 +36,9 @@ pub enum Message {
     Tab(Tab),
     Range(Range),
     Container(String),
+    /// Offer, or stop offering, how long to silence the alert of this group.
+    Offer(String),
+    Silence(String, Length),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,6 +47,16 @@ pub enum Tab {
     Overview,
     History,
     Alerts,
+}
+
+/// What became of silencing one group on one server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Hush {
+    Waiting,
+    /// Every failing check is already silenced for at least as long.
+    Longer,
+    /// `None`: not connected.
+    Done(Option<Silence>),
 }
 
 #[derive(Default)]
@@ -67,6 +81,11 @@ pub struct NodePage {
     checks_asked: Vec<String>,
     /// Their answers; `None`: not connected.
     checked: BTreeMap<String, Option<Checks>>,
+    /// The group whose lengths of silence are on screen.
+    pub(crate) offering: Option<String>,
+    silence_run: u64,
+    /// By group and server: the request and what became of it.
+    pub(crate) hushed: BTreeMap<(String, String), (u64, Hush)>,
 }
 
 impl NodePage {
@@ -94,10 +113,48 @@ impl NodePage {
     fn ask_checks(&mut self, shell: &mut Shell<'_, ()>) {
         self.checks_run += 1;
         self.checked.clear();
+        self.offering = None;
+        self.hushed.clear();
         self.checks_asked = self.connections.clone();
         for connection in &self.connections {
             let command = NodeCommand::Checks { run: self.checks_run, connection: connection.clone() };
             shell.send(Command::Feature(Envelope::new(NODE_ID, command)));
+        }
+    }
+
+    pub(crate) fn silencing(&self) -> bool {
+        self.hushed.values().any(|(_, hush)| *hush == Hush::Waiting)
+    }
+
+    /// Silences the failing checks of `group` on every open server that has some.
+    fn silence(&mut self, shell: &mut Shell<'_, ()>, group: &str, length: Length) {
+        self.offering = None;
+        let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or_default();
+        let end = now.saturating_add(u64::try_from(length.duration().as_millis()).unwrap_or(u64::MAX));
+        for connection in self.connections.clone() {
+            let Some(Some(Checks::Read(report))) = self.checked(&connection) else { continue };
+            let failing: Vec<_> = report
+                .checks
+                .iter()
+                .filter(|check| check.group == group && check.state == CheckState::Failing)
+                .collect();
+            if failing.is_empty() {
+                continue;
+            }
+            // A longer silence set on the server is not cut short.
+            let names: Vec<String> = failing
+                .iter()
+                .filter(|check| check.silenced_until.is_none_or(|until| until < end))
+                .map(|check| check.name.clone())
+                .collect();
+            self.silence_run += 1;
+            let run = self.silence_run;
+            let hush = if names.is_empty() { Hush::Longer } else { Hush::Waiting };
+            self.hushed.insert((group.into(), connection.clone()), (run, hush));
+            if !names.is_empty() {
+                let command = NodeCommand::Silence { run, connection, group: group.into(), names, length };
+                shell.send(Command::Feature(Envelope::new(NODE_ID, command)));
+            }
         }
     }
 
@@ -175,6 +232,12 @@ impl FeatureView for NodePage {
         {
             self.checked.insert(checked.connection.clone(), checked.checks.clone());
         }
+        if let Some(hushed) = event.payload::<Hushed>()
+            && let Some((run, hush)) = self.hushed.get_mut(&(hushed.group.clone(), hushed.connection.clone()))
+            && *run == hushed.run
+        {
+            *hush = Hush::Done(hushed.silence.clone());
+        }
         Task::none()
     }
 
@@ -185,6 +248,8 @@ impl FeatureView for NodePage {
                 self.connection = Some(name);
                 self.ask(shell);
             }
+            // A refresh would drop the answers on the way.
+            Message::Refresh if self.tab == Tab::Alerts && self.silencing() => {}
             Message::Refresh if self.tab == Tab::Alerts => self.ask_checks(shell),
             Message::Refresh => self.ask(shell),
             Message::Connections => shell.show_connections(),
@@ -197,7 +262,9 @@ impl FeatureView for NodePage {
             Message::Tab(tab) => {
                 self.tab = tab;
                 if tab == Tab::Alerts {
-                    self.ask_checks(shell);
+                    if !self.silencing() {
+                        self.ask_checks(shell);
+                    }
                 } else if self.current().is_none() && !self.waiting() {
                     self.ask(shell);
                 } else if !self.recalled {
@@ -210,6 +277,10 @@ impl FeatureView for NodePage {
                 self.recall(shell);
             }
             Message::Container(name) => self.container = Some(name),
+            Message::Offer(group) => {
+                self.offering = (self.offering.as_ref() != Some(&group)).then_some(group);
+            }
+            Message::Silence(group, length) => self.silence(shell, &group, length),
         }
         Task::none()
     }
@@ -238,7 +309,7 @@ impl FeatureView for NodePage {
             self.read(shell);
             shell.show(NODE_ID);
             self.ask(shell);
-            if self.tab == Tab::Alerts {
+            if self.tab == Tab::Alerts && !self.silencing() {
                 self.ask_checks(shell);
             }
         }
