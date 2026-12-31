@@ -1,3 +1,5 @@
+use porthmos_feature_ca::store::own_user;
+
 use super::*;
 
 const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB9dG4kjRhQTtWTVzd2t27+t0DEHBPW7iOD23TUiYLio offline";
@@ -34,7 +36,21 @@ fn trust_needs_an_account_and_the_recovery_key() {
     draft.apply(Change::Account("deploy".to_string()));
     assert!(draft.build().is_err());
     draft.apply(Change::RecoveryKey(KEY.to_string()));
-    assert!(matches!(draft.build(), Ok(CaCommand::Trust(request)) if request.roles == ["operator"]));
+    assert!(matches!(draft.build(), Ok(CaCommand::Trust(request)) if request.users == [own_user()]));
     draft.apply(Change::Account("Bad Name".to_string()));
     assert!(draft.build().is_err());
+}
+
+#[test]
+fn another_persons_certificate_needs_their_ed25519_key() {
+    let mut draft = typed(Kind::Issue, "x");
+    draft.apply(Change::User("not-the-owner".to_string()));
+    assert!(draft.build().is_err());
+    for bad in ["nonsense", "ssh-rsa AAAAB3NzaC1yc2E="] {
+        draft.apply(Change::PublicKey(bad.to_string()));
+        assert!(draft.build().is_err(), "{bad}");
+    }
+    draft.apply(Change::PublicKey(KEY.to_string()));
+    assert!(matches!(draft.build(), Ok(CaCommand::Issue { holder, .. })
+        if holder.user == "not-the-owner" && holder.public_key.is_some()));
 }

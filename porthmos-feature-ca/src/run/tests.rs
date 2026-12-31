@@ -77,7 +77,12 @@ async fn creating_and_issuing_run_as_tasks_and_publish_the_result() {
     let state = last_state(&mut events);
     assert!(!state.busy && state.public_key.is_some() && state.problem.is_none());
 
-    let issue = CaCommand::Issue { passphrase: passphrase(), roles: vec!["operator".into()], hours: 8 };
+    let issue = CaCommand::Issue {
+        passphrase: passphrase(),
+        holder: crate::store::Holder::this_computer(),
+        roles: vec!["operator".into()],
+        hours: 8,
+    };
     feature.handle_command(&context, Envelope::new(ID, issue));
     feature.handle_command(&context, internal.recv().await.unwrap());
     assert_eq!(last_state(&mut events).certificate.unwrap().serial, 1);
@@ -85,7 +90,7 @@ async fn creating_and_issuing_run_as_tasks_and_publish_the_result() {
     let trust = TrustRequest {
         connection: "gone".into(),
         account: "root".into(),
-        roles: vec!["operator".into()],
+        users: vec!["anna".into()],
         recovery_key: String::new(),
         passphrase: passphrase(),
     };

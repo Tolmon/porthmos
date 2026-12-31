@@ -7,8 +7,8 @@ use porthmos_protocol::Target;
 use porthmos_ssh::{ConnectOptions, test_certificate_login};
 
 use crate::{
-    CaCommand, CaState, ID, TrustRequest,
-    store::Store,
+    CaCommand, CaState, Done, HandedCertificate, ID, TrustRequest,
+    store::{Holder, Store, own_user},
     trust::{Trust, TrustError, key_line, trust_server},
 };
 
@@ -20,11 +20,12 @@ pub struct CaFeature {
     store: Store,
     busy: bool,
     problem: Option<String>,
+    handed: Option<HandedCertificate>,
 }
 
 impl CaFeature {
     pub fn new(paths: &porthmos_core::Paths) -> Self {
-        Self { store: Store::new(&paths.config_dir, &paths.state_dir), busy: false, problem: None }
+        Self { store: Store::new(&paths.config_dir, &paths.state_dir), busy: false, problem: None, handed: None }
     }
 
     fn publish(&self, context: &Context<'_>) {
@@ -33,6 +34,7 @@ impl CaFeature {
             certificate: self.store.current_certificate(),
             identity_file: self.store.device_key().display().to_string(),
             certificate_file: self.store.certificate().display().to_string(),
+            handed: self.handed.clone(),
             busy: self.busy,
             problem: self.problem.clone(),
         };
@@ -40,9 +42,10 @@ impl CaFeature {
     }
 
     /// Runs `work` as the one operation in progress; its result comes back as [`CaCommand::Finished`].
-    fn start(&mut self, context: &Context<'_>, work: impl Future<Output = Result<String, String>> + Send + 'static) {
+    fn start(&mut self, context: &Context<'_>, work: impl Future<Output = Result<Done, String>> + Send + 'static) {
         self.busy = true;
         self.problem = None;
+        self.handed = None;
         let outbox = context.outbox();
         context.tasks().spawn("certificate authority", Scope::Background, move |_| async move {
             outbox(Envelope::new(ID, CaCommand::Finished(work.await)));
@@ -92,20 +95,26 @@ fn test_target(target: Target, account: &str, store: &Store) -> porthmos_ssh::Ta
 
 async fn trust(
     store: Store, exec: Arc<dyn Exec>, target: Target, request: TrustRequest, trail: Trail,
-) -> Result<String, String> {
-    let TrustRequest { connection, account, roles, recovery_key, passphrase } = request;
-    let (signer, wanted) = (store.clone(), roles.clone());
+) -> Result<Done, String> {
+    let TrustRequest { connection, account, users, recovery_key, passphrase } = request;
+    let me = own_user();
+    // The test logs in as one of the listed users: the owner when they are one.
+    let user = if users.contains(&me) { me.clone() } else { users.first().cloned().unwrap_or_default() };
+    let signer = store.clone();
     // Signed before the server is touched, so a wrong passphrase or a full disk changes nothing there.
     let ca_key = blocking(move || {
         let ca = signer.unlock(passphrase.as_str())?;
         let public_key = ca.public_key()?;
-        signer.issue(&ca, &wanted, TEST_LIFETIME, &signer.test_certificate())?;
+        signer.name_current_certificate(&ca)?;
+        let holder = Holder { public_key: Some(signer.device_public_key()?), user, device: "trust-test".into() };
+        // Roles open no account; the CA wants one.
+        signer.issue(&ca, &holder, &["viewer".into()], TEST_LIFETIME, Some(&signer.test_certificate()))?;
         Ok(public_key)
     })
     .await?;
     let ca_key = key_line(&ca_key).ok_or_else(|| i18n::text("ca.bad_key"))?;
     let recovery_key = key_line(&recovery_key).ok_or_else(|| i18n::text("ca.bad_key"))?;
-    let server = Trust { ca_key: &ca_key, recovery_key: &recovery_key, account: &account, roles: &roles };
+    let server = Trust { ca_key: &ca_key, recovery_key: &recovery_key, account: &account, users: &users, me: &me };
     let target = test_target(target, &account, &store);
     let options = ConnectOptions { known_hosts: None, use_agent: false };
     let outcome = trust_server(exec.as_ref(), &server, async {
@@ -115,9 +124,17 @@ async fn trust(
     if let Err(error) = std::fs::remove_file(store.test_certificate()) {
         tracing::warn!("can't remove the test certificate: {error}");
     }
-    trail("ssh_ca.trust", outcome.is_ok(), &format!("account={account} roles={}", roles.join(",")));
+    trail("ssh_ca.trust", outcome.is_ok(), &format!("account={account} users={}", users.join(",")));
     match outcome {
-        Ok(()) => Ok(i18n::text_with("ca.trusted", &[("name", &connection), ("account", &account)])),
+        Ok(moved) => {
+            let mut notice = i18n::text_with("ca.trusted", &[("name", &connection), ("account", &account)]);
+            if !moved.is_empty() {
+                let accounts = moved.join(", ");
+                notice.push(' ');
+                notice.push_str(&i18n::text_with("ca.moved", &[("accounts", &accounts), ("user", &me)]));
+            }
+            Ok(Done { notice, handed: None })
+        }
         Err(TrustError::OtherAuthority) => Err(i18n::text("ca.other_authority")),
         Err(TrustError::Pending) => Err(i18n::text("ca.pending")),
         Err(TrustError::Undone(why)) => Err(i18n::text_with("ca.undone", &[("why", &why)])),
@@ -141,7 +158,10 @@ impl Feature for CaFeature {
         if let CaCommand::Finished(result) = command {
             self.busy = false;
             match result {
-                Ok(notice) => context.info(notice),
+                Ok(done) => {
+                    self.handed = done.handed;
+                    context.info(done.notice);
+                }
                 Err(problem) => {
                     // The problem may quote the server, so only that there is one is reported.
                     context.report(Severity::Error, i18n::text("ca.failed"));
@@ -157,16 +177,22 @@ impl Feature for CaFeature {
         match command {
             CaCommand::Create { passphrase } => self.start(context, async move {
                 blocking(move || store.create(passphrase.as_str())).await?;
-                Ok(i18n::text("ca.created"))
+                Ok(Done { notice: i18n::text("ca.created"), handed: None })
             }),
-            CaCommand::Issue { passphrase, roles, hours } => self.start(context, async move {
+            CaCommand::Issue { passphrase, holder, roles, hours } => self.start(context, async move {
                 let lifetime = Duration::from_secs(hours.saturating_mul(3600));
-                let serial = blocking(move || {
+                blocking(move || {
                     let ca = store.unlock(passphrase.as_str())?;
-                    Ok(store.issue(&ca, &roles, lifetime, &store.certificate())?.serial)
+                    let own = store.certificate();
+                    let into = holder.public_key.is_none().then_some(own.as_path());
+                    let issued = store.issue(&ca, &holder, &roles, lifetime, into)?;
+                    let notice = i18n::text_with("ca.issued", &[("serial", &issued.serial.to_string())]);
+                    let handed = holder
+                        .public_key
+                        .map(|_| HandedCertificate { user: holder.user, certificate: issued.certificate });
+                    Ok(Done { notice, handed })
                 })
-                .await?;
-                Ok(i18n::text_with("ca.issued", &[("serial", &serial.to_string())]))
+                .await
             }),
             CaCommand::Trust(request) => self.trust(context, *request),
             CaCommand::Finished(_) => {}

@@ -33,10 +33,48 @@ pub fn valid_role(role: &str) -> bool {
         && role.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
 }
 
+/// A user or device name, as the CA and the `ssh-ca` blueprint accept it.
+pub fn valid_name(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
 /// The roles of a comma-separated list, or `None` when it is empty or one of them is not a role.
 pub fn parse_roles(text: &str) -> Option<Vec<String>> {
-    let roles: Vec<String> = text.split(',').map(str::trim).filter(|role| !role.is_empty()).map(String::from).collect();
-    ((1..=32).contains(&roles.len()) && roles.iter().all(|role| valid_role(role))).then_some(roles)
+    parse_list(text, valid_role)
+}
+
+/// The users of a comma-separated list, or `None` when it is empty or one of them is not a name.
+pub fn parse_users(text: &str) -> Option<Vec<String>> {
+    parse_list(text, valid_name)
+}
+
+fn parse_list(text: &str, valid: fn(&str) -> bool) -> Option<Vec<String>> {
+    let list: Vec<String> = text.split(',').map(str::trim).filter(|item| !item.is_empty()).map(String::from).collect();
+    ((1..=32).contains(&list.len()) && list.iter().all(|item| valid(item))).then_some(list)
+}
+
+/// The name this computer's own certificates carry.
+pub fn own_user() -> String {
+    name_part(&std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default())
+}
+
+pub fn own_device() -> String {
+    name_part(&gethostname::gethostname().to_string_lossy())
+}
+
+/// Who a certificate is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    /// The holder's public key; `None` for this computer's device key.
+    pub public_key: Option<String>,
+    pub user: String,
+    pub device: String,
+}
+
+impl Holder {
+    pub fn this_computer() -> Self {
+        Self { public_key: None, user: own_user(), device: own_device() }
+    }
 }
 
 impl Store {
@@ -74,10 +112,10 @@ impl Store {
     pub fn current_certificate(&self) -> Option<IssuedCertificate> {
         let text = fs::read_to_string(self.certificate()).ok()?;
         let certificate = Certificate::from_openssh(text.trim()).ok()?;
-        let roles = certificate.valid_principals().iter();
+        let roles = certificate.valid_principals().iter().filter_map(|p| p.strip_prefix(porthmos_ca::ROLE_PREFIX));
         Some(IssuedCertificate {
             serial: certificate.serial(),
-            roles: roles.map(|p| p.trim_start_matches(porthmos_ca::ROLE_PREFIX).to_string()).collect(),
+            roles: roles.map(String::from).collect(),
             expires: UNIX_EPOCH + Duration::from_secs(certificate.valid_before()),
         })
     }
@@ -98,7 +136,7 @@ impl Store {
 
     /// The device's public key, making the device key the first time. It has no passphrase: `porthmos-ssh` cannot
     /// use one that does, and it is only worth something while a certificate for it is valid.
-    fn device_public_key(&self) -> Result<String> {
+    pub(crate) fn device_public_key(&self) -> Result<String> {
         private_dir(&self.device_dir)?;
         let path = self.device_key();
         if !path.exists() {
@@ -116,17 +154,42 @@ impl Store {
         Ok(PublicKey::from(&key).to_openssh()?)
     }
 
-    /// Signs a certificate for the device key and writes it to `into`. Its serial is in the log before the
-    /// certificate exists as a file: one that cannot be logged is not handed out.
-    pub fn issue(&self, ca: &CaKey, roles: &[String], lifetime: Duration, into: &Path) -> Result<Issued> {
-        let public_key = self.device_public_key()?;
-        let user = key_id_part(&std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default());
-        let device = key_id_part(&gethostname::gethostname().to_string_lossy());
+    /// Replaces a still valid certificate of this computer that names no user, as those issued before accounts
+    /// listed users do: a server set up now would refuse it.
+    pub fn name_current_certificate(&self, ca: &CaKey) -> Result<()> {
+        let Ok(text) = fs::read_to_string(self.certificate()) else {
+            return Ok(());
+        };
+        let certificate = Certificate::from_openssh(text.trim()).context("can't read the certificate")?;
+        if certificate.valid_principals().iter().any(|p| p.starts_with(porthmos_ca::USER_PREFIX)) {
+            return Ok(());
+        }
+        let expires = UNIX_EPOCH + Duration::from_secs(certificate.valid_before());
+        let left = expires.duration_since(SystemTime::now()).map_or(0, |left| left.as_secs());
+        if let Some(current) = self.current_certificate().filter(|_| left > 0) {
+            let lifetime = Duration::from_secs(left).min(porthmos_ca::MAX_LIFETIME);
+            self.issue(ca, &Holder::this_computer(), &current.roles, lifetime, Some(&self.certificate()))?;
+        }
+        Ok(())
+    }
+
+    /// Signs a certificate and writes it to `into`, if given. Its serial is in the log before the certificate
+    /// leaves this function: one that cannot be logged is not handed out.
+    pub fn issue(
+        &self, ca: &CaKey, holder: &Holder, roles: &[String], lifetime: Duration, into: Option<&Path>,
+    ) -> Result<Issued> {
+        let Holder { public_key, user, device } = holder;
+        let public_key = match public_key {
+            Some(key) => key.clone(),
+            // Another name over this computer's certificate would end the owner's own logins.
+            None if *user != own_user() => bail!("another user's certificate needs their public key"),
+            None => self.device_public_key()?,
+        };
         let wanted: Vec<&str> = roles.iter().map(String::as_str).collect();
         let issued = ca.sign(&Request {
             public_key: &public_key,
-            user: &user,
-            device: &device,
+            user,
+            device,
             roles: &wanted,
             lifetime,
             // A terminal and tunnels, which the desktop offers. Never the SSH agent.
@@ -139,7 +202,9 @@ impl Store {
         self.log(&format!("{now} serial={serial} key_id=user:{user}/{device} roles={roles} expires={expires}\n"))
             .context("can't log the serial")?;
         tracing::info!(serial, %roles, expires, "issued an SSH certificate");
-        write_atomic(into, issued.certificate.as_bytes(), PRIVATE_MODE).context("can't write the certificate")?;
+        if let Some(into) = into {
+            write_atomic(into, issued.certificate.as_bytes(), PRIVATE_MODE).context("can't write the certificate")?;
+        }
         Ok(issued)
     }
 
@@ -161,8 +226,8 @@ fn private_dir(dir: &Path) -> io::Result<()> {
     if dir.is_dir() { Ok(()) } else { create_private_dir(dir) }
 }
 
-/// A user or device name the CA accepts in a key id.
-fn key_id_part(name: &str) -> String {
+/// A user or device name the CA accepts.
+fn name_part(name: &str) -> String {
     let kept: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).take(64).collect();
     if kept.is_empty() { "unknown".to_string() } else { kept }
 }

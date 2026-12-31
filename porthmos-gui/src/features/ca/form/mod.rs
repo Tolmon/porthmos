@@ -1,7 +1,9 @@
 //! What is typed into the three dialogs, and why it is not accepted yet.
 
 use porthmos_core::{Passphrase, i18n};
-use porthmos_feature_ca::store::{DEFAULT_HOURS, MAX_HOURS, MIN_PASSPHRASE, parse_roles};
+use porthmos_feature_ca::store::{
+    DEFAULT_HOURS, Holder, MAX_HOURS, MIN_PASSPHRASE, own_device, own_user, parse_roles, parse_users, valid_name,
+};
 use porthmos_feature_ca::trust::{key_line, valid_account};
 use porthmos_feature_ca::{CaCommand, TrustRequest};
 
@@ -25,6 +27,10 @@ pub enum Change {
     Connection(String),
     Account(String),
     RecoveryKey(String),
+    PublicKey(String),
+    User(String),
+    Device(String),
+    Users(String),
 }
 
 #[derive(Debug, Clone)]
@@ -38,6 +44,11 @@ pub struct Draft {
     pub connection: String,
     pub account: String,
     pub recovery_key: String,
+    /// Empty for this computer's own key.
+    pub public_key: String,
+    pub user: String,
+    pub device: String,
+    pub users: String,
     pub error: Option<String>,
 }
 
@@ -53,6 +64,10 @@ impl Draft {
             connection: String::new(),
             account: String::new(),
             recovery_key: String::new(),
+            public_key: String::new(),
+            user: own_user(),
+            device: own_device(),
+            users: own_user(),
             error: None,
         }
     }
@@ -66,6 +81,10 @@ impl Draft {
             Change::Connection(value) => self.connection = value,
             Change::Account(value) => self.account = value,
             Change::RecoveryKey(value) => self.recovery_key = value,
+            Change::PublicKey(value) => self.public_key = value,
+            Change::User(value) => self.user = value,
+            Change::Device(value) => self.device = value,
+            Change::Users(value) => self.users = value,
         }
         self.error = None;
     }
@@ -73,7 +92,6 @@ impl Draft {
     /// The command the dialog asks for, or the message of what is missing.
     pub fn build(&self) -> Result<CaCommand, String> {
         let passphrase = self.passphrase.clone();
-        let roles = || parse_roles(&self.roles).ok_or_else(|| i18n::text("gui.ca.bad_roles"));
         if self.kind == Kind::Create {
             if passphrase.as_str().chars().count() < MIN_PASSPHRASE {
                 return Err(i18n::text_with("gui.ca.short_passphrase", &[("count", &MIN_PASSPHRASE.to_string())]));
@@ -86,24 +104,43 @@ impl Draft {
         if passphrase.as_str().is_empty() {
             return Err(i18n::text("gui.ca.no_passphrase"));
         }
-        let roles = roles()?;
         if self.kind == Kind::Issue {
+            let roles = parse_roles(&self.roles).ok_or_else(|| i18n::text("gui.ca.bad_roles"))?;
+            let holder = self.holder()?;
             let hours = self.hours.trim().parse().ok().filter(|hours| (1..=MAX_HOURS).contains(hours));
             let hours =
                 hours.ok_or_else(|| i18n::text_with("gui.ca.bad_hours", &[("count", &MAX_HOURS.to_string())]))?;
-            return Ok(CaCommand::Issue { passphrase, roles, hours });
+            return Ok(CaCommand::Issue { passphrase, holder, roles, hours });
         }
         if !valid_account(&self.account) {
             return Err(i18n::text("gui.ca.bad_account"));
         }
         let recovery_key = key_line(&self.recovery_key).ok_or_else(|| i18n::text("gui.ca.bad_recovery_key"))?;
+        let users = parse_users(&self.users).ok_or_else(|| i18n::text("gui.ca.bad_users"))?;
         Ok(CaCommand::Trust(Box::new(TrustRequest {
             connection: self.connection.clone(),
             account: self.account.clone(),
-            roles,
+            users,
             recovery_key,
             passphrase,
         })))
+    }
+
+    fn holder(&self) -> Result<Holder, String> {
+        let (user, device) = (self.user.trim().to_string(), self.device.trim().to_string());
+        if !valid_name(&user) || !valid_name(&device) {
+            return Err(i18n::text("gui.ca.bad_name"));
+        }
+        let public_key = match self.public_key.trim() {
+            "" if user != own_user() => return Err(i18n::text("gui.ca.need_public_key")),
+            "" => None,
+            pasted => Some(
+                key_line(pasted)
+                    .filter(|key| key.starts_with("ssh-ed25519 "))
+                    .ok_or_else(|| i18n::text("gui.ca.bad_public_key"))?,
+            ),
+        };
+        Ok(Holder { public_key, user, device })
     }
 }
 

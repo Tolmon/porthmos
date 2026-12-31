@@ -77,6 +77,14 @@ pub fn body<'a>(state: &CaState, palette: &Palette) -> Element<'a, Message> {
         return scrollable(page).style(scroll::style(palette)).into();
     };
     page = page.push(copyable(tr("CA public key"), public_key.trim(), palette));
+    if let Some(handed) = &state.handed {
+        let note = i18n::text_with("gui.ca.handed", &[("user", &handed.user)]);
+        page = page.push(wrapped_label(note, palette.fg_dim)).push(copyable(
+            tr("Their certificate"),
+            &handed.certificate,
+            palette,
+        ));
+    }
     page = match &state.certificate {
         Some(certificate) => {
             let (left, color) = match time_left(certificate, SystemTime::now()) {
@@ -146,7 +154,12 @@ pub fn dialog<'a>(draft: &Draft, palette: &Palette) -> Element<'a, Message> {
             form = form.push(line(tr("Passphrase again"), again.into(), palette));
         }
         Kind::Issue => {
+            let public_key = input(&draft.public_key, Change::PublicKey, palette);
             form = form
+                .push(wrapped_label(i18n::text("gui.ca.issue_note"), palette.fg))
+                .push(line(tr("Public key"), public_key.into(), palette))
+                .push(line(tr("User"), input(&draft.user, Change::User, palette).into(), palette))
+                .push(line(tr("Device"), input(&draft.device, Change::Device, palette).into(), palette))
                 .push(line(tr("Passphrase"), passphrase.into(), palette))
                 .push(line(tr("Roles"), input(&draft.roles, Change::Roles, palette).into(), palette))
                 .push(line(tr("Hours"), input(&draft.hours, Change::Hours, palette).into(), palette));
@@ -157,7 +170,7 @@ pub fn dialog<'a>(draft: &Draft, palette: &Palette) -> Element<'a, Message> {
                 .push(wrapped_label(i18n::text("gui.ca.trust_note"), palette.fg))
                 .push(line(tr("Connection"), connections().into(), palette))
                 .push(line(tr("Account"), input(&draft.account, Change::Account, palette).into(), palette))
-                .push(line(tr("Roles"), input(&draft.roles, Change::Roles, palette).into(), palette))
+                .push(line(tr("Users"), input(&draft.users, Change::Users, palette).into(), palette))
                 .push(line(tr("Recovery public key"), recovery.into(), palette))
                 .push(line(tr("Passphrase"), passphrase.into(), palette));
         }
