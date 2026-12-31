@@ -52,7 +52,7 @@ porthmos-vfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.6.0" 
 porthmos-lfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.6.0" }
 porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.18.0" }
 porthmos-term = { git = "https://github.com/Tolmon/porthmos-term", tag = "v0.1.0" }
-porthmos-ui = { git = "https://github.com/Tolmon/porthmos-ui", tag = "v0.2.0" }
+porthmos-ui = { git = "https://github.com/Tolmon/porthmos-ui", rev = "d736948d65d62b9b8932dfa026a3c582f7c47ccb" }
 porthmos-monitor = { git = "https://github.com/Tolmon/porthmos-monitor", tag = "v0.11.0" }
 porthmos-highlight = { path = "porthmos-highlight" }
 porthmos-keys = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.18.0" }

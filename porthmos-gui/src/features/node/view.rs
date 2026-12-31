@@ -1,5 +1,5 @@
 //! The Node page: the server, a banner that says what is wrong and offers the fix, whether the server can run
-//! virtual machines, and what the Node can do.
+//! virtual machines, and what the Node can do. A second tab holds the server's history.
 
 use iced::widget::{Column, column, container, pick_list, row, scrollable, tooltip};
 use iced::{Element, Length, alignment};
@@ -8,20 +8,20 @@ use porthmos_feature_node::{Host, Node, Part};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 use porthmos_ui::state::{self, Action, Collapse, Kind, State};
 
-use super::{Message, NodePage};
+use super::{Message, NodePage, Tab, history};
 use crate::theme::Palette;
 use crate::view::button::{Look, hinted, text_button};
 use crate::view::text_fit::fit;
 use crate::view::{bold_label, empty_state_with, label, scroll, wrapped_label};
 
-const VERSION_CELLS: usize = 40;
+pub(super) const VERSION_CELLS: usize = 40;
 const NAME_WIDTH: f32 = 260.0;
 
-fn words(key: &str, values: &[(&str, &str)]) -> String {
+pub(super) fn words(key: &str, values: &[(&str, &str)]) -> String {
     i18n::text_with(&format!("gui.node.{key}"), values)
 }
 
-fn word(key: &str) -> String {
+pub(super) fn word(key: &str) -> String {
     words(key, &[])
 }
 
@@ -69,11 +69,11 @@ pub fn banner_of(node: &Node, server: &str) -> Option<(Kind, String, String, Opt
         Node::Ready { version, missing, .. } => {
             let names: Vec<String> = missing.iter().map(|part| word(part_key(*part))).collect();
             let values = [("server", server), ("version", &short(version)), ("features", &names.join(", "))];
-            (Kind::OldNode, words("old", &values), word("old_fix"), Some(Fix::Update))
+            (Kind::Warning, words("old", &values), word("old_fix"), Some(Fix::Update))
         }
-        Node::TooOld { version } => (Kind::OldNode, with("too_old", version), word("old_fix"), Some(Fix::Update)),
+        Node::TooOld { version } => (Kind::Warning, with("too_old", version), word("old_fix"), Some(Fix::Update)),
         Node::TooNew { version } => (Kind::Info, with("too_new", version), word("too_new_fix"), None),
-        Node::Absent => (Kind::NoNode, server_only("absent"), server_only("absent_fix"), Some(Fix::Install)),
+        Node::Absent => (Kind::Info, server_only("absent"), server_only("absent_fix"), Some(Fix::Install)),
         Node::Denied => (Kind::Error, server_only("denied"), word("denied_fix"), None),
         Node::Refused(code) => {
             let refused = words("refused", &[("server", server), ("code", &fit(code, VERSION_CELLS))]);
@@ -181,7 +181,7 @@ fn banner<'a>(page: &NodePage, node: &Node, server: &str, palette: &Palette) -> 
         shown = shown.primary(Action::primary(text, Some(Message::Plan)));
     }
     // An old Node still works, so its banner can be folded away; it cannot be dismissed.
-    let collapse = (kind == Kind::OldNode).then(|| Collapse {
+    let collapse = (kind == Kind::Warning).then(|| Collapse {
         open: !page.folded,
         label: if page.folded { tr("Show") } else { tr("Hide") },
         press: Message::Fold,
@@ -213,6 +213,14 @@ fn parts<'a>(mut list: Column<'a, Message>, node: &Node, server: &str, palette: 
     list
 }
 
+fn tabs<'a>(chosen: Tab, palette: &Palette) -> Element<'a, Message> {
+    let button = |tab, key| {
+        let look = if tab == chosen { Look::Chosen } else { Look::Normal };
+        text_button(&word(key), Some(Message::Tab(tab)), look, palette)
+    };
+    row![button(Tab::Overview, "overview"), button(Tab::History, "history")].spacing(SM).into()
+}
+
 pub fn body<'a>(page: &'a NodePage, palette: &'a Palette) -> Element<'a, Message> {
     let Some(server) = page.connection.as_deref() else {
         return empty_state_with(word("connect_first"), tr("Show connections"), Message::Connections, palette);
@@ -234,8 +242,20 @@ pub fn body<'a>(page: &'a NodePage, palette: &'a Palette) -> Element<'a, Message
         Some(None) => content = content.push(wrapped_label(word("not_connected"), palette.err)),
         Some(Some(node)) => {
             top = banner(page, node, &server, palette);
-            content = content.push(machines(node, &server, palette));
-            content = parts(content, node, &server, palette);
+            content = content.push(tabs(page.tab, palette));
+            match page.tab {
+                Tab::Overview => {
+                    content = content.push(machines(node, &server, palette));
+                    content = parts(content, node, &server, palette);
+                }
+                Tab::History if availability(node, Part::Metrics) == Availability::Available => {
+                    content = content.push(history::view(page, &server, palette));
+                }
+                Tab::History => {
+                    let why = words("history_needs", &[("server", &server)]);
+                    content = content.push(wrapped_label(why, palette.fg_dim));
+                }
+            }
         }
     }
     // Inside the scrollable: there the banner is as tall as its text, not half of the page.
