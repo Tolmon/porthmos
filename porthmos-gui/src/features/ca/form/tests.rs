@@ -1,4 +1,4 @@
-use porthmos_feature_ca::store::own_user;
+use porthmos_feature_ca::store::{own_device, own_user};
 
 use super::*;
 
@@ -53,4 +53,21 @@ fn another_persons_certificate_needs_their_ed25519_key() {
     draft.apply(Change::PublicKey(KEY.to_string()));
     assert!(matches!(draft.build(), Ok(CaCommand::Issue { holder, .. })
         if holder.user == "not-the-owner" && holder.public_key.is_some()));
+}
+
+#[test]
+fn revoking_names_a_user_and_optionally_one_of_their_devices_but_never_this_one() {
+    let mut draft = typed(Kind::Revoke, "x");
+    assert!(draft.build().is_err(), "no user is filled in for them");
+    draft.apply(Change::User("anna".to_string()));
+    assert!(matches!(draft.build(), Ok(CaCommand::Revoke { user, device: None, .. }) if user == "anna"));
+    draft.apply(Change::Device("laptop".to_string()));
+    assert!(matches!(draft.build(), Ok(CaCommand::Revoke { device: Some(device), .. }) if device == "laptop"));
+    draft.apply(Change::Device("a b".to_string()));
+    assert!(draft.build().is_err());
+    draft.apply(Change::User(own_user()));
+    for (device, accepted) in [("", false), (own_device().as_str(), false), ("lost-laptop", true)] {
+        draft.apply(Change::Device(device.to_string()));
+        assert_eq!(draft.build().is_ok(), accepted, "{device}");
+    }
 }

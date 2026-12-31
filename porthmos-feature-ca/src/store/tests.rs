@@ -129,3 +129,68 @@ fn a_certificate_that_names_no_user_is_replaced_by_one_that_does() {
     store.name_current_certificate(&ca).unwrap();
     assert_eq!(store.current_certificate().unwrap().serial, serial);
 }
+
+#[test]
+fn a_revoked_user_or_device_gets_no_certificate_and_their_serials_are_listed() {
+    let (_dir, store) = store();
+    store.create(PASSPHRASE).unwrap();
+    let ca = store.unlock(PASSPHRASE).unwrap();
+    let key = PrivateKey::random(&mut UnwrapErr(SysRng), Algorithm::Ed25519).unwrap();
+    let key = Some(key.public_key().to_openssh().unwrap());
+    let holder =
+        |user: &str, device: &str| Holder { public_key: key.clone(), user: user.into(), device: device.into() };
+    let issue = |user, device| store.issue(&ca, &holder(user, device), &["a".into()], Duration::from_secs(60), None);
+    let serials = ["anna/pc", "anna/laptop", "bob/pc", "bob/laptop", "ann/pc"].map(|name| {
+        let (user, device) = name.split_once('/').unwrap();
+        issue(user, device).unwrap().serial
+    });
+
+    store.revoke("anna", None).unwrap();
+    store.revoke("bob", Some("laptop")).unwrap();
+    store.revoke("bob", Some("laptop")).unwrap();
+
+    assert_eq!(store.revoked().unwrap(), ["anna", "bob/laptop"]);
+    assert_eq!(store.revoked_serials().unwrap(), [serials[0], serials[1], serials[3]]);
+    for (user, device, allowed) in
+        [("anna", "new", false), ("bob", "laptop", false), ("bob", "pc", true), ("ann", "pc", true)]
+    {
+        assert_eq!(issue(user, device).is_ok(), allowed, "{user}/{device}");
+    }
+}
+
+#[test]
+fn the_owner_cannot_revoke_themselves_on_this_computer() {
+    let (_dir, store) = store();
+    let (me, here) = (own_user(), own_device());
+    assert!(store.revoke(&me, None).is_err());
+    assert!(store.revoke(&me, Some(&here)).is_err());
+    assert!(store.revoke(&me, Some("lost-laptop")).is_ok());
+    assert!(store.revoke("bad name", None).is_err());
+}
+
+#[test]
+fn an_unreadable_revocation_record_stops_issuing() {
+    let (_dir, store) = store();
+    store.create(PASSPHRASE).unwrap();
+    let ca = store.unlock(PASSPHRASE).unwrap();
+    fs::create_dir(store.ca_dir.join("revoked.log")).unwrap();
+    let holder = Holder::this_computer();
+    assert!(store.issue(&ca, &holder, &["a".into()], Duration::from_secs(60), None).is_err());
+}
+
+#[test]
+fn trusted_servers_are_remembered_once_for_each_account() {
+    let (_dir, store) = store();
+    store.create(PASSPHRASE).unwrap();
+    let server = |account: &str, user: &str| Server {
+        connection: "my web".into(),
+        host: "web.test".into(),
+        port: 22,
+        account: account.into(),
+        user: user.into(),
+    };
+    for record in [server("root", "anna"), server("deploy", "anna"), server("root", "bob")] {
+        store.remember_server(&record).unwrap();
+    }
+    assert_eq!(store.servers().unwrap(), [server("deploy", "anna"), server("root", "bob")]);
+}

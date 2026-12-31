@@ -28,6 +28,13 @@ pub enum CaCommand {
         hours: u64,
     },
     Trust(Box<TrustRequest>),
+    /// Stop issuing to a user, or one of their devices, and send their serials to the trusted servers. Sent again,
+    /// it reaches the servers that were not reached before.
+    Revoke {
+        passphrase: Passphrase,
+        user: String,
+        device: Option<String>,
+    },
     /// A task finished (sent by the feature to itself): the notice to show, or why it failed.
     Finished(Result<Done, String>),
 }
@@ -36,6 +43,22 @@ pub enum CaCommand {
 pub struct Done {
     pub notice: String,
     pub handed: Option<HandedCertificate>,
+    pub revocation: Option<Revocation>,
+}
+
+/// Where one revocation arrived.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Revocation {
+    /// The revoked user, or `user/device`.
+    pub who: String,
+    pub servers: Vec<ServerResult>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerResult {
+    pub server: String,
+    /// Why it was not reached; `None` when the server now refuses the certificates.
+    pub problem: Option<String>,
 }
 
 /// A certificate for someone else's key, to give back to them.
@@ -76,6 +99,11 @@ pub struct CaState {
     /// The last certificate issued for someone else's key.
     pub handed: Option<HandedCertificate>,
     pub busy: bool,
+    /// The revoked users (`anna`) and devices (`bob/laptop`).
+    pub revoked: Vec<String>,
+    /// The servers a revocation is sent to, as `connection (host)`.
+    pub servers: Vec<String>,
+    pub revocation: Option<Revocation>,
     /// Why the last operation failed. It may quote the server's output, so it is shown and never logged.
     pub problem: Option<String>,
 }

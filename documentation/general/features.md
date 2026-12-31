@@ -366,13 +366,17 @@ not supported yet.
   else. Other accounts on that server that listed roles now list only you, and
   the app names them: trust each again to set who may use it. Until you trust a
   server again, it keeps the old rules and refuses no revoked certificate.
-- **Revoking a certificate** — there is no revoke button. Issued serials, with
-  the user and device, are listed in `ca/issued.log` next to the settings. To
-  refuse one before it expires, add its serial, one a line, to
-  `/etc/porthmos/ssh-ca/revoked` on each server (owned by root, not writable by
-  others) and trust that server again. Only servers trusted with this version
-  refuse revoked serials. The server's list only grows: deleting a line does not
-  accept that certificate again.
+- **Revoking** — "Revoke…" stops issuing to a user, or to one of their devices,
+  and adds their serials (listed with the user and device in `ca/issued.log`
+  next to the settings) to the list of every trusted server that has an open
+  connection, under the same undo and test login as trusting it. The page says
+  which servers were reached; one that was not refuses when the certificate
+  expires, at most 24 hours later. Revoke the same name again to retry. There is
+  no way back: use a new name. Your own user on this computer cannot be revoked
+  from it. Revoking does not end open sessions, remove groups or touch
+  `authorized_keys`, and it goes by name, so a revoked person's key can be
+  certified again under another one. Only servers trusted from this version on
+  are listed; trust the older ones again.
 
 ## Agent
 

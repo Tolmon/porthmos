@@ -96,4 +96,21 @@ async fn creating_and_issuing_run_as_tasks_and_publish_the_result() {
     };
     feature.handle_command(&context, Envelope::new(ID, CaCommand::Trust(Box::new(trust))));
     assert!(last_state(&mut events).problem.is_some());
+
+    // No session: the revocation is recorded and the server is listed as not reached.
+    let server = crate::store::Server {
+        connection: "gone".into(),
+        host: "gone.test".into(),
+        port: 22,
+        account: "root".into(),
+        user: "anna".into(),
+    };
+    Store::new(&paths.config_dir, &paths.state_dir).remember_server(&server).unwrap();
+    let revoke = CaCommand::Revoke { passphrase: passphrase(), user: "anna".into(), device: None };
+    feature.handle_command(&context, Envelope::new(ID, revoke));
+    feature.handle_command(&context, internal.recv().await.unwrap());
+    let state = last_state(&mut events);
+    assert_eq!((state.revoked, state.servers), (vec!["anna".to_string()], vec!["gone (gone.test)".to_string()]));
+    let results = state.revocation.unwrap().servers;
+    assert!(matches!(&results[..], [one] if one.problem.is_some()), "{results:?}");
 }

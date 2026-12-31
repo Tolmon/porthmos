@@ -6,7 +6,7 @@ use iced::widget::{column, pick_list, row, scrollable, text, text_input};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::label as tr;
 use porthmos_core::{Passphrase, i18n};
-use porthmos_feature_ca::{CaState, IssuedCertificate};
+use porthmos_feature_ca::{CaState, IssuedCertificate, Revocation};
 use porthmos_ui::SANS;
 use porthmos_ui::spacing::{LG, MD, SM};
 
@@ -39,6 +39,7 @@ pub fn controls<'a>(state: &CaState, palette: &Palette) -> Vec<Element<'a, Messa
     vec![
         button(tr("Issue certificate\u{2026}"), Kind::Issue, Look::Primary),
         button(tr("Trust on a server\u{2026}"), Kind::Trust, Look::Normal),
+        button(tr("Revoke\u{2026}"), Kind::Revoke, Look::Normal),
     ]
 }
 
@@ -66,9 +67,7 @@ pub fn body<'a>(state: &CaState, palette: &Palette) -> Element<'a, Message> {
         page = page.push(label(i18n::text("gui.ca.working"), palette.accent));
     }
     if let Some(problem) = &state.problem {
-        // the server's words: control characters must not reach the screen
-        let shown: String = problem.chars().filter(|c| !c.is_control() || *c == '\n').collect();
-        page = page.push(wrapped_label(shown, palette.err));
+        page = page.push(wrapped_label(printable(problem), palette.err));
     }
     let Some(public_key) = &state.public_key else {
         let title = tr("Create certificate authority\u{2026}");
@@ -77,6 +76,13 @@ pub fn body<'a>(state: &CaState, palette: &Palette) -> Element<'a, Message> {
         return scrollable(page).style(scroll::style(palette)).into();
     };
     page = page.push(copyable(tr("CA public key"), public_key.trim(), palette));
+    if !state.revoked.is_empty() {
+        let names = state.revoked.join(", ");
+        page = page.push(line(tr("Revoked"), wrapped_label(names, palette.fg).into(), palette));
+    }
+    if let Some(revocation) = &state.revocation {
+        page = page.push(revoked_on(revocation, palette));
+    }
     if let Some(handed) = &state.handed {
         let note = i18n::text_with("gui.ca.handed", &[("user", &handed.user)]);
         page = page.push(wrapped_label(note, palette.fg_dim)).push(copyable(
@@ -109,6 +115,29 @@ pub fn body<'a>(state: &CaState, palette: &Palette) -> Element<'a, Message> {
         None => page.push(wrapped_label(i18n::text("gui.ca.no_certificate"), palette.fg_dim)),
     };
     scrollable(page).style(scroll::style(palette)).width(Length::Fill).into()
+}
+
+/// Every server a revocation was sent to, each with whether it arrived.
+fn revoked_on<'a>(revocation: &Revocation, palette: &Palette) -> Element<'a, Message> {
+    let title = i18n::text_with("gui.ca.revocation", &[("name", &revocation.who)]);
+    let mut list = column![wrapped_label(title, palette.fg_bright)].spacing(SM);
+    if revocation.servers.is_empty() {
+        list = list.push(wrapped_label(i18n::text("gui.ca.no_servers"), palette.err));
+    }
+    for server in &revocation.servers {
+        let (mark, said, color) = match &server.problem {
+            None => ("\u{2713}", i18n::text("gui.ca.reached"), palette.ok),
+            Some(why) => ("!", i18n::text_with("gui.ca.not_reached", &[("why", &printable(why))]), palette.err),
+        };
+        let text = format!("{mark} {} \u{b7} {said}", server.server);
+        list = list.push(wrapped_label(text, color));
+    }
+    list.push(wrapped_label(i18n::text("gui.ca.revocation_note"), palette.fg_dim)).into()
+}
+
+/// The server's words: control characters must not reach the screen.
+fn printable(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control() || *c == '\n').collect()
 }
 
 fn input<'a>(value: &str, change: fn(String) -> Change, palette: &Palette) -> text_input::TextInput<'a, Message> {
@@ -163,6 +192,18 @@ pub fn dialog<'a>(draft: &Draft, palette: &Palette) -> Element<'a, Message> {
                 .push(line(tr("Passphrase"), passphrase.into(), palette))
                 .push(line(tr("Roles"), input(&draft.roles, Change::Roles, palette).into(), palette))
                 .push(line(tr("Hours"), input(&draft.hours, Change::Hours, palette).into(), palette));
+        }
+        Kind::Revoke => {
+            let servers = match draft.servers.as_slice() {
+                [] => i18n::text("gui.ca.no_servers"),
+                servers => i18n::text_with("gui.ca.revoke_to", &[("servers", &servers.join(", "))]),
+            };
+            form = form
+                .push(wrapped_label(i18n::text("gui.ca.revoke_note"), palette.fg))
+                .push(wrapped_label(servers, palette.fg))
+                .push(line(tr("User"), input(&draft.user, Change::User, palette).into(), palette))
+                .push(line(tr("Device"), input(&draft.device, Change::Device, palette).into(), palette))
+                .push(line(tr("Passphrase"), passphrase.into(), palette));
         }
         Kind::Trust => {
             let recovery = input(&draft.recovery_key, Change::RecoveryKey, palette);
