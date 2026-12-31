@@ -76,7 +76,7 @@ fn measure_view<'a>(pane: &PropertiesPane, palette: &Palette) -> Element<'a, Mes
     for (name, value) in measure_rows(pane) {
         let color = if name == error_label() { palette.err } else { palette.fg };
         rows = rows.push(
-            row![label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), wrapped_label(value, color)]
+            row![wrapped_label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), wrapped_label(value, color)]
                 .spacing(SM),
         );
     }

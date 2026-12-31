@@ -50,7 +50,7 @@ pub fn target_note(target: &TargetInfo) -> Option<String> {
 }
 
 fn line<'a>(name: String, body: Element<'a, Message>, palette: &Palette) -> Element<'a, Message> {
-    row![label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
+    row![wrapped_label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
         .spacing(GAP)
         .align_y(alignment::Vertical::Center)
         .into()
@@ -84,6 +84,7 @@ fn mode_buttons<'a>(dialog: &RunDialog, palette: &Palette) -> Element<'a, Messag
         choice(tr("Chosen"), TargetMode::Chosen)
     ]
     .spacing(GAP)
+    .wrap()
     .into()
 }
 
@@ -121,8 +122,11 @@ pub fn body<'a>(dialog: &RunDialog, palette: &Palette) -> Element<'a, Message> {
     }
     let shown = dialog.command().unwrap_or_else(|_| dialog.snippet.command.clone());
     form = form.push(
-        column![label(tr("Command"), palette.fg_dim), container(bold_label(shown, palette.fg_bright))]
-            .spacing(HALF_GAP),
+        column![
+            label(tr("Command"), palette.fg_dim),
+            container(bold_label(shown, palette.fg_bright).wrapping(iced::widget::text::Wrapping::WordOrGlyph))
+        ]
+        .spacing(HALF_GAP),
     );
     if let Some(blocked) = dialog.blocked() {
         form = form.push(wrapped_label(blocked.text(), palette.paused));
@@ -141,7 +145,7 @@ pub fn buttons<'a>(dialog: &RunDialog, palette: &Palette) -> Element<'a, Message
         palette,
     );
     let cancel = text_button(&tr("Cancel"), Some(Message::ModalDeclined), Look::Normal, palette);
-    row![run, send, cancel].spacing(GAP).into()
+    row![run, send, cancel].spacing(GAP).wrap().into()
 }
 
 #[cfg(test)]
