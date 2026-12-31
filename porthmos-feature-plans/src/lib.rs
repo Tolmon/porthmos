@@ -21,7 +21,10 @@ pub const ID: FeatureId = FeatureId("plans");
 pub enum PlanCommand {
     /// The person has read every check and allowed them: run them and find out what is needed. The parts run in
     /// order, each on its own server: one for a blueprint, more for a cluster (see [`cluster::cluster`]).
-    Check { run: u64, parts: Vec<Part> },
+    ///
+    /// With `wave`, the parts are a rollout: independent servers taken that many at a time, side by side. A wave
+    /// that fails, or a stop, keeps every later wave from starting.
+    Check { run: u64, parts: Vec<Part>, wave: Option<usize> },
     /// The person approved the plan: run its needed steps. Also the retry after a failure.
     Apply { run: u64 },
     /// The person approved the reverse commands of the steps that changed.

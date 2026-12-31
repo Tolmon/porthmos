@@ -272,6 +272,15 @@ not supported yet.
   plans with who approved them and how they ended, and opens the audit log
   entries of each. It is read from the audit log, so it goes back as far as
   that log does.
+- **Staged rollout** — after choosing a blueprint, tick other connected servers
+  and set how many make a wave (10 to begin with). The checks run on all of them
+  first; if one server is not connected or cannot be checked, nothing is planned.
+  The commands are shown once, with the steps each server will run. After you
+  approve, the servers of a wave run side by side; if any of them fails, or you
+  stop, no later wave starts. A retry runs the waves again and changes only what
+  is missing. Rolling back goes one server at a time and stops at the first
+  failure; the servers it did not reach can still be rolled back. Each server has
+  its own entry in the Activity list and the audit log.
 - **k3s cluster** — on the Plans page, tick the connected servers that join the
   chosen one and give the address they reach it at. One plan then installs the
   k3s server, writes each agent's `/etc/rancher/k3s/config.yaml` and starts it,

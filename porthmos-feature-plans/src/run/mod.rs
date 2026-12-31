@@ -1,4 +1,5 @@
 use std::{
+    collections::VecDeque,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -6,6 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use futures_util::future::join_all;
 use porthmos_blueprint::{Checks, Outcome, Plan, Report, apply, plan, revert};
 use porthmos_error::Error;
 use porthmos_exec::{Command, CommandOutput, Exec, Privilege};
@@ -19,6 +21,10 @@ use crate::{
 
 /// The most output kept for one step; the oldest is dropped.
 const KEPT_BYTES: usize = 64 * 1024;
+/// The most output kept for a whole plan, shared by its steps: every change sends all of it to the desktop.
+const PLAN_BYTES: usize = 4 * 1024 * 1024;
+/// The least one step keeps, however many there are.
+const LEAST_BYTES: usize = 2 * 1024;
 
 /// What a task hands back to the feature.
 pub struct Internal {
@@ -33,7 +39,7 @@ enum News {
 
 enum Done {
     Planned(Vec<Plan>, Option<Vec<Node>>),
-    /// The reports of the parts it got to, in order.
+    /// The reports of one wave's parts, in order; without a rollout a wave is one part.
     Applied(Vec<Report>, Option<Vec<Node>>),
     /// What was undone, each with the part it belongs to.
     Reverted(Vec<(usize, Report)>),
@@ -49,6 +55,9 @@ impl Exec for Gone {
     }
 }
 
+/// A connected server: its session, and how commands run on it.
+type Server = (SessionId, Arc<dyn Exec>);
+
 /// The one plan on screen.
 struct Current {
     parts: Vec<Part>,
@@ -59,6 +68,10 @@ struct Current {
     plans: Vec<Plan>,
     /// One report for each part an approved run got to: a retry must not forget what the first one changed.
     applied: Vec<(usize, Report)>,
+    /// How many parts make a wave; `None` when the parts depend on each other and run as one plan.
+    wave: Option<usize>,
+    /// The parts of the approved run that have not started, in order.
+    queue: VecDeque<(Observed, Plan)>,
     /// Ties the audit entries of this plan, its retries and its undo together.
     id: u128,
     stop: Arc<AtomicBool>,
@@ -81,6 +94,21 @@ impl Current {
     fn step(&self, part: usize, id: &str) -> Option<usize> {
         let at = self.parts[part].blueprint.steps().iter().position(|step| step.id == id)?;
         Some(self.starts()[part] + at)
+    }
+
+    /// The cluster's server, which lists its nodes; a rollout or a single blueprint has no cluster.
+    fn cluster(&self) -> Option<Arc<dyn Exec>> {
+        (self.wave.is_none() && self.parts.len() > 1).then(|| self.servers[0].1.clone())
+    }
+
+    /// The parts an approved run changed.
+    fn changed(&self) -> Vec<usize> {
+        let changed = |report: &Report| report.outcomes().any(|(_, outcome)| *outcome == Outcome::Changed);
+        let mut parts: Vec<usize> =
+            self.applied.iter().filter(|(_, report)| changed(report)).map(|(part, _)| *part).collect();
+        parts.sort_unstable();
+        parts.dedup();
+        parts
     }
 
     fn exec(&self, part: usize) -> Arc<dyn Exec> {
@@ -115,10 +143,11 @@ fn follow(state: &mut PlanState, seen: Seen) {
             state.steps[step] = done;
         }
         Seen::Output(step, text) => {
+            let kept = (PLAN_BYTES / state.output.len()).clamp(LEAST_BYTES, KEPT_BYTES);
             let output = &mut state.output[step];
             output.push_str(&text);
-            if output.len() > KEPT_BYTES {
-                let mut cut = output.len() - KEPT_BYTES;
+            if output.len() > kept {
+                let mut cut = output.len() - kept;
                 while !output.is_char_boundary(cut) {
                     cut += 1;
                 }
@@ -142,7 +171,10 @@ fn settle(state: &mut PlanState, current: &Current, part: usize, report: &Report
         match outcome {
             Outcome::Failed(error, output) => {
                 state.steps[step] = StepState::Failed;
-                state.problem = Some(problem(Some(step), error, output.text()));
+                // Several servers of a wave can fail: one that may still be running is the one to tell of.
+                if !state.problem.as_ref().is_some_and(Problem::unknown_outcome) {
+                    state.problem = Some(problem(Some(step), error, output.text()));
+                }
             }
             Outcome::Irreversible => state.steps[step] = StepState::Irreversible,
             Outcome::Changed if reverting => state.steps[step] = StepState::Reverted,
@@ -195,7 +227,7 @@ impl PlansFeature {
         }
     }
 
-    fn check(&mut self, context: &Context<'_>, run: u64, parts: Vec<Part>) {
+    fn check(&mut self, context: &Context<'_>, run: u64, parts: Vec<Part>, wave: Option<usize>) {
         if self.phase().is_some_and(|(_, phase)| phase.busy()) {
             return;
         }
@@ -215,13 +247,16 @@ impl PlansFeature {
             nodes: None,
             problem: None,
         };
-        let found: Option<Vec<(SessionId, Arc<dyn Exec>)>> = parts
+        let wave = wave.map(|size| size.max(1));
+        // All of them or none: a plan is never quietly narrowed to the servers that answer.
+        let found: Result<Vec<Server>, &str> = parts
             .iter()
             .map(|part| {
-                let id = context
+                context
                     .usable_session_for(&part.connection)
-                    .filter(|&id| context.session(id).is_some_and(|session| !session.container))?;
-                Some((id, context.capability::<Arc<dyn Exec>>(id)?))
+                    .filter(|&id| context.session(id).is_some_and(|session| !session.container))
+                    .and_then(|id| Some((id, context.capability::<Arc<dyn Exec>>(id)?)))
+                    .ok_or(part.connection.as_str())
             })
             .collect();
         // Checking the same plan on the same servers again must not forget what it changed there.
@@ -229,42 +264,55 @@ impl PlansFeature {
             Some(before) if before.parts == parts && !before.applied.is_empty() => (before.applied, before.id),
             _ => (Vec::new(), new_id()),
         };
-        let Some(servers) = found else {
-            // Kept so that the changes survive until the server is back.
-            self.current = (!applied.is_empty()).then(|| Current {
-                servers: parts.iter().map(|_| (0, Arc::new(Gone) as Arc<dyn Exec>)).collect(),
-                parts,
-                plans: Vec::new(),
-                applied,
-                id,
-                stop: Arc::default(),
-            });
-            state.phase = Phase::Failed;
-            state.problem = Some(problem(None, &Error::new("plans.not_connected"), ""));
-            self.state = Some(state);
-            return self.publish(context);
+        let servers = match found {
+            Ok(servers) => servers,
+            Err(missing) => {
+                let mut error = Error::new("plans.not_connected");
+                error.affects = missing.into();
+                // Kept so that the changes survive until the server is back.
+                self.current = (!applied.is_empty()).then(|| Current {
+                    servers: parts.iter().map(|_| (0, Arc::new(Gone) as Arc<dyn Exec>)).collect(),
+                    parts,
+                    plans: Vec::new(),
+                    applied,
+                    wave,
+                    queue: VecDeque::new(),
+                    id,
+                    stop: Arc::default(),
+                });
+                state.phase = Phase::Failed;
+                state.problem = Some(problem(None, &error, ""));
+                self.state = Some(state);
+                return self.publish(context);
+            }
         };
         self.state = Some(state);
         let stop = Arc::new(AtomicBool::new(false));
-        let current = Current { parts, servers, plans: Vec::new(), applied, id, stop };
+        let current = Current { parts, servers, plans: Vec::new(), applied, wave, queue: VecDeque::new(), id, stop };
         let checked: Vec<_> = (0..current.parts.len())
             .map(|part| {
                 let Part { connection, blueprint, .. } = &current.parts[part];
                 (connection.clone(), current.exec(part), blueprint.clone())
             })
             .collect();
-        let server = (current.parts.len() > 1).then(|| current.servers[0].1.clone());
+        let server = current.cluster();
         self.current = Some(current);
         spawn(context, run, async move {
             let mut plans = Vec::with_capacity(checked.len());
-            for (connection, exec, blueprint) in checked {
-                // The person read every check and pressed the button that runs them.
-                let planned = plan(exec.as_ref(), &blueprint, Checks::Approved).await;
-                // A cluster has several servers: say which one could not be checked.
-                plans.push(planned.map_err(|mut error| {
-                    error.affects = format!("{connection}: {}", error.affects);
-                    error
-                })?);
+            for checks in checked.chunks(wave.unwrap_or(1)) {
+                let planned = join_all(checks.iter().map(|(connection, exec, blueprint)| async move {
+                    // The person read every check and pressed the button that runs them.
+                    let planned = plan(exec.as_ref(), blueprint, Checks::Approved).await;
+                    // There can be several servers: say which one could not be checked.
+                    planned.map_err(|mut error| {
+                        error.affects = format!("{connection}: {}", error.affects);
+                        error
+                    })
+                }))
+                .await;
+                for planned in planned {
+                    plans.push(planned?);
+                }
             }
             let in_place = plans.iter().all(Plan::is_empty);
             let nodes = if in_place { listed(server).await } else { None };
@@ -284,10 +332,17 @@ impl PlansFeature {
         Some(Observed::new(current.exec(part), direction, steps, current.stop.clone(), report))
     }
 
-    /// The approval is in the log before anything changes, so a run that never ends is still listed.
-    fn approved(&self, context: &Context<'_>) {
-        if let Some(current) = &self.current {
-            audit(&context.trail(current.servers[0].0), "plan.approve", true, current);
+    /// The approval is in the log before anything changes, so a run that never ends is still listed. The servers
+    /// of a rollout each have entries of their own, so `parts` names those this approval is about to reach.
+    fn approved(&self, context: &Context<'_>, parts: impl IntoIterator<Item = usize>) {
+        let Some(current) = &self.current else {
+            return;
+        };
+        if current.wave.is_none() {
+            return audit(&context.trail(current.servers[0].0), "plan.approve", true, current);
+        }
+        for part in parts {
+            audit(&context.trail(current.servers[part].0), "plan.approve", true, current);
         }
     }
 
@@ -297,31 +352,43 @@ impl PlansFeature {
             return;
         };
         let (starts, plans) = (current.starts(), current.plans.clone());
-        let server = (current.parts.len() > 1).then(|| current.servers[0].1.clone());
         self.set_phase(Phase::Applying);
-        let mut work = Vec::with_capacity(plans.len());
+        let mut work = VecDeque::with_capacity(plans.len());
         for (part, plan) in plans.into_iter().enumerate() {
             let needed = plan.steps().iter().enumerate().filter(|(_, step)| step.needed);
             let needed = needed.map(|(at, _)| starts[part] + at).collect();
             let Some(observed) = self.observed(context, run, Direction::Apply, part, needed) else {
                 return;
             };
-            work.push((observed, plan));
+            work.push_back((observed, plan));
         }
-        self.approved(context);
-        spawn(context, run, async move {
-            let mut reports = Vec::with_capacity(work.len());
-            for (observed, plan) in work {
-                let report = apply(&observed, &plan).await;
-                let failed = report.failure().is_some();
-                reports.push(report);
-                if failed {
-                    return Ok(Done::Applied(reports, None));
-                }
+        if let Some(current) = self.current.as_mut() {
+            current.queue = work;
+            if current.wave.is_none() {
+                self.approved(context, []);
             }
-            Ok(Done::Applied(reports, listed(server).await))
-        });
+        }
+        self.next_wave(context, run, 0);
         self.publish(context);
+    }
+
+    /// Starts the next parts of the approved run; `first` is the first of them.
+    fn next_wave(&mut self, context: &Context<'_>, run: u64, first: usize) {
+        let Some(current) = self.current.as_mut() else {
+            return;
+        };
+        let size = current.wave.unwrap_or(1).min(current.queue.len());
+        let work: Vec<_> = current.queue.drain(..size).collect();
+        let server = current.cluster().filter(|_| current.queue.is_empty());
+        if current.wave.is_some() {
+            self.approved(context, first..first + size);
+        }
+        spawn(context, run, async move {
+            let reports = join_all(work.iter().map(|(observed, plan)| apply(observed, plan))).await;
+            let ok = reports.iter().all(|report| report.failure().is_none());
+            let nodes = if ok { listed(server).await } else { None };
+            Ok(Done::Applied(reports, nodes))
+        });
     }
 
     fn revert(&mut self, context: &Context<'_>, run: u64) {
@@ -356,7 +423,8 @@ impl PlansFeature {
             };
             work.push((part, observed, report));
         }
-        self.approved(context);
+        let changed: Vec<usize> = self.current.as_ref().map(Current::changed).unwrap_or_default();
+        self.approved(context, changed);
         spawn(context, run, async move {
             let mut done = Vec::new();
             for (part, observed, report) in work {
@@ -397,15 +465,35 @@ impl PlansFeature {
                 keep_changes(state, current);
             }
             Ok(Done::Applied(reports, nodes)) => {
-                for (part, report) in reports.iter().enumerate() {
-                    settle(state, current, part, report, false);
-                }
+                // The parts that have neither run nor are waiting are these.
+                let first = current.parts.len() - current.queue.len() - reports.len();
                 let ok = reports.iter().all(|report| report.failure().is_none());
-                state.phase = if ok { Phase::Done } else { Phase::Failed };
-                state.nodes = nodes;
-                audit(&trail, "plan.apply", ok, current);
-                current.applied.extend(reports.into_iter().enumerate());
+                for (part, report) in (first..).zip(reports) {
+                    settle(state, current, part, &report, false);
+                    if current.wave.is_some() {
+                        let trail = context.trail(current.servers[part].0);
+                        audit(&trail, "plan.apply", report.failure().is_none(), current);
+                    }
+                    current.applied.push((part, report));
+                }
                 keep_changes(state, current);
+                let more = ok && !current.queue.is_empty();
+                // A stop between two waves; inside one, the observer holds each server's next step.
+                let stopped = more && current.wave.is_some() && current.stop.load(Ordering::Relaxed);
+                if more && !stopped {
+                    let first = current.parts.len() - current.queue.len();
+                    self.next_wave(context, run, first);
+                    return self.publish(context);
+                }
+                current.queue.clear();
+                state.phase = if ok && !stopped { Phase::Done } else { Phase::Failed };
+                if stopped {
+                    state.problem = Some(problem(None, &Error::new(crate::observe::STOPPED), ""));
+                }
+                state.nodes = nodes;
+                if current.wave.is_none() {
+                    audit(&trail, "plan.apply", ok, current);
+                }
             }
             Ok(Done::Reverted(reports)) => {
                 for (part, report) in &reports {
@@ -413,9 +501,22 @@ impl PlansFeature {
                 }
                 let ok = reports.iter().all(|(_, report)| report.failure().is_none());
                 state.phase = if ok { Phase::Reverted } else { Phase::Failed };
-                audit(&trail, "plan.revert", ok, current);
+                if current.wave.is_none() {
+                    audit(&trail, "plan.revert", ok, current);
+                    current.applied.clear();
+                } else {
+                    let changed = current.changed();
+                    // The undo takes the reports latest first and a failure stops it: what it never reached can
+                    // still be undone. A retry leaves several reports for one server, so count, do not match.
+                    current.applied.truncate(current.applied.len() - reports.len());
+                    let left = current.changed();
+                    for part in changed {
+                        let failed = reports.iter().any(|(at, report)| *at == part && report.failure().is_some());
+                        let undone = !failed && !left.contains(&part);
+                        audit(&context.trail(current.servers[part].0), "plan.revert", undone, current);
+                    }
+                }
                 // Undone, or partly undone in a way only a new plan can tell.
-                current.applied.clear();
                 current.plans.clear();
             }
             Err(error) => {
@@ -435,7 +536,7 @@ fn new_id() -> u128 {
 fn audit(trail: &Trail, action: &str, ok: bool, current: &Current) {
     let (id, first) = (current.id, &current.parts[0].blueprint);
     let (mut nodes, mut name) = (String::new(), first.name());
-    if current.parts.len() > 1 {
+    if current.wave.is_none() && current.parts.len() > 1 {
         let mut servers: Vec<&str> = current.parts.iter().map(|part| part.connection.as_str()).collect();
         servers.dedup();
         (nodes, name) = (format!(" nodes={}", servers.join(",")), cluster::NAME);
@@ -464,7 +565,7 @@ impl Feature for PlansFeature {
             return;
         };
         match command {
-            PlanCommand::Check { run, parts } => self.check(context, run, parts),
+            PlanCommand::Check { run, parts, wave } => self.check(context, run, parts, wave),
             PlanCommand::Apply { run } => self.apply(context, run),
             PlanCommand::Revert { run } => self.revert(context, run),
             PlanCommand::Stop { run } => {

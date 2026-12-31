@@ -8,6 +8,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+futures-util.workspace = true
 porthmos-blueprint.workspace = true
 porthmos-error.workspace = true
 porthmos-exec.workspace = true

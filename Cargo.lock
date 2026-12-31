@@ -5240,6 +5240,7 @@ dependencies = [
 name = "porthmos-feature-plans"
 version = "2026.5.0-dev.4"
 dependencies = [
+ "futures-util",
  "porthmos-blueprint",
  "porthmos-core",
  "porthmos-error",
