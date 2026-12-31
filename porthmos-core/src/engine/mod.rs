@@ -50,9 +50,6 @@ use crate::{
     tasks::{Scope, Tasks},
 };
 
-#[cfg(test)]
-pub(crate) use porthmos_transfers::feature::REMOVE_MOVED_FOLDERS;
-
 pub(crate) const PROGRESS_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(100);
 pub(crate) const PERSIST_INTERVAL: Duration = Duration::from_millis(250);
 pub(crate) const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);

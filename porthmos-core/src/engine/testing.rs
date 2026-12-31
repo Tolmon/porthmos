@@ -182,15 +182,16 @@ impl TestEngine {
                 Err(_)
                     if (!self.engine.keyring.latest.is_empty()
                         || self.transfers_in_flight()
-                        || self.removing_moved_folders())
+                        || self.tasks_running())
                         && started.elapsed() < LIMIT => {}
                 Ok(None) | Err(_) => break,
             }
         }
     }
 
-    fn removing_moved_folders(&self) -> bool {
-        self.engine.tasks.live_names().contains(&super::REMOVE_MOVED_FOLDERS)
+    fn tasks_running(&self) -> bool {
+        // these two run as long as the engine does; the keyring's pending jobs are counted separately
+        self.engine.tasks.live_names().iter().any(|name| !matches!(*name, "persist-writer" | "keyring-queue"))
     }
 
     fn transfers_in_flight(&self) -> bool {
