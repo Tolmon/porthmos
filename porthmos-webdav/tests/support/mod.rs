@@ -156,6 +156,7 @@ fn plain(status: StatusCode, body: &'static str) -> Response<Body> {
 
 async fn serve(state: &State, mut request: Request<Incoming>) -> Response<Body> {
     if let Some(challenge) = unauthorized(state, &request) {
+        drain(request).await;
         return challenge;
     }
     if !request.uri().path().starts_with(state.options.prefix) {
@@ -168,9 +169,13 @@ async fn serve(state: &State, mut request: Request<Incoming>) -> Response<Body> 
             response.headers_mut().insert(LOCATION, HeaderValue::from_static("https://elsewhere.example/dav/"));
             return response;
         }
-        (Quirk::RejectPut(code), "PUT") => return plain(StatusCode::from_u16(code).unwrap(), ""),
+        (Quirk::RejectPut(code), "PUT") => {
+            drain(request).await;
+            return plain(StatusCode::from_u16(code).unwrap(), "");
+        }
         (Quirk::EmptyPut, "PUT") => {
-            let (mut parts, _) = request.into_parts();
+            let (mut parts, body) = request.into_parts();
+            let _ = body.collect().await;
             parts.headers.remove(CONTENT_LENGTH);
             parts.headers.remove(TRANSFER_ENCODING);
             return state.handler.handle(Request::from_parts(parts, Body::empty())).await;
@@ -199,6 +204,11 @@ async fn serve(state: &State, mut request: Request<Incoming>) -> Response<Body> 
         response.headers_mut().insert("dav", HeaderValue::from_static("1,2"));
     }
     response
+}
+
+// Answering with the body unread makes hyper close the socket, and the client may see a reset instead of the reply.
+async fn drain(request: Request<Incoming>) {
+    let _ = request.into_body().collect().await;
 }
 
 async fn foreign_hrefs(response: Response<Body>) -> Response<Body> {
