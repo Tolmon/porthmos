@@ -15,9 +15,12 @@ use crate::view::text_fit::fit;
 
 pub mod history;
 mod network;
+pub mod search;
 pub mod view;
 
 const SHOW: &str = "show_resources";
+const SEARCH: &str = "search_containers";
+const SEARCH_INPUT: &str = "resources-search";
 /// The most manifest problems listed, and the widest each may be.
 const PROBLEMS: usize = 10;
 const PROBLEM_CELLS: usize = 200;
@@ -35,6 +38,10 @@ pub enum Message {
     Environment(String),
     /// The name the manifest gives the shown server.
     Host(String),
+    /// The text to find in the containers of every connected server.
+    Query(String),
+    Search,
+    CloseSearch,
 }
 
 #[derive(Debug, Clone)]
@@ -60,6 +67,7 @@ pub struct Resources {
     pub(crate) environment: Option<String>,
     pub(crate) host: Option<String>,
     pub(crate) history: history::History,
+    pub(crate) search: search::Search,
 }
 
 /// Reads and checks a manifest folder.
@@ -104,6 +112,13 @@ impl Resources {
         let list = ResourcesCommand::List { run: self.run, connection: connection.clone() };
         let inspect = ResourcesCommand::Inspect { run: self.run, connection };
         for command in [list, inspect] {
+            shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
+        }
+    }
+
+    fn ask(shell: &mut Shell<'_, ()>, requests: Vec<(u64, String)>) {
+        for (run, connection) in requests {
+            let command = ResourcesCommand::List { run, connection };
             shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
         }
     }
@@ -155,10 +170,11 @@ impl FeatureView for Resources {
 
     fn event(&mut self, shell: &mut Shell<'_, ()>, event: &Envelope) -> Task<Message> {
         self.read(shell);
-        if let Some(listing) = event.payload::<Listing>()
-            && listing.run == self.run
-        {
-            self.listing = Some(listing.clone());
+        if let Some(listing) = event.payload::<Listing>() {
+            if listing.run == self.run {
+                self.listing = Some(listing.clone());
+            }
+            Self::ask(shell, self.search.answered(listing));
         }
         if let Some(inspected) = event.payload::<Inspected>()
             && inspected.run == self.run
@@ -188,6 +204,9 @@ impl FeatureView for Resources {
             Message::Loaded(None) => {}
             Message::Environment(name) => self.environment = Some(name),
             Message::Host(name) => self.host = Some(name),
+            Message::Query(text) => self.search.query = text,
+            Message::Search => Self::ask(shell, self.search.start(&self.connections)),
+            Message::CloseSearch => self.search.close(),
         }
         Task::none()
     }
@@ -209,10 +228,18 @@ impl FeatureView for Resources {
     }
 
     fn actions() -> &'static [FeatureAction] {
-        &[FeatureAction { name: SHOW, title: || tr("Show resources") }]
+        &[
+            FeatureAction { name: SHOW, title: || tr("Show resources") },
+            FeatureAction { name: SEARCH, title: || tr("Search containers on all servers") },
+        ]
     }
 
     fn run_action(&mut self, shell: &mut Shell<'_, ()>, name: &'static str) -> Task<Message> {
+        if name == SEARCH {
+            self.read(shell);
+            shell.show(RESOURCES_ID);
+            return iced::widget::operation::focus(SEARCH_INPUT);
+        }
         if name == SHOW {
             self.read(shell);
             shell.show(RESOURCES_ID);

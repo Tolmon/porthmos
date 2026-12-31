@@ -1,11 +1,14 @@
 use iced::Task;
+use iced::advanced::renderer::Headless;
+use iced::advanced::widget::Operation;
+use iced_runtime::user_interface::{Cache, UserInterface};
 use porthmos_core::{AuditStatus, Command, Envelope};
 use porthmos_feature_resources::{
-    Certificate, Expiry, Inspected, InventoryRefusal, Listener, Listing, Owner, Reason, Refusal, ResourcesCommand,
-    State,
+    Certificate, Container, Expiry, Inspected, InventoryRefusal, Listener, Listing, Owner, Reason, Refusal,
+    ResourcesCommand, State,
 };
 
-use super::view::owner;
+use super::view::{self, owner};
 use super::*;
 use crate::features::Effect;
 
@@ -143,4 +146,101 @@ fn server_text_is_cleaned_and_an_unread_part_is_said() {
     assert!(network::coverage(State::Checked).is_empty());
     assert_eq!(network::coverage(State::Partial(Reason::Sockets)).len(), 2);
     assert_eq!(network::coverage(State::Unknown(Reason::NoOpenssl)).len(), 1);
+}
+
+fn containers(run: u64, names: &[&str]) -> Listing {
+    let containers = names
+        .iter()
+        .map(|name| Container {
+            name: name.to_string(),
+            image: "nginx:1".into(),
+            state: "running".into(),
+            owner: Owner::Discovered,
+        })
+        .collect();
+    Listing { run, result: Ok(containers) }
+}
+
+#[test]
+fn a_search_reads_a_few_servers_at_a_time_and_keeps_every_failure() {
+    let open: Vec<String> = (0..6).map(|at| format!("s{at}")).chain(["s0".into()]).collect();
+    let mut search = search::Search::default();
+    assert!(search.start(&open).is_empty(), "no text, nothing is read");
+    search.query = "Web".into();
+    let first = search.start(&open);
+    assert_eq!((first.len(), search.servers.len()), (search::AT_ONCE, 6));
+    assert!(search.start(&open).is_empty(), "not while one runs");
+
+    let next = search.answered(&Listing { run: first[0].0, result: Err(Refusal::NoAccess) });
+    assert_eq!(next.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>(), ["s4"]);
+    assert!(search.answered(&Listing { run: first[0].0, result: Err(Refusal::NoDocker) }).is_empty());
+    assert_eq!(search.servers[0].1, search::Answer::Done(Err(Refusal::NoAccess)));
+
+    // Closing does not free the places of requests the engine still works on.
+    search.close();
+    search.query = "web".into();
+    assert_eq!(search.start(&open).len(), 0);
+    assert_eq!(search.answered(&containers(first[1].0, &[])).len(), 1);
+
+    let Listing { result: Ok(found), .. } = containers(0, &["my-WEB", "db"]) else { unreachable!() };
+    assert_eq!(search.matches(&found).iter().map(|one| one.name.as_str()).collect::<Vec<_>>(), ["my-WEB"]);
+    search.query = "NGINX".into();
+    assert_eq!(search.matches(&found).len(), 2, "the image counts too");
+}
+
+#[test]
+fn a_search_asks_for_lists_only_and_leaves_the_page_listing_alone() {
+    let mut resources = Resources::default();
+    assert_eq!(sent(&mut resources, Message::Refresh), [(1, "web".to_string())]);
+    sent(&mut resources, Message::Query("$(reboot)".into()));
+    let asked = sent(&mut resources, Message::Search);
+    assert_eq!(asked.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>(), ["web", "db"]);
+    answer(&mut resources, asked[0].0);
+    assert!(resources.current().is_none(), "a search answer is not the page's");
+    answer(&mut resources, 1);
+    assert!(resources.current().is_some() && resources.search.running());
+    answer(&mut resources, asked[1].0);
+    assert!(!resources.search.running());
+}
+
+/// Draws the page off screen: nothing may stick out sideways, also in a small window.
+#[tokio::test]
+async fn the_search_results_fit_a_small_window() {
+    let mut resources = Resources::default();
+    sent(&mut resources, Message::Query("web".into()));
+    let asked = sent(&mut resources, Message::Search);
+    let long = format!("web-{}", "x".repeat(300));
+    let listing = containers(asked[0].0, &[&long, "web\u{202e}\nforged"]);
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, listing));
+    answer(&mut resources, asked[1].0);
+
+    let mut renderer =
+        <iced::Renderer as Headless>::new(porthmos_ui::SANS, iced::Pixels(13.0), Some("tiny-skia")).await.unwrap();
+    let palette = crate::theme::palette_for(&Default::default());
+    for width in [1100.0, 420.0] {
+        let window = iced::Size::new(width, 900.0);
+        let body = view::body(&resources, &palette);
+        let mut ui = UserInterface::build(body, window, Cache::new(), &mut renderer);
+        let mut texts = Texts::default();
+        ui.operate(&renderer, &mut texts);
+        assert!(texts.0.iter().all(|(text, _)| !text.contains('\u{202e}')), "server text is cleaned");
+        for wanted in [view::progress(&resources.search), "db".to_string(), "Close search".to_string()] {
+            let (_, at) = texts.0.iter().find(|(text, _)| *text == wanted).unwrap_or_else(|| panic!("{wanted}"));
+            assert!(at.width > 0.0 && at.x + at.width <= width, "{wanted} {at:?}");
+        }
+        assert!(texts.0.iter().all(|(_, at)| at.x + at.width <= width), "{width}");
+    }
+}
+
+#[derive(Default)]
+struct Texts(Vec<(String, iced::Rectangle)>);
+
+impl Operation for Texts {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
+        self.0.push((text.to_string(), bounds));
+    }
 }

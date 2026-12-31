@@ -289,6 +289,10 @@ not supported yet.
   plans with who approved them and how they ended, and opens the audit log
   entries of each. It is read from the audit log, so it goes back as far as
   that log does.
+- **Container search** — at the top of the Resources page, or with "Search
+  containers on all servers", find containers by name or image on every server
+  connected now. Servers are read four at a time and the text is matched on your
+  computer. A server that cannot be read says why.
 - **Staged rollout** — after choosing a blueprint, tick other connected servers
   and set how many make a wave (10 to begin with). The checks run on all of them
   first; if one server is not connected or cannot be checked, nothing is planned.

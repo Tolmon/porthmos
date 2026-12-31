@@ -1,14 +1,15 @@
 //! The resources page: the server, the manifest to compare with, the differences and the containers.
 
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, column, container, pick_list, row};
+use iced::widget::{Column, column, container, pick_list, row, text_input};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{AuditRecord, AuditStatus};
 use porthmos_feature_resources::{Container, Difference, Owner, Refusal, compare};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
-use super::{Message, Resources, network};
+use super::search::{Answer, Search};
+use super::{Message, Resources, SEARCH_INPUT, network};
 use crate::theme::Palette;
 use crate::view::audit;
 use crate::view::button::{Look, text_button};
@@ -20,6 +21,8 @@ const IMAGE_CELLS: usize = 80;
 /// The most changes listed, and the widest what one did may be.
 const CHANGES: usize = 100;
 const CHANGE_CELLS: usize = 200;
+/// The most matches listed for one server, so that none pushes the others out of sight.
+const MATCHES: usize = 20;
 /// How the owner and the container share a row.
 const OWNER_PORTION: u16 = 2;
 const WHAT_PORTION: u16 = 3;
@@ -221,6 +224,63 @@ fn changes<'a>(resources: &Resources, palette: &Palette) -> Element<'a, Message>
     list.into()
 }
 
+fn search_bar<'a>(search: &Search, palette: &Palette) -> Element<'a, Message> {
+    let input = text_input(&word("search_hint"), &search.query)
+        .id(SEARCH_INPUT)
+        .on_input(Message::Query)
+        .on_submit(Message::Search)
+        .style(crate::view::input::style(palette))
+        .size(porthmos_ui::text::BODY)
+        .font(iced::Font::DEFAULT);
+    let go = search.ready().then_some(Message::Search);
+    let mut bar = row![input, text_button(&word("search"), go, Look::Normal, palette)]
+        .spacing(SM)
+        .align_y(alignment::Vertical::Center);
+    if search.shown() {
+        bar = bar.push(text_button(&word("search_close"), Some(Message::CloseSearch), Look::Normal, palette));
+    }
+    bar.into()
+}
+
+/// How far the search is and how many servers could not be read.
+pub fn progress(search: &Search) -> String {
+    let done = search.servers.iter().filter(|(_, answer)| matches!(answer, Answer::Done(_))).count();
+    let failed = search.servers.iter().filter(|(_, answer)| matches!(answer, Answer::Done(Err(_)))).count();
+    let (done, total) = (done.to_string(), search.servers.len().to_string());
+    words("search_progress", &[("done", &done), ("total", &total), ("failed", &failed.to_string())])
+}
+
+fn results<'a>(search: &Search, palette: &Palette) -> Element<'a, Message> {
+    let mut list =
+        column![wrapped_label(progress(search), palette.fg), wrapped_label(word("search_scope"), palette.fg_dim),]
+            .spacing(SM);
+    for (server, answer) in &search.servers {
+        list = list.push(bold_label(name(server), palette.fg_bright).wrapping(Wrapping::WordOrGlyph));
+        match answer {
+            Answer::Queued => list = list.push(wrapped_label(word("search_queued"), palette.fg_dim)),
+            Answer::Asked(_) => list = list.push(wrapped_label(word("loading"), palette.fg_dim)),
+            Answer::Done(Err(reason)) => {
+                list = list.push(wrapped_label(format!("\u{25b2} {}", word(refusal(*reason))), palette.err));
+            }
+            Answer::Done(Ok(containers)) => {
+                let matches = search.matches(containers);
+                if matches.is_empty() {
+                    list = list.push(wrapped_label(word("search_none"), palette.fg_dim));
+                }
+                for one in matches.iter().take(MATCHES) {
+                    list = list.push(found(one, palette));
+                }
+                if matches.len() > MATCHES {
+                    let (n, total) = (MATCHES.to_string(), matches.len().to_string());
+                    let cut = words("rows_more", &[("n", &n), ("total", &total)]);
+                    list = list.push(wrapped_label(cut, palette.fg_dim));
+                }
+            }
+        }
+    }
+    list.into()
+}
+
 pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, Message> {
     if resources.connections.is_empty() {
         return empty_state_with(word("connect_first"), tr("Show connections"), Message::Connections, palette);
@@ -229,11 +289,14 @@ pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, M
         .style(crate::view::dropdown::style(palette))
         .menu_style(crate::view::dropdown::menu_style(palette))
         .text_size(porthmos_ui::text::BODY);
-    let mut page = column![
-        wrapped_label(word("intro"), palette.fg),
-        row![label(word("server"), palette.fg_dim), servers].spacing(SM).align_y(alignment::Vertical::Center),
-    ]
-    .spacing(MD);
+    let mut page = column![search_bar(&resources.search, palette)].spacing(MD);
+    if resources.search.shown() {
+        return scroll_page(page.push(results(&resources.search, palette)), palette);
+    }
+    page = page.extend([
+        wrapped_label(word("intro"), palette.fg).into(),
+        row![label(word("server"), palette.fg_dim), servers].spacing(SM).align_y(alignment::Vertical::Center).into(),
+    ]);
     match resources.current().map(|listing| &listing.result) {
         None if resources.waiting() => page = page.push(wrapped_label(word("loading"), palette.fg_dim)),
         None => page = page.push(wrapped_label(word("not_listed"), palette.fg_dim)),
