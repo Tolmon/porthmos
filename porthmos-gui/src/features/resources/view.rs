@@ -1,0 +1,196 @@
+//! The resources page: the server, the manifest to compare with, the differences and the containers.
+
+use iced::widget::{Column, column, container, pick_list, row};
+use iced::{Element, Length, alignment};
+use porthmos_core::i18n::{self, label as tr};
+use porthmos_feature_resources::{Container, Difference, Owner, Refusal, compare};
+use porthmos_ui::spacing::{LG, MD, SM, XS};
+
+use super::{Message, Resources};
+use crate::theme::Palette;
+use crate::view::button::{Look, text_button};
+use crate::view::text_fit::fit;
+use crate::view::{bold_label, empty_state_with, filled, label, scroll, wrapped_label};
+
+const NAME_CELLS: usize = 60;
+const IMAGE_CELLS: usize = 80;
+const OWNER_WIDTH: f32 = 220.0;
+
+fn words(key: &str, values: &[(&str, &str)]) -> String {
+    i18n::text_with(&format!("gui.resources.{key}"), values)
+}
+
+fn word(key: &str) -> String {
+    words(key, &[])
+}
+
+/// Server text as it is shown: one line, cut, with nothing that hides or reorders characters.
+fn name(text: &str) -> String {
+    fit(text, NAME_CELLS)
+}
+
+pub fn summary(resources: &Resources) -> Option<String> {
+    let found = resources.current()?.result.as_ref().ok()?;
+    Some(words("count", &[("n", &found.len().to_string())]))
+}
+
+pub fn controls<'a>(resources: &Resources, palette: &Palette) -> Vec<Element<'a, Message>> {
+    if resources.connections.is_empty() {
+        return Vec::new();
+    }
+    let refresh = (!resources.waiting()).then_some(Message::Refresh);
+    vec![
+        text_button(&word("choose_manifest"), Some(Message::Browse), Look::Normal, palette),
+        text_button(&tr("Refresh"), refresh, Look::Primary, palette),
+    ]
+}
+
+/// The mark and the word of an owner; never colour alone.
+pub fn owner(owner: &Owner) -> (&'static str, &'static str) {
+    match owner {
+        Owner::Porthmos(_) => ("\u{25cf}", "porthmos"),
+        Owner::Discovered => ("\u{25cb}", "discovered"),
+        Owner::Other => ("\u{25c6}", "other"),
+        Owner::Unknown => ("\u{25b2}", "unknown"),
+    }
+}
+
+fn refusal(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::NotConnected => "not_connected",
+        Refusal::NoDocker => "no_docker",
+        Refusal::NoAccess => "no_access",
+        Refusal::TooMany => "too_many",
+        Refusal::Unreadable => "unreadable",
+    }
+}
+
+pub fn difference(difference: &Difference) -> String {
+    match difference {
+        Difference::Missing { app } => words("missing", &[("app", app)]),
+        Difference::NameTaken { app } => words("name_taken", &[("app", app)]),
+        Difference::Image { app, container, wanted, found } => words(
+            "image",
+            &[
+                ("app", app),
+                ("container", &name(container)),
+                ("wanted", &fit(wanted, IMAGE_CELLS)),
+                ("found", &fit(found, IMAGE_CELLS)),
+            ],
+        ),
+        Difference::NotRunning { app, container, state } => {
+            words("not_running", &[("app", app), ("container", &name(container)), ("state", &name(state))])
+        }
+        Difference::Extra { app, container } => words("extra", &[("app", app), ("container", &name(container))]),
+    }
+}
+
+fn ruled<'a>(body: Column<'a, Message>, palette: &Palette) -> Element<'a, Message> {
+    let rule = container(iced::widget::space()).width(Length::Fill).height(1.0).style(filled(palette.line));
+    body.push(rule).spacing(SM).into()
+}
+
+fn found<'a>(found: &Container, palette: &Palette) -> Element<'a, Message> {
+    let (mark, key) = owner(&found.owner);
+    let mut who = column![label(format!("{mark} {}", word(key)), palette.fg)].width(Length::Fixed(OWNER_WIDTH));
+    if let Owner::Porthmos(id) = &found.owner {
+        who = who.push(wrapped_label(format!("{}/{}/{}", id.project, id.environment, id.name), palette.fg_dim));
+    }
+    let what = column![
+        bold_label(name(&found.name), palette.fg_bright),
+        wrapped_label(format!("{} \u{b7} {}", fit(&found.image, IMAGE_CELLS), name(&found.state)), palette.fg_dim),
+    ]
+    .spacing(XS)
+    .width(Length::Fill);
+    ruled(column![row![who, what].spacing(SM)], palette)
+}
+
+/// The choice of environment and host, and what differs.
+fn drift<'a>(resources: &'a Resources, found: &[Container], palette: &Palette) -> Element<'a, Message> {
+    let mut page = column![bold_label(word("drift"), palette.fg_bright)].spacing(SM);
+    if let Some(problem) = &resources.problem {
+        page = page.push(wrapped_label(word("bad_manifest"), palette.err));
+        page = page.push(wrapped_label(problem.clone(), palette.fg));
+    }
+    let Some(manifest) = &resources.manifest else {
+        if resources.problem.is_none() {
+            page = page.push(wrapped_label(word("no_manifest"), palette.fg_dim));
+        }
+        return page.into();
+    };
+    let environments: Vec<String> = manifest.environments.keys().cloned().collect();
+    let pick = |offered: Vec<String>, chosen: &Option<String>, on: fn(String) -> Message| {
+        pick_list(offered, chosen.clone(), on)
+            .style(crate::view::dropdown::style(palette))
+            .menu_style(crate::view::dropdown::menu_style(palette))
+            .text_size(porthmos_ui::text::BODY)
+    };
+    page = page.push(
+        row![
+            label(word("environment"), palette.fg_dim),
+            pick(environments, &resources.environment, Message::Environment),
+            label(word("host"), palette.fg_dim),
+            pick(manifest.hosts.clone(), &resources.host, Message::Host),
+        ]
+        .spacing(SM)
+        .align_y(alignment::Vertical::Center),
+    );
+    let differences = resources
+        .environment
+        .as_deref()
+        .zip(resources.host.as_deref())
+        .and_then(|(environment, host)| compare(manifest, environment, host, found));
+    match differences {
+        None => page = page.push(wrapped_label(word("choose"), palette.fg_dim)),
+        Some(differences) if differences.is_empty() => {
+            page = page.push(wrapped_label(word("no_drift"), palette.fg));
+        }
+        Some(differences) => {
+            for one in &differences {
+                page = page.push(wrapped_label(format!("\u{25b2} {}", difference(one)), palette.warn));
+            }
+        }
+    }
+    page.push(wrapped_label(word("compared"), palette.fg_dim)).into()
+}
+
+pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, Message> {
+    if resources.connections.is_empty() {
+        return empty_state_with(word("connect_first"), tr("Show connections"), Message::Connections, palette);
+    }
+    let servers = pick_list(resources.connections.clone(), resources.connection.clone(), Message::Connection)
+        .style(crate::view::dropdown::style(palette))
+        .menu_style(crate::view::dropdown::menu_style(palette))
+        .text_size(porthmos_ui::text::BODY);
+    let mut page = column![
+        wrapped_label(word("intro"), palette.fg),
+        row![label(word("server"), palette.fg_dim), servers].spacing(SM).align_y(alignment::Vertical::Center),
+    ]
+    .spacing(MD);
+    match resources.current().map(|listing| &listing.result) {
+        None if resources.waiting() => page = page.push(wrapped_label(word("loading"), palette.fg_dim)),
+        None => page = page.push(wrapped_label(word("not_listed"), palette.fg_dim)),
+        Some(Err(reason)) => page = page.push(wrapped_label(word(refusal(*reason)), palette.err)),
+        // Differences are only worked out from a whole list.
+        Some(Ok(containers)) => {
+            page = page.push(drift(resources, containers, palette));
+            let mut list = column![bold_label(word("containers"), palette.fg_bright)].spacing(SM);
+            if containers.is_empty() {
+                list = list.push(wrapped_label(word("empty"), palette.fg_dim));
+            }
+            // shortcut: every row is laid out (at most MAX_CONTAINERS); virtualise if a server makes it slow.
+            for one in containers {
+                list = list.push(found(one, palette));
+            }
+            page = page.push(list);
+        }
+    }
+    scroll_page(page, palette)
+}
+
+fn scroll_page<'a>(page: Column<'a, Message>, palette: &Palette) -> Element<'a, Message> {
+    iced::widget::scrollable(container(page).padding(LG).width(Length::Fill))
+        .style(scroll::style(palette))
+        .height(Length::Fill)
+        .into()
+}

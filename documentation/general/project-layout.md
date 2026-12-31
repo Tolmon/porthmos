@@ -58,6 +58,9 @@ The repository is a Cargo workspace:
   search). The settings crate holds the colour schemes, `theme.toml`,
   `[gui.theme]`, installing a staged update, the headless update command and the
   update badge.
+- `porthmos-feature-resources` — the engine half of the Resources page: it
+  lists a server's containers, says who owns them and compares them with a
+  manifest, read only.
 - `porthmos-agent` — the agent loop: turns, limits and the system prompt.
 - `porthmos-provider` — the model services the agent can talk to.
 - `porthmos-broker` — the tools the agent may use, the permission modes and the
