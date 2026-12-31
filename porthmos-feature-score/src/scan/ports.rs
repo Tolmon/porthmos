@@ -40,8 +40,21 @@ fn exposed(local: &str) -> Option<u16> {
     port.parse().ok()
 }
 
+fn readable(snapshot: Option<&PortsSnapshot>) -> Option<&PortsSnapshot> {
+    snapshot.filter(|s| !s.problems.contains(&PortsSection::Sockets))
+}
+
+/// How much of the listening sockets was read.
+pub(super) fn state(snapshot: Option<&PortsSnapshot>, answer: &str) -> State {
+    let Some(snapshot) = readable(snapshot) else {
+        return State::Unknown(Reason::Sockets);
+    };
+    let whole = section(answer, "ports").is_some_and(|lines| lines.is_empty()) && snapshot.listening.len() < CUT;
+    if whole { State::Checked } else { State::Partial(Reason::Sockets) }
+}
+
 pub(super) fn read(snapshot: Option<&PortsSnapshot>, answer: &str) -> AreaReport {
-    let Some(snapshot) = snapshot.filter(|s| !s.problems.contains(&PortsSection::Sockets)) else {
+    let Some(snapshot) = readable(snapshot) else {
         return AreaReport::unknown(Area::Ports, Reason::Sockets);
     };
     let mut findings = Vec::new();
@@ -51,7 +64,6 @@ pub(super) fn read(snapshot: Option<&PortsSnapshot>, answer: &str) -> AreaReport
             findings.push(Finding { severity, problem: Problem::Port { port, service, udp } });
         }
     }
-    let whole = section(answer, "ports").is_some_and(|lines| lines.is_empty()) && snapshot.listening.len() < CUT;
-    let state = if whole { State::Checked } else { State::Partial(Reason::Sockets) };
+    let state = state(Some(snapshot), answer);
     AreaReport { area: Area::Ports, state, findings, read: snapshot.listening.len(), jobs: Vec::new() }
 }

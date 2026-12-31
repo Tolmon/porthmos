@@ -18,7 +18,7 @@ ALLOWED = {
     "porthmos-feature-kubernetes": ["porthmos-connections", "porthmos-exec", "porthmos-kernel", "porthmos-storage"],
     "porthmos-feature-plans": ["porthmos-blueprint", "porthmos-core", "porthmos-error", "porthmos-exec", "porthmos-kernel", "porthmos-manifest", "porthmos-redact", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-feature-score": ["porthmos-exec", "porthmos-kernel", "porthmos-monitor"],
-    "porthmos-feature-resources": ["porthmos-exec", "porthmos-kernel", "porthmos-manifest"],
+    "porthmos-feature-resources": ["porthmos-exec", "porthmos-feature-score", "porthmos-kernel", "porthmos-manifest"],
     "porthmos-feature-settings": ["porthmos-broker", "porthmos-core", "porthmos-i18n", "porthmos-provider", "porthmos-update"],
     "porthmos-feature-terminal": ["porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-ssh", "porthmos-term", "porthmos-vfs"],
     "porthmos-feature-tunnels": ["porthmos-broker", "porthmos-core", "porthmos-error", "porthmos-i18n", "porthmos-kernel", "porthmos-tunnel", "porthmos-vfs"],

@@ -254,3 +254,16 @@ fn the_script_does_not_take_other_commands_for_backup_jobs() {
     );
     assert_eq!(tree.scan(), ["done"]);
 }
+
+#[tokio::test]
+async fn the_inventory_lists_certificates_even_when_the_ports_cannot_be_read() {
+    let exec = FakeExec::new();
+    exec.push(ok("rubbish"));
+    exec.push(ok(&answer("", "ok\t/a\nsoon\t/b\nexpired\t/c\nunread\t/d\nnonsense")));
+    let found = inventory(exec.as_ref()).await.unwrap();
+    assert_eq!(found.ports, Part { state: State::Unknown(Reason::Sockets), items: vec![] });
+    let listed: Vec<(&str, Expiry)> =
+        found.certificates.items.iter().map(|one| (one.path.as_str(), one.expiry)).collect();
+    assert_eq!(listed, [("/a", Expiry::Valid), ("/b", Expiry::Soon), ("/c", Expiry::Expired)]);
+    assert_eq!(found.certificates.state, State::Partial(Reason::CertificatesUnreadable));
+}

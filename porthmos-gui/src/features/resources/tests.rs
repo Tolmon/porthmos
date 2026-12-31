@@ -1,6 +1,9 @@
 use iced::Task;
 use porthmos_core::{AuditStatus, Command, Envelope};
-use porthmos_feature_resources::{Listing, Owner, Refusal, ResourcesCommand};
+use porthmos_feature_resources::{
+    Certificate, Expiry, Inspected, InventoryRefusal, Listener, Listing, Owner, Reason, Refusal, ResourcesCommand,
+    State,
+};
 
 use super::view::owner;
 use super::*;
@@ -20,7 +23,7 @@ fn sent(resources: &mut Resources, message: Message) -> Vec<(u64, String)> {
         .filter_map(|effect| match effect {
             Effect::Command(Command::Feature(envelope)) => match envelope.payload::<ResourcesCommand>()? {
                 ResourcesCommand::List { run, connection } => Some((*run, connection.clone())),
-                ResourcesCommand::Listed(_) => None,
+                _ => None,
             },
             _ => None,
         })
@@ -41,7 +44,7 @@ fn an_answer_is_shown_only_for_the_server_and_request_it_belongs_to() {
     answer(&mut resources, 1);
     assert!(resources.current().is_none(), "a late answer about another server");
     answer(&mut resources, 2);
-    assert!(resources.current().is_some() && !resources.waiting());
+    assert!(resources.current().is_some());
 }
 
 #[test]
@@ -112,4 +115,32 @@ fn the_history_keeps_what_was_started_on_the_chosen_server() {
     });
     history.read(vec![serde_json::from_value(sealed).unwrap()], AuditStatus::Intact { records: 1 });
     assert!(history.locked);
+}
+
+#[test]
+fn ports_and_certificates_belong_to_the_request_and_server_they_were_read_for() {
+    let mut resources = Resources::default();
+    sent(&mut resources, Message::Refresh);
+    let inspected = |run| Inspected { run, result: Err(InventoryRefusal::NotLinux) };
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, inspected(0)));
+    assert!(resources.inspected().is_none(), "a late answer");
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, inspected(1)));
+    assert!(resources.inspected().is_some() && resources.waiting(), "the containers are still on the way");
+    answer(&mut resources, 1);
+    assert!(!resources.waiting());
+    sent(&mut resources, Message::Connection("db".into()));
+    assert!(resources.inspected().is_none());
+}
+
+#[test]
+fn server_text_is_cleaned_and_an_unread_part_is_said() {
+    let one = Listener { port: 22, udp: false, address: "[::]".into(), program: Some("a\nb\u{202e}".into()) };
+    let (title, detail) = network::port(&one);
+    assert_eq!(title, "tcp 22");
+    assert!(!detail.contains(['\n', '\u{202e}']), "{detail}");
+    let certificate = Certificate { path: "/a\u{202e}".into(), expiry: Expiry::Expired };
+    assert!(!network::certificate(&certificate).0.contains('\u{202e}'));
+    assert!(network::coverage(State::Checked).is_empty());
+    assert_eq!(network::coverage(State::Partial(Reason::Sockets)).len(), 2);
+    assert_eq!(network::coverage(State::Unknown(Reason::NoOpenssl)).len(), 1);
 }

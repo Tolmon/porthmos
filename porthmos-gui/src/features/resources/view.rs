@@ -8,7 +8,7 @@ use porthmos_core::{AuditRecord, AuditStatus};
 use porthmos_feature_resources::{Container, Difference, Owner, Refusal, compare};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
-use super::{Message, Resources};
+use super::{Message, Resources, network};
 use crate::theme::Palette;
 use crate::view::audit;
 use crate::view::button::{Look, text_button};
@@ -24,16 +24,16 @@ const CHANGE_CELLS: usize = 200;
 const OWNER_PORTION: u16 = 2;
 const WHAT_PORTION: u16 = 3;
 
-fn words(key: &str, values: &[(&str, &str)]) -> String {
+pub(super) fn words(key: &str, values: &[(&str, &str)]) -> String {
     i18n::text_with(&format!("gui.resources.{key}"), values)
 }
 
-fn word(key: &str) -> String {
+pub(super) fn word(key: &str) -> String {
     words(key, &[])
 }
 
 /// Server text as it is shown: one line, cut, with nothing that hides or reorders characters.
-fn name(text: &str) -> String {
+pub(super) fn name(text: &str) -> String {
     fit(text, NAME_CELLS)
 }
 
@@ -98,22 +98,27 @@ fn ruled<'a>(body: Column<'a, Message>, palette: &Palette) -> Element<'a, Messag
     body.push(rule).spacing(SM).into()
 }
 
-fn found<'a>(found: &Container, palette: &Palette) -> Element<'a, Message> {
-    let (mark, key) = owner(&found.owner);
-    let who = wrapped_label(format!("{mark} {}", word(key)), palette.fg);
-    let mut who = column![who].width(Length::FillPortion(OWNER_PORTION));
-    if let Owner::Porthmos(id) = &found.owner {
-        who = who.push(wrapped_label(format!("{}/{}/{}", id.project, id.environment, id.name), palette.fg_dim));
+/// The owner on the left, what is owned on the right.
+pub(super) fn entry<'a>(who: &Owner, title: String, detail: String, palette: &Palette) -> Element<'a, Message> {
+    let (mark, key) = owner(who);
+    let label = wrapped_label(format!("{mark} {}", word(key)), palette.fg);
+    let mut left = column![label].width(Length::FillPortion(OWNER_PORTION));
+    if let Owner::Porthmos(id) = who {
+        left = left.push(wrapped_label(format!("{}/{}/{}", id.project, id.environment, id.name), palette.fg_dim));
     }
-    // Names and images are long words: break them anywhere rather than run off the page.
-    let image = format!("{} \u{b7} {}", fit(&found.image, IMAGE_CELLS), name(&found.state));
+    // Names, images and paths are long words: break them anywhere rather than run off the page.
     let what = column![
-        bold_label(name(&found.name), palette.fg_bright).wrapping(Wrapping::WordOrGlyph).width(Length::Fill),
-        wrapped_label(image, palette.fg_dim).wrapping(Wrapping::WordOrGlyph),
+        bold_label(title, palette.fg_bright).wrapping(Wrapping::WordOrGlyph).width(Length::Fill),
+        wrapped_label(detail, palette.fg_dim).wrapping(Wrapping::WordOrGlyph),
     ]
     .spacing(XS)
     .width(Length::FillPortion(WHAT_PORTION));
-    ruled(column![row![who, what].spacing(SM)], palette)
+    ruled(column![row![left, what].spacing(SM)], palette)
+}
+
+fn found<'a>(found: &Container, palette: &Palette) -> Element<'a, Message> {
+    let image = format!("{} \u{b7} {}", fit(&found.image, IMAGE_CELLS), name(&found.state));
+    entry(&found.owner, name(&found.name), image, palette)
 }
 
 /// The choice of environment and host, and what differs.
@@ -247,6 +252,7 @@ pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, M
             page = page.push(list);
         }
     }
+    page = page.push(network::sections(resources, palette));
     // The log is this computer's own: it is shown whether or not the server answered.
     page = page.push(changes(resources, palette));
     scroll_page(page, palette)

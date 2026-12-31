@@ -3,21 +3,26 @@
 use std::time::Duration;
 
 use porthmos_exec::{Command, Exec};
-use porthmos_monitor::{ParsedPorts, SHELL_COMMAND, Token, parse_ports, ports_command};
+use porthmos_monitor::{ParsedPorts, PortsSnapshot, SHELL_COMMAND, Token, parse_ports, ports_command};
 use tokio::time::timeout;
 
 use crate::{Refusal, Report};
 
 mod backups;
 mod certificates;
+mod inventory;
 mod ports;
 mod ssh;
+
+pub use inventory::{Certificate, Expiry, Inventory, Listener, Part, inventory};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Sent to `sh -s`. It only reads. `sudo -n` is used to read what needs root; it never asks for a password.
 const SCRIPT: &str = concat!(
     include_str!("check.sh"),
+    include_str!("ssh.sh"),
+    include_str!("certificates.sh"),
     "echo 'porthmos:begin backups'\nunset R\n$S sh -s <<'PORTHMOS_BACKUPS'\n",
     include_str!("backups.sh"),
     "PORTHMOS_BACKUPS\necho 'porthmos:end backups'\n",
@@ -28,26 +33,35 @@ async fn run(exec: &dyn Exec, command: Command, input: &[u8]) -> Option<Vec<u8>>
     (output.status == Some(0)).then_some(output.stdout)
 }
 
-pub(crate) async fn scan(exec: &dyn Exec) -> Result<Report, Refusal> {
+/// The listening sockets; `None` when they could not be read at all.
+async fn sockets(exec: &dyn Exec) -> Result<Option<Box<PortsSnapshot>>, Refusal> {
     let token = Token::new();
     let sockets = run(exec, Command::shell(SHELL_COMMAND), ports_command(&token).as_bytes()).await;
     let parsed = sockets.map(|output| parse_ports(&output, &token));
     if matches!(parsed, Some(ParsedPorts::Unsupported { .. })) {
         return Err(Refusal::NotLinux);
     }
-    let answer = run(exec, Command::new("sh").arg("-s"), SCRIPT.as_bytes()).await;
-    let answer = answer.map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    let snapshot = match &parsed {
-        Some(ParsedPorts::Linux(snapshot)) => Some(snapshot.as_ref()),
+    Ok(match parsed {
+        Some(ParsedPorts::Linux(snapshot)) => Some(snapshot),
         _ => None,
-    };
+    })
+}
+
+async fn script(exec: &dyn Exec, text: &str) -> Option<String> {
+    let answer = run(exec, Command::new("sh").arg("-s"), text.as_bytes()).await;
+    answer.map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+pub(crate) async fn scan(exec: &dyn Exec) -> Result<Report, Refusal> {
+    let snapshot = sockets(exec).await?;
+    let answer = script(exec, SCRIPT).await;
     if snapshot.is_none() && answer.is_none() {
         return Err(Refusal::Unreadable);
     }
-    Ok(report(snapshot, answer.as_deref().unwrap_or_default()))
+    Ok(report(snapshot.as_deref(), answer.as_deref().unwrap_or_default()))
 }
 
-fn report(snapshot: Option<&porthmos_monitor::PortsSnapshot>, answer: &str) -> Report {
+fn report(snapshot: Option<&PortsSnapshot>, answer: &str) -> Report {
     Report {
         areas: [ports::read(snapshot, answer), ssh::read(answer), certificates::read(answer), backups::read(answer)],
     }

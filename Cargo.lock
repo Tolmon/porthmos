@@ -5237,6 +5237,7 @@ name = "porthmos-feature-resources"
 version = "2026.5.0-dev.4"
 dependencies = [
  "porthmos-exec",
+ "porthmos-feature-score",
  "porthmos-kernel",
  "porthmos-manifest",
  "serde_json",
