@@ -19,6 +19,8 @@ const ACTOR_WIDTH: f32 = 70.0;
 const CONNECTION_WIDTH: f32 = 180.0;
 const CONNECTION_CELLS: usize = 24;
 const ACTOR_FILTER_WIDTH: f32 = 120.0;
+/// Wide enough for "any result" in Greek on one line.
+const RESULT_FILTER_WIDTH: f32 = 200.0;
 const SUMMARY_CELLS: usize = 100;
 const OUTCOME_WIDTH: f32 = 96.0;
 const DETAIL_INDENT: f32 = TIME_WIDTH + ACTOR_WIDTH + CONNECTION_WIDTH + 3.0 * SM;
@@ -181,7 +183,7 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
         Message::AuditOutcomeChosen(chosen.0)
     })
     .text_size(13.0)
-    .width(Length::Fixed(ACTOR_FILTER_WIDTH))
+    .width(Length::Fixed(RESULT_FILTER_WIDTH))
     .style(crate::view::dropdown::style(palette))
     .menu_style(crate::view::dropdown::menu_style(palette));
     let copy = (state.shown().next().is_some()).then_some(Message::AuditCopyPressed);

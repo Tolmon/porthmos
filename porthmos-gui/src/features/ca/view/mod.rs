@@ -2,7 +2,7 @@
 
 use std::time::SystemTime;
 
-use iced::widget::{column, pick_list, row, scrollable, text_input};
+use iced::widget::{column, pick_list, row, scrollable, text, text_input};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::label as tr;
 use porthmos_core::{Passphrase, i18n};
@@ -50,7 +50,8 @@ fn line<'a>(name: String, body: Element<'a, Message>, palette: &Palette) -> Elem
 
 fn copyable<'a>(name: String, value: &str, palette: &Palette) -> Element<'a, Message> {
     let body = row![
-        wrapped_label(value.to_string(), palette.fg).width(Length::Fill),
+        // Keys are long words: break them anywhere rather than run under the button.
+        wrapped_label(value.to_string(), palette.fg).wrapping(text::Wrapping::WordOrGlyph),
         compact_button(&tr("Copy"), Some(Message::Copy(value.to_string())), palette),
     ]
     .spacing(SM)

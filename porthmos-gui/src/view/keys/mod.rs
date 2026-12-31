@@ -138,7 +138,8 @@ fn local_list<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
 }
 
 fn centered<'a>(text: String, color: Color) -> Element<'a, Message> {
-    container(label(text, color))
+    container(label(text, color).wrapping(Wrapping::Word).align_x(Alignment::Center))
+        .padding(MD)
         .width(Length::Fill)
         .height(Length::Fill)
         .center_x(Length::Fill)

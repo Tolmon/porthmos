@@ -210,9 +210,12 @@ fn page<'a>(app: &'a App, head: Head<'a>, body: Element<'a, Message>) -> Element
     let head = column![trail, heading].spacing(SM);
     let mut page = column![container(head).padding([SM, LG]), hairline_across(palette)];
     if !commands.is_empty() {
-        let commands = iced::widget::Row::with_children(commands).spacing(SM).align_y(iced::Alignment::Center);
-        let bar = container(commands).padding([0.0, SM]).center_y(TOOLBAR_HEIGHT).clip(true);
-        page = page.push(bar).push(hairline_across(palette));
+        // A narrow page puts the rest on another line instead of squeezing the last buttons.
+        let commands = iced::widget::Row::with_children(commands).spacing(SM).align_y(iced::Alignment::Center).wrap();
+        let commands = container(commands).padding([SM, 0.0]).width(Length::Fill);
+        // The empty box keeps the bar at least as high as a toolbar.
+        let bar = row![space().height(TOOLBAR_HEIGHT), commands].align_y(iced::Alignment::Center);
+        page = page.push(container(bar).padding([0.0, SM]).clip(true)).push(hairline_across(palette));
     }
     page.push(body).width(Length::Fill).height(Length::Fill).into()
 }
@@ -249,6 +252,16 @@ pub fn server_summary(app: &App) -> Option<String> {
     app.sessions().names().into_iter().find(|tab| tab.id == target).map(|tab| tab.name)
 }
 
+/// The mark beside a server page's name. It is painted in one colour, so it must be an outline.
+fn health_icon(section: HealthSection) -> Icon {
+    match section {
+        HealthSection::Overview => Icon::Computer,
+        HealthSection::Services => Icon::RailHealth,
+        HealthSection::Ports => Icon::RailTunnels,
+        HealthSection::Containers => Icon::Docker,
+    }
+}
+
 fn health_page(app: &App, section: HealthSection) -> Element<'_, Message> {
     let (controls, body) = match section {
         HealthSection::Overview => (health::controls(app), health::view(app)),
@@ -262,12 +275,7 @@ fn health_page(app: &App, section: HealthSection) -> Element<'_, Message> {
         HealthSection::Ports => app.ports().snapshot().and_then(server_header::ports_summary),
         HealthSection::Containers => server_summary(app),
     };
-    let icon = match section {
-        HealthSection::Overview => Icon::Computer,
-        HealthSection::Services => Icon::RailHealth,
-        HealthSection::Ports => Icon::Link,
-        HealthSection::Containers => Icon::Docker,
-    };
+    let icon = health_icon(section);
     let badge = server_header::chip(app);
     page(app, Head { badge, summary, commands: controls, ..Head::new(icon, section.title()) }, body)
 }
