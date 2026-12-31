@@ -37,8 +37,9 @@ const CONFLICT_WIDTH: f32 = 720.0;
 const DIFF_WIDTH: f32 = 860.0;
 const SNIPPET_WIDTH: f32 = 600.0;
 const NAME_CELLS: usize = 60;
-/// The most height a dialog takes besides its body: both paddings, both gaps, the title and the buttons.
-const DIALOG_CHROME: f32 = 4.0 * LG + 2.0 * MD + 48.0;
+/// The most height a dialog takes besides its body: both paddings, both gaps, a one-line title and buttons whose
+/// words wrapped to two lines.
+const DIALOG_CHROME: f32 = 4.0 * LG + 2.0 * MD + 60.0;
 
 pub(super) fn button<'a>(title: &str, message: Message, palette: &Palette) -> Element<'a, Message> {
     text_button(title, Some(message), Look::Normal, palette)
@@ -252,13 +253,7 @@ pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
             } else {
                 buttons(&content.accept, &content.cancel, palette)
             };
-            // A long form scrolls in a low window; the buttons stay below it.
-            let body = scrollable(content.body.map(Message::Feature))
-                .id(App::feature_dialog_id())
-                .spacing(SM)
-                .style(crate::view::scroll::style(palette));
-            let body = container(body).max_height((app.window_size().height - DIALOG_CHROME).max(0.0));
-            (content.title, body.into(), buttons)
+            (content.title, content.body.map(Message::Feature), buttons)
         }
         Modal::Question(Dialog::Confirm { title, body, fingerprint, .. }) => (
             title.clone(),
@@ -530,6 +525,13 @@ pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
         _ => DIALOG_WIDTH,
     };
     let frame = floating(Level::Modal, radius::FLOATING, palette);
+    // A long body scrolls in a low window; the buttons stay below it.
+    let scrolling = scrollable(content)
+        .id(App::dialog_body_id())
+        .width(Length::Fill)
+        .spacing(SM)
+        .style(crate::view::scroll::style(palette));
+    let content = container(scrolling).max_height((app.window_size().height - DIALOG_CHROME).max(0.0));
     let body = column![bold_label(title, palette.fg_bright), content, buttons].spacing(MD);
     let boxed = container(body).padding(LG).width(Length::Fill).max_width(width).style(move |_| frame);
     let backdrop = crate::view::scrim(palette);
