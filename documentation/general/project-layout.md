@@ -67,6 +67,8 @@ The repository is a Cargo workspace:
 - `porthmos-feature-node` — the engine half of the Porthmos Node page: it asks
   a server's Node what it can do and whether the server can run virtual
   machines, read only.
+- `porthmos-feature-hetzner` — the engine half of the Hetzner Cloud page: the
+  sealed API token, the current prices and the one request that creates a server.
 - `porthmos-agent` — the agent loop: turns, limits and the system prompt.
 - `porthmos-provider` — the model services the agent can talk to.
 - `porthmos-broker` — the tools the agent may use, the permission modes and the

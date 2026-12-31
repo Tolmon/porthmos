@@ -5212,6 +5212,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "porthmos-feature-hetzner"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "getrandom 0.3.4",
+ "porthmos-connections",
+ "porthmos-kernel",
+ "porthmos-storage",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "porthmos-feature-kubernetes"
 version = "2026.5.0-dev.4"
 dependencies = [
@@ -5387,6 +5403,7 @@ dependencies = [
  "iced_runtime",
  "porthmos-core",
  "porthmos-feature-ca",
+ "porthmos-feature-hetzner",
  "porthmos-feature-kubernetes",
  "porthmos-feature-node",
  "porthmos-feature-plans",

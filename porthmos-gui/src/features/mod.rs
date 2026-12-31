@@ -12,6 +12,7 @@ pub use porthmos_feature_settings::shortcuts::FeatureAction;
 use crate::theme::Palette;
 
 pub mod ca;
+pub mod hetzner;
 pub mod kubernetes;
 pub mod node;
 pub mod plans;
@@ -378,7 +379,7 @@ impl<'a> Inputs<'a> {
     }
 }
 
-features! { tunnels: Tunnels(tunnels::Tunnels), ca: Certificates(ca::Certificates), plans: Plans(plans::Plans), resources: Resources(resources::Resources), score: Score(score::Score), kubernetes: Kubernetes(kubernetes::Kubernetes), node: Node(node::NodePage) }
+features! { tunnels: Tunnels(tunnels::Tunnels), ca: Certificates(ca::Certificates), plans: Plans(plans::Plans), resources: Resources(resources::Resources), score: Score(score::Score), kubernetes: Kubernetes(kubernetes::Kubernetes), node: Node(node::NodePage), hetzner: Hetzner(hetzner::Hetzner) }
 
 impl Features {
     pub fn change_audit_arrived(

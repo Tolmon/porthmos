@@ -24,6 +24,7 @@ impl App {
             score: Default::default(),
             kubernetes: Default::default(),
             node: Default::default(),
+            hetzner: Default::default(),
         }
     }
 

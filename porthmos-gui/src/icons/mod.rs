@@ -77,6 +77,7 @@ icons! {
     RailTunnels => "rail/tunnels.svg",
     RailScore => "rail/score.svg",
     RailKubernetes => "rail/kubernetes.svg",
+    RailCloud => "rail/cloud.svg",
     RailNode => "rail/node.svg",
     RailSettings => "rail/settings.svg",
     Computer => "main/computer.svg",

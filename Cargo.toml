@@ -72,6 +72,7 @@ porthmos-ca = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.15.
 porthmos-feature-kubernetes = { path = "porthmos-feature-kubernetes" }
 porthmos-api = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.15.0" }
 porthmos-feature-score = { path = "porthmos-feature-score" }
+porthmos-feature-hetzner = { path = "porthmos-feature-hetzner" }
 porthmos-feature-node = { path = "porthmos-feature-node" }
 porthmos-protocol = { path = "porthmos-protocol" }
 porthmos-broker = { path = "porthmos-broker" }
