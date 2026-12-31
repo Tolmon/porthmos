@@ -130,11 +130,15 @@ impl Operation for Texts {
 
 /// What the page draws, off screen, in a window of this width.
 async fn drawn(page: &NodePage, width: f32) -> Vec<(String, iced::Rectangle)> {
+    let palette = crate::theme::palette_for(&Default::default());
+    drawn_element(body(page, &palette), width).await
+}
+
+pub(super) async fn drawn_element(element: iced::Element<'_, Message>, width: f32) -> Vec<(String, iced::Rectangle)> {
     let mut renderer =
         <iced::Renderer as Headless>::new(porthmos_ui::SANS, iced::Pixels(13.0), Some("tiny-skia")).await.unwrap();
-    let palette = crate::theme::palette_for(&Default::default());
     let window = iced::Size::new(width, 600.0);
-    let mut ui = UserInterface::build(body(page, &palette), window, Cache::new(), &mut renderer);
+    let mut ui = UserInterface::build(element, window, Cache::new(), &mut renderer);
     let mut texts = Texts::default();
     ui.operate(&renderer, &mut texts);
     texts.0

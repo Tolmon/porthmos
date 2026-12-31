@@ -1,5 +1,6 @@
 //! The Node page: the server, a banner that says what is wrong and offers the fix, whether the server can run
-//! virtual machines, and what the Node can do. A second tab holds the server's history.
+//! virtual machines, and what the Node can do. A second tab holds the server's history, a third the alerts of all
+//! connected servers.
 
 use iced::widget::{Column, column, container, pick_list, row, scrollable, tooltip};
 use iced::{Element, Length, alignment};
@@ -8,7 +9,7 @@ use porthmos_feature_node::{Host, Node, Part};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 use porthmos_ui::state::{self, Action, Collapse, Kind, State};
 
-use super::{Message, NodePage, Tab, history};
+use super::{Message, NodePage, Tab, alerts, history};
 use crate::theme::Palette;
 use crate::view::button::{Look, hinted, text_button};
 use crate::view::text_fit::fit;
@@ -156,6 +157,9 @@ fn machines<'a>(node: &Node, server: &str, palette: &Palette) -> Element<'a, Mes
 }
 
 pub fn summary(page: &NodePage) -> Option<String> {
+    if page.tab == Tab::Alerts {
+        return None;
+    }
     match page.current()?? {
         Node::Ready { version, .. } => Some(words("version", &[("version", &short(version))])),
         _ => None,
@@ -166,7 +170,8 @@ pub fn controls<'a>(page: &NodePage, palette: &Palette) -> Vec<Element<'a, Messa
     if page.connections.is_empty() {
         return Vec::new();
     }
-    let refresh = (!page.waiting()).then_some(Message::Refresh);
+    let busy = if page.tab == Tab::Alerts { page.checking() > 0 } else { page.waiting() };
+    let refresh = (!busy).then_some(Message::Refresh);
     vec![text_button(&tr("Refresh"), refresh, Look::Normal, palette)]
 }
 
@@ -218,13 +223,20 @@ fn tabs<'a>(chosen: Tab, palette: &Palette) -> Element<'a, Message> {
         let look = if tab == chosen { Look::Chosen } else { Look::Normal };
         text_button(&word(key), Some(Message::Tab(tab)), look, palette)
     };
-    row![button(Tab::Overview, "overview"), button(Tab::History, "history")].spacing(SM).into()
+    row![button(Tab::Overview, "overview"), button(Tab::History, "history"), button(Tab::Alerts, "alerts")]
+        .spacing(SM)
+        .into()
 }
 
 pub fn body<'a>(page: &'a NodePage, palette: &'a Palette) -> Element<'a, Message> {
     let Some(server) = page.connection.as_deref() else {
         return empty_state_with(word("connect_first"), tr("Show connections"), Message::Connections, palette);
     };
+    if page.tab == Tab::Alerts {
+        let content = column![tabs(page.tab, palette), alerts::view(page, palette)].spacing(MD);
+        let page = container(content).padding(LG).width(Length::Fill);
+        return scrollable(page).style(scroll::style(palette)).height(Length::Fill).into();
+    }
     let server = fit(server, VERSION_CELLS);
     let servers = pick_list(page.connections.clone(), page.connection.clone(), Message::Connection)
         .style(crate::view::dropdown::style(palette))
@@ -235,6 +247,8 @@ pub fn body<'a>(page: &'a NodePage, palette: &'a Palette) -> Element<'a, Message
         row![label(word("server"), palette.fg_dim), servers].spacing(SM).align_y(alignment::Vertical::Center),
     ]
     .spacing(MD);
+    // Always there, so that the alerts are reachable while this server does not answer.
+    content = content.push(tabs(page.tab, palette));
     let mut top = None;
     match page.current() {
         None if page.waiting() => content = content.push(wrapped_label(word("loading"), palette.fg_dim)),
@@ -242,7 +256,6 @@ pub fn body<'a>(page: &'a NodePage, palette: &'a Palette) -> Element<'a, Message
         Some(None) => content = content.push(wrapped_label(word("not_connected"), palette.err)),
         Some(Some(node)) => {
             top = banner(page, node, &server, palette);
-            content = content.push(tabs(page.tab, palette));
             match page.tab {
                 Tab::Overview => {
                     content = content.push(machines(node, &server, palette));
@@ -255,6 +268,8 @@ pub fn body<'a>(page: &'a NodePage, palette: &'a Palette) -> Element<'a, Message
                     let why = words("history_needs", &[("server", &server)]);
                     content = content.push(wrapped_label(why, palette.fg_dim));
                 }
+                // Returned above: it is not about this server.
+                Tab::Alerts => {}
             }
         }
     }

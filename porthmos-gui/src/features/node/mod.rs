@@ -1,15 +1,20 @@
 //! The desktop half of the Node page: what the server's Node can do, and the plan that installs or updates it.
 //! Nothing here changes a server; the plan is read and approved on the Plans page.
 
+use std::collections::BTreeMap;
+
 use iced::Task;
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{Command, Envelope};
-use porthmos_feature_node::{Answered, History, ID as NODE_ID, Node, NodeCommand, Part, Range, Recalled};
+use porthmos_feature_node::{
+    Answered, Checked, Checks, History, ID as NODE_ID, Node, NodeCommand, Part, Range, Recalled,
+};
 
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
 use crate::icons::Icon;
 use crate::theme::Palette;
 
+pub mod alerts;
 pub mod history;
 pub mod view;
 
@@ -37,6 +42,7 @@ pub enum Tab {
     #[default]
     Overview,
     History,
+    Alerts,
 }
 
 #[derive(Default)]
@@ -56,6 +62,11 @@ pub struct NodePage {
     /// Asked for the server and range on screen; `history` is `None` while the answer is on the way.
     recalled: bool,
     history: Option<Recalled>,
+    checks_run: u64,
+    /// The servers the latest `checks` question went to.
+    checks_asked: Vec<String>,
+    /// Their answers; `None`: not connected.
+    checked: BTreeMap<String, Option<Checks>>,
 }
 
 impl NodePage {
@@ -77,6 +88,30 @@ impl NodePage {
         self.asked = Some(connection.clone());
         let command = NodeCommand::Ask { run: self.run, connection };
         shell.send(Command::Feature(Envelope::new(NODE_ID, command)));
+    }
+
+    /// Asks every open server how its checks stand.
+    fn ask_checks(&mut self, shell: &mut Shell<'_, ()>) {
+        self.checks_run += 1;
+        self.checked.clear();
+        self.checks_asked = self.connections.clone();
+        for connection in &self.connections {
+            let command = NodeCommand::Checks { run: self.checks_run, connection: connection.clone() };
+            shell.send(Command::Feature(Envelope::new(NODE_ID, command)));
+        }
+    }
+
+    /// What `server` said; `None` while on the way or when it was not asked, `Some(None)`: not connected.
+    pub(crate) fn checked(&self, server: &str) -> Option<Option<&Checks>> {
+        self.checked.get(server).map(Option::as_ref)
+    }
+
+    /// Servers that were asked and have not answered.
+    pub(crate) fn checking(&self) -> usize {
+        self.connections
+            .iter()
+            .filter(|server| self.checks_asked.contains(server) && !self.checked.contains_key(*server))
+            .count()
     }
 
     /// Drops the history, and any answer about it that is still on the way.
@@ -135,6 +170,11 @@ impl FeatureView for NodePage {
         {
             self.history = Some(recalled.clone());
         }
+        if let Some(checked) = event.payload::<Checked>()
+            && checked.run == self.checks_run
+        {
+            self.checked.insert(checked.connection.clone(), checked.checks.clone());
+        }
         Task::none()
     }
 
@@ -145,6 +185,7 @@ impl FeatureView for NodePage {
                 self.connection = Some(name);
                 self.ask(shell);
             }
+            Message::Refresh if self.tab == Tab::Alerts => self.ask_checks(shell),
             Message::Refresh => self.ask(shell),
             Message::Connections => shell.show_connections(),
             Message::Plan => {
@@ -155,7 +196,11 @@ impl FeatureView for NodePage {
             Message::Fold => self.folded = !self.folded,
             Message::Tab(tab) => {
                 self.tab = tab;
-                if !self.recalled {
+                if tab == Tab::Alerts {
+                    self.ask_checks(shell);
+                } else if self.current().is_none() && !self.waiting() {
+                    self.ask(shell);
+                } else if !self.recalled {
                     self.recall(shell);
                 }
             }
@@ -193,6 +238,9 @@ impl FeatureView for NodePage {
             self.read(shell);
             shell.show(NODE_ID);
             self.ask(shell);
+            if self.tab == Tab::Alerts {
+                self.ask_checks(shell);
+            }
         }
         Task::none()
     }
