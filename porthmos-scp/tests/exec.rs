@@ -1,9 +1,10 @@
 #![cfg(unix)]
 
 use porthmos_exec::Command;
+use porthmos_protocol::testing::answers;
 use porthmos_protocol::{Answer, Protocol};
-use porthmos_protocol::{ssh::from_ssh, testing::answers};
 use porthmos_scp::Scp;
+use porthmos_ssh::protocol::from_ssh;
 use porthmos_ssh::testing::SshServer;
 
 #[tokio::test]

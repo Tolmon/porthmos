@@ -72,11 +72,11 @@ impl Protocol for Scp {
             required: false,
             kind: OptionKind::Text { default: "" },
         });
-        form.options.push(porthmos_protocol::ssh::PROXY_JUMP_FIELD);
-        form.options.push(porthmos_protocol::ssh::PROXY_FIELD);
-        form.options.push(porthmos_protocol::ssh::PROXY_USER_FIELD);
-        form.options.push(porthmos_protocol::ssh::PROXY_PASSWORD_FIELD);
-        form.options.push(porthmos_protocol::ssh::PROXY_COMMAND_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_JUMP_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_USER_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_PASSWORD_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_COMMAND_FIELD);
         form
     }
 
@@ -85,7 +85,7 @@ impl Protocol for Scp {
     }
 
     async fn connect(&self, target: &Target, prompter: &mut dyn Prompter) -> Result<Connected, ProtocolError> {
-        let session = porthmos_protocol::ssh::connect(target, prompter, &self.connect).await?;
+        let session = porthmos_ssh::protocol::connect(target, prompter, &self.connect).await?;
         let probe = tokio::time::timeout(self.timeout, exec(&session, commands::PROBE))
             .await
             .map_err(|_| no_shell())?
@@ -103,7 +103,7 @@ impl Protocol for Scp {
     }
 
     fn shell_command(&self, target: &Target, env: &Environment) -> Option<ShellInvocation> {
-        Some(porthmos_protocol::ssh::shell_command(target, env))
+        Some(porthmos_ssh::protocol::shell_command(target, env))
     }
 }
 

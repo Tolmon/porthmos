@@ -1,8 +1,9 @@
 #![cfg(unix)]
 
+use porthmos_protocol::testing::answers;
 use porthmos_protocol::{Answer, Protocol, Question};
-use porthmos_protocol::{ssh::from_ssh, testing::answers};
 use porthmos_scp::Scp;
+use porthmos_ssh::protocol::from_ssh;
 use porthmos_ssh::testing::{Options, SshServer};
 use porthmos_vfs::ErrorKind;
 

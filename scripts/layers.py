@@ -11,7 +11,9 @@ import sys
 ALLOWED = {
     "porthmos-harness": ["porthmos-blueprint", "porthmos-exec", "porthmos-ssh"],
     "porthmos-keys": [],
-    "porthmos-ssh": ["porthmos-error", "porthmos-exec", "porthmos-vfs"],
+    "porthmos-scp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
+    "porthmos-sftp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
+    "porthmos-ssh": ["porthmos-error", "porthmos-exec", "porthmos-protocol", "porthmos-vfs"],
     "porthmos-tunnel": ["porthmos-vfs"],
 }
 # A published library depending on a `publish = false` crate. Only what already existed; add no more.

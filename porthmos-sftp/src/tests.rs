@@ -245,10 +245,10 @@ fn the_sftp_form_offers_an_optional_proxy_and_proxy_command() {
 
     let proxy = form.option("proxy").expect("a proxy field");
     assert_eq!((proxy.label, proxy.required), ("Proxy", false));
-    assert_eq!(proxy, &porthmos_protocol::ssh::PROXY_FIELD);
+    assert_eq!(proxy, &porthmos_ssh::protocol::PROXY_FIELD);
     let command = form.option("proxy_command").expect("a proxy command field");
     assert_eq!((command.label, command.required), ("Proxy command", false));
-    assert_eq!(command, &porthmos_protocol::ssh::PROXY_COMMAND_FIELD);
+    assert_eq!(command, &porthmos_ssh::protocol::PROXY_COMMAND_FIELD);
 }
 
 #[test]

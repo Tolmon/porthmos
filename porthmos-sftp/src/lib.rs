@@ -55,25 +55,25 @@ impl Protocol for Sftp {
             required: false,
             kind: OptionKind::Text { default: "" },
         });
-        form.options.push(porthmos_protocol::ssh::PROXY_JUMP_FIELD);
-        form.options.push(porthmos_protocol::ssh::PROXY_FIELD);
-        form.options.push(porthmos_protocol::ssh::PROXY_USER_FIELD);
-        form.options.push(porthmos_protocol::ssh::PROXY_PASSWORD_FIELD);
-        form.options.push(porthmos_protocol::ssh::PROXY_COMMAND_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_JUMP_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_USER_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_PASSWORD_FIELD);
+        form.options.push(porthmos_ssh::protocol::PROXY_COMMAND_FIELD);
         form
     }
 
     fn discover(&self, env: &Environment) -> Result<Vec<Target>, ProtocolError> {
-        porthmos_protocol::ssh::discover(env)
+        porthmos_ssh::protocol::discover(env)
     }
 
     async fn connect(&self, target: &Target, prompter: &mut dyn Prompter) -> Result<Connected, ProtocolError> {
-        let session = porthmos_protocol::ssh::connect(target, prompter, &ConnectOptions::default()).await?;
+        let session = porthmos_ssh::protocol::connect(target, prompter, &ConnectOptions::default()).await?;
         start_sftp(session).await
     }
 
     fn shell_command(&self, target: &Target, env: &Environment) -> Option<ShellInvocation> {
-        Some(porthmos_protocol::ssh::shell_command(target, env))
+        Some(porthmos_ssh::protocol::shell_command(target, env))
     }
 }
 

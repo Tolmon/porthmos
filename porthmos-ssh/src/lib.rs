@@ -9,6 +9,8 @@ mod forward;
 mod forwards;
 mod jump;
 mod prompt;
+#[cfg(feature = "protocol")]
+pub mod protocol;
 mod proxy;
 pub mod shell;
 mod shell_channel;

@@ -1,6 +1,7 @@
 #![cfg(unix)]
 
-use porthmos_protocol::{ssh::from_ssh, testing::answers};
+use porthmos_protocol::testing::answers;
+use porthmos_ssh::protocol::from_ssh;
 use std::{sync::Arc, time::Duration};
 
 use porthmos_lfs::from_os_path;

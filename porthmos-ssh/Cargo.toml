@@ -11,12 +11,15 @@ keywords = ["ssh", "russh", "proxy", "jump-host", "known-hosts"]
 categories = ["network-programming", "asynchronous"]
 
 [features]
+# The glue to porthmos-protocol: proxy form fields, prompts and targets.
+protocol = ["dep:porthmos-protocol"]
 testing = ["dep:tempfile", "tokio/process"]
 
 [dependencies]
 anyhow.workspace = true
 porthmos-error.workspace = true
 porthmos-exec.workspace = true
+porthmos-protocol = { workspace = true, optional = true }
 porthmos-vfs.workspace = true
 russh.workspace = true
 base64 = "0.22"
