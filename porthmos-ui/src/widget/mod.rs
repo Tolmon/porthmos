@@ -2,6 +2,8 @@
 pub mod button;
 /// Bordered cards and their headings.
 pub mod card;
+/// Line charts of values over time.
+pub mod chart;
 /// A label, its help and a control.
 pub mod form_row;
 /// The title bar of a page.
