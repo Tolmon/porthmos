@@ -7,11 +7,21 @@ fn summary(entries: &[Entry], place: &str) -> Vec<String> {
 }
 
 fn file(name: &str) -> Entry {
-    Entry { name: name.to_string(), is_dir: false, ..Default::default() }
+    let mut entry = porthmos_vfs::Entry::new(
+        porthmos_vfs::VfsPath::default(),
+        porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 0),
+    );
+    entry.name = name.to_string();
+    entry
 }
 
 fn folder(name: &str) -> Entry {
-    Entry { name: name.to_string(), is_dir: true, ..Default::default() }
+    let mut entry = porthmos_vfs::Entry::new(
+        porthmos_vfs::VfsPath::default(),
+        porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::Dir, 0),
+    );
+    entry.name = name.to_string();
+    entry
 }
 
 #[test]

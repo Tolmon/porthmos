@@ -7,7 +7,7 @@ use std::{
 use porthmos_ssh::{ExecChannel, Output, Session, exec, open_exec};
 use porthmos_vfs::posix::{self as listing, Line};
 use porthmos_vfs::{
-    DirItem, Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, VfsPath, Writer, async_trait,
+    Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, Shell, VfsPath, Writer, async_trait,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -188,23 +188,7 @@ impl ScpFs {
 }
 
 #[async_trait]
-impl FileSystem for ScpFs {
-    fn server_info(&self) -> Option<String> {
-        self.session.server_version()
-    }
-
-    fn can_open_shell(&self) -> bool {
-        true
-    }
-
-    fn can_forward(&self) -> bool {
-        true
-    }
-
-    fn forwarder(&self) -> Option<Arc<dyn porthmos_vfs::PortForwarder>> {
-        Some(Arc::new(porthmos_ssh::SshForwarder::new(self.session.clone())))
-    }
-
+impl Shell for ScpFs {
     async fn open_shell(
         &self, term: &str, size: porthmos_vfs::ShellSize, env: &[(&str, &str)],
     ) -> Result<porthmos_vfs::ShellStream, ProtocolError> {
@@ -216,6 +200,21 @@ impl FileSystem for ScpFs {
     ) -> Result<porthmos_vfs::ShellStream, ProtocolError> {
         porthmos_ssh::open_command_stream(&self.session, command, term, size).await
     }
+}
+
+#[async_trait]
+impl FileSystem for ScpFs {
+    fn server_info(&self) -> Option<String> {
+        self.session.server_version()
+    }
+
+    fn shell(&self) -> Option<&dyn Shell> {
+        Some(self)
+    }
+
+    fn forwarder(&self) -> Option<Arc<dyn porthmos_vfs::PortForwarder>> {
+        Some(Arc::new(porthmos_ssh::SshForwarder::new(self.session.clone())))
+    }
 
     async fn connection_alive(&self) -> Option<bool> {
         Some(!self.session.is_closed())
@@ -225,17 +224,12 @@ impl FileSystem for ScpFs {
         let lines = self.lines(&commands::list(dir), dir).await?;
         Ok(lines
             .into_iter()
-            .map(|line| Entry {
-                is_dir: line.metadata.is_dir(),
-                size: line.metadata.size,
-                permissions: line.metadata.permissions,
-                modified: line.metadata.modified,
-                path: dir.join(&line.name),
-                name: line.name,
-                owner: Some(line.owner),
-                group: Some(line.group),
-                link_target: None,
-                hidden: false,
+            .map(|line| {
+                let mut entry = Entry::new(dir.join(&line.name), line.metadata);
+                entry.name = line.name;
+                entry.owner = Some(line.owner);
+                entry.group = Some(line.group);
+                entry
             })
             .collect())
     }
@@ -248,11 +242,15 @@ impl FileSystem for ScpFs {
         Ok(listing::parse_free_space(&String::from_utf8_lossy(&output.stdout)))
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         let lines = self.lines(&commands::list(dir), dir).await?;
         Ok(lines
             .into_iter()
-            .map(|line| DirItem { path: dir.join(&line.name), name: line.name, metadata: line.metadata })
+            .map(|line| {
+                let mut entry = Entry::new(dir.join(&line.name), line.metadata);
+                entry.name = line.name;
+                entry
+            })
             .collect())
     }
 
@@ -265,8 +263,8 @@ impl FileSystem for ScpFs {
             .ok_or_else(|| ProtocolError::new(ErrorKind::NotFound, format!("{} not found", path)))
     }
 
-    async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {
-        let output = self.run(&commands::touch(path, seconds)).await?;
+    async fn set_modified(&self, path: &VfsPath, modified: SystemTime) -> Result<(), ProtocolError> {
+        let output = self.run(&commands::touch(path, modified)).await?;
         match output.status {
             Some(0) => Ok(()),
             Some(1) if output.stderr.is_empty() => {
@@ -292,8 +290,8 @@ impl FileSystem for ScpFs {
         true
     }
 
-    fn time_resolution(&self) -> u64 {
-        60
+    fn time_resolution(&self) -> Duration {
+        Duration::from_secs(60)
     }
 
     async fn create_dir(&self, path: &VfsPath) -> Result<(), ProtocolError> {

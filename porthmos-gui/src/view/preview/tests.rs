@@ -31,7 +31,14 @@ fn the_body_leaves_room_for_the_header_and_buttons() {
 fn the_overlay_is_present_while_a_preview_loads() {
     let mut harness = Harness::new();
     let folder = harness.start_folder();
-    let entry = porthmos_core::Entry { name: "a.txt".to_string(), path: folder.join("a.txt"), ..Default::default() };
+    let entry = {
+        let mut entry = porthmos_core::Entry::new(
+            folder.join("a.txt"),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.name = "a.txt".to_string();
+        entry
+    };
     harness.feed(porthmos_core::Event::Listed {
         location: porthmos_core::Location::Local,
         path: folder,

@@ -55,7 +55,8 @@ async fn read_dir_lists_files_and_folders_with_sizes() {
     assert_eq!(fs.list(&root(&server)).await.unwrap().len(), 2);
 }
 
-fn within_a_day_of_now(modified: Option<u64>) -> bool {
+fn within_a_day_of_now(modified: Option<std::time::SystemTime>) -> bool {
+    let modified = modified.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|age| age.as_secs());
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     modified.is_some_and(|seconds| seconds.abs_diff(now) < 86_400)
 }
@@ -67,7 +68,7 @@ async fn list_reports_the_modification_time_of_a_new_file() {
 
     let entries = fs.list(&root(&server)).await.unwrap();
 
-    assert!(within_a_day_of_now(entries[0].modified), "{:?}", entries[0].modified);
+    assert!(within_a_day_of_now(entries[0].metadata.modified), "{:?}", entries[0].metadata.modified);
 }
 
 #[tokio::test]
@@ -175,10 +176,12 @@ async fn set_modified_changes_the_time_of_a_file_with_an_awkward_name() {
     let path = at(&server, "it's a $name \u{e9}.txt");
     std::fs::write(&path, b"x").unwrap();
 
-    fs.set_modified(&from_os_path(&path), 1_700_000_000).await.unwrap();
+    fs.set_modified(&from_os_path(&path), std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+        .await
+        .unwrap();
 
     assert!(fs.can_set_modified());
-    assert_eq!(fs.time_resolution(), 60);
+    assert_eq!(fs.time_resolution(), std::time::Duration::from_secs(60));
     let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
     assert_eq!(modified, std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000));
 }
@@ -238,7 +241,10 @@ async fn set_permissions_runs_a_single_command() {
 async fn set_modified_on_a_missing_file_is_an_error() {
     let (server, fs) = open().await;
 
-    let error = fs.set_modified(&vat(&server, "missing"), 5).await.unwrap_err();
+    let error = fs
+        .set_modified(&vat(&server, "missing"), std::time::UNIX_EPOCH + std::time::Duration::from_secs(5))
+        .await
+        .unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::NotFound);
 }
@@ -248,7 +254,7 @@ async fn set_modified_on_a_missing_file_does_not_create_it() {
     let (server, fs) = open().await;
     let path = at(&server, "missing");
 
-    let _ = fs.set_modified(&from_os_path(&path), 5).await;
+    let _ = fs.set_modified(&from_os_path(&path), std::time::UNIX_EPOCH + std::time::Duration::from_secs(5)).await;
 
     assert!(!path.exists());
 }
@@ -260,12 +266,17 @@ async fn an_old_file_keeps_its_exact_time_through_set_modified_and_a_listing() {
     let path = at(&server, "old.txt");
     std::fs::write(&path, b"x").unwrap();
 
-    fs.set_modified(&from_os_path(&path), 1_400_000_123).await.unwrap();
+    fs.set_modified(&from_os_path(&path), std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_400_000_123))
+        .await
+        .unwrap();
 
-    assert_eq!(fs.stat(&from_os_path(&path)).await.unwrap().modified, Some(1_400_000_123));
+    assert_eq!(
+        fs.stat(&from_os_path(&path)).await.unwrap().modified,
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_400_000_123))
+    );
     let listed = fs.read_dir(&root(&server)).await.unwrap();
     let item = listed.iter().find(|item| item.name == "old.txt").unwrap();
-    assert_eq!(item.metadata.modified, Some(1_400_000_123));
+    assert_eq!(item.metadata.modified, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_400_000_123)));
 }
 
 #[cfg(target_os = "linux")]
@@ -276,7 +287,9 @@ async fn set_modified_runs_a_single_command() {
     std::fs::write(&path, b"x").unwrap();
     let before = server.started_commands();
 
-    fs.set_modified(&from_os_path(&path), 1_700_000_000).await.unwrap();
+    fs.set_modified(&from_os_path(&path), std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+        .await
+        .unwrap();
 
     assert_eq!(server.started_commands() - before, 1);
 }
@@ -288,7 +301,10 @@ async fn set_modified_on_a_dangling_link_is_not_found_and_creates_nothing() {
     let link = at(&server, "dangling");
     std::os::unix::fs::symlink(at(&server, "target"), &link).unwrap();
 
-    let error = fs.set_modified(&from_os_path(&link), 5).await.unwrap_err();
+    let error = fs
+        .set_modified(&from_os_path(&link), std::time::UNIX_EPOCH + std::time::Duration::from_secs(5))
+        .await
+        .unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::NotFound);
     assert!(!at(&server, "target").exists());

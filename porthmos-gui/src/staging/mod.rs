@@ -128,7 +128,7 @@ impl Job {
             started: Instant::now(),
             slow: false,
             count: entries.len(),
-            only_files: entries.iter().all(|entry| !entry.is_dir),
+            only_files: entries.iter().all(|entry| !entry.is_dir()),
         }
     }
 

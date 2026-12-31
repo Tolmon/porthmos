@@ -1,3 +1,4 @@
+use porthmos_copy::times::unix_seconds;
 use porthmos_i18n as i18n;
 use std::{
     collections::HashMap,
@@ -176,7 +177,7 @@ async fn prepare(
     };
     Prepared::Ready {
         temp: TempCopy { dir, file },
-        baseline: Baseline { size: before.size, modified: before.modified, hash },
+        baseline: Baseline { size: before.size, modified: unix_seconds(before.modified), hash },
     }
 }
 
@@ -210,7 +211,7 @@ async fn upload(job: UploadJob, fs: Arc<dyn FileSystem>, local: Arc<dyn FileSyst
     };
     if mode == UploadMode::Checked {
         let changed = match fs.stat(&remote).await {
-            Ok(metadata) => metadata.size != baseline.size || metadata.modified != baseline.modified,
+            Ok(metadata) => metadata.size != baseline.size || unix_seconds(metadata.modified) != baseline.modified,
             Err(err) if err.kind() == ErrorKind::NotFound => true,
             Err(err) => return failed(&err),
         };

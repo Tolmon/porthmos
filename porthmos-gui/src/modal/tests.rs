@@ -9,7 +9,12 @@ use crate::app::PanelSide;
 use crate::dialogs::Dialog;
 
 fn entry(name: &str) -> Entry {
-    Entry { name: name.to_string(), ..Entry::default() }
+    let mut entry = porthmos_core::Entry::new(
+        porthmos_core::VfsPath::default(),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.name = name.to_string();
+    entry
 }
 
 fn question(id: u64) -> Modal {
@@ -63,7 +68,7 @@ fn the_delete_summary_gives_a_count_and_at_most_five_names() {
 #[test]
 fn a_delete_summary_names_folders_with_a_slash_and_cuts_odd_names() {
     let mut folder = entry("docs");
-    folder.is_dir = true;
+    folder.metadata.kind = porthmos_core::FileKind::Dir;
     let odd = entry("a\nb");
 
     assert_eq!(

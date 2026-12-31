@@ -13,14 +13,16 @@ use crate::{
 fn local_entry(t: &TestEngine, name: &str) -> Entry {
     let path = t.dir.path().join(name);
     let metadata = std::fs::metadata(&path).unwrap();
-    Entry {
-        modified: None,
-        name: name.to_string(),
-        path: from_os_path(&path),
-        is_dir: metadata.is_dir(),
-        size: metadata.len(),
-        permissions: None,
-        ..Default::default()
+    {
+        let mut entry = porthmos_vfs::Entry::new(
+            from_os_path(&path),
+            porthmos_vfs::Metadata::new(
+                if metadata.is_dir() { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File },
+                metadata.len(),
+            ),
+        );
+        entry.name = name.to_string();
+        entry
     }
 }
 

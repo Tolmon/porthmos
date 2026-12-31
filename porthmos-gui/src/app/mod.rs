@@ -1008,7 +1008,7 @@ impl App {
         let location = self.location_of(hit.side)?;
         let panel = self.panel_of(hit.side)?;
         let folder = match hit.row.and_then(|row| panel.rows().get(row)) {
-            Some(Row::Entry(entry)) if entry.is_dir => entry.path.clone(),
+            Some(Row::Entry(entry)) if entry.is_dir() => entry.path.clone(),
             _ => panel.path().clone(),
         };
         Some(Target { side: hit.side, location, folder })
@@ -1418,7 +1418,7 @@ impl App {
         let count = self.panel_of(side).map_or(0, Panel::selection_count).max(1);
         let file = !parent_row
             && count == 1
-            && self.panel_of(side).and_then(Panel::cursor_entry).is_some_and(|entry| !entry.is_dir);
+            && self.panel_of(side).and_then(Panel::cursor_entry).is_some_and(|entry| !entry.is_dir());
         let follow_log = file
             && side == PanelSide::Remote
             && self.sessions.active().is_some_and(|session| session.can_exec && session.healthy);
@@ -2686,7 +2686,7 @@ impl App {
 
     fn request_count(&mut self, side: PanelSide, entries: &[porthmos_core::Entry]) -> Option<DeleteCount> {
         let folders: Vec<VfsPath> =
-            entries.iter().filter(|entry| entry.is_dir).map(|entry| entry.path.clone()).collect();
+            entries.iter().filter(|entry| entry.is_dir()).map(|entry| entry.path.clone()).collect();
         let location = self.location_of(side).filter(|_| !folders.is_empty())?;
         self.next_count_id += 1;
         let request_id = self.next_count_id;
@@ -3099,7 +3099,7 @@ impl App {
                 if !entries.is_empty() {
                     let mode = entries
                         .iter()
-                        .find_map(|entry| entry.permissions)
+                        .find_map(|entry| entry.metadata.permissions)
                         .map_or(UNKNOWN_MODE, |mode| mode & PERMISSION_BITS);
                     self.modals.push(Modal::Permissions { side, entries, mode, recursive: false });
                 }

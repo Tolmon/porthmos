@@ -1,3 +1,4 @@
+use porthmos_copy::times::unix_seconds;
 use std::{
     collections::{HashMap, HashSet},
     sync::atomic::{AtomicBool, Ordering},
@@ -16,7 +17,7 @@ pub struct ExistingFile {
 
 impl From<Metadata> for ExistingFile {
     fn from(metadata: Metadata) -> Self {
-        Self { size: metadata.size, modified: metadata.modified, is_dir: metadata.is_dir() }
+        Self { size: metadata.size, modified: unix_seconds(metadata.modified), is_dir: metadata.is_dir() }
     }
 }
 
@@ -146,7 +147,9 @@ fn discover_tree_into<'a>(
                         return Ok(Walk::Cancelled);
                     }
                 }
-                FileKind::File => tree.files.push((entry_relative, item.metadata.size, item.metadata.modified)),
+                FileKind::File => {
+                    tree.files.push((entry_relative, item.metadata.size, unix_seconds(item.metadata.modified)))
+                }
                 // Skipping it would let a mirroring sync treat the entry as absent.
                 _ => {
                     let message = format!("{entry_relative}: unknown kind of file");
@@ -211,9 +214,9 @@ fn planned_file_for_loose_entry(entry: &Entry, dest_dir: &VfsPath) -> PlannedFil
         source: entry.path.clone(),
         destination: dest_dir.join(&entry.name),
         display_name: entry.name.clone(),
-        size: entry.size,
+        size: entry.metadata.size,
         existing: None,
-        source_modified: entry.modified,
+        source_modified: unix_seconds(entry.metadata.modified),
         partial: None,
         resume: false,
     }
@@ -273,7 +276,7 @@ async fn plan(
             return Ok(PlanOutcome::Cancelled);
         }
         check_name(&entry.name)?;
-        if !entry.is_dir {
+        if !entry.is_dir() {
             let mut file = planned_file_for_loose_entry(&entry, dest_dir);
             file.destination = renames.sanitize_under(dest_dir, &file.destination, rules);
             files.push(file);
@@ -327,7 +330,8 @@ async fn plan(
     }
     mark_conflicts(&mut files, &listings, rules);
     for file in files.iter_mut().filter(|file| file.is_conflict() && file.source_modified.is_none()) {
-        file.source_modified = source.stat(&file.source).await.ok().and_then(|metadata| metadata.modified);
+        file.source_modified =
+            source.stat(&file.source).await.ok().and_then(|metadata| unix_seconds(metadata.modified));
     }
     let taken_names = taken_names(&files, &listings, rules);
 

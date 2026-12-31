@@ -17,10 +17,10 @@ fn a_file_and_a_folder_become_entries_with_size_and_kind() {
 
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(entries.len(), 2);
-    assert_eq!((entries[0].name.as_str(), entries[0].is_dir, entries[0].size), ("notes.txt", false, 1234));
+    assert_eq!((entries[0].name.as_str(), entries[0].is_dir(), entries[0].metadata.size), ("notes.txt", false, 1234));
     assert_eq!(entries[0].path, from_os_path(&file));
-    assert!(entries[0].modified.is_some());
-    assert_eq!((entries[1].name.as_str(), entries[1].is_dir), ("photos", true));
+    assert!(entries[0].metadata.modified.is_some());
+    assert_eq!((entries[1].name.as_str(), entries[1].is_dir()), ("photos", true));
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn a_symlink_to_a_folder_is_a_folder_entry() {
     let (entries, problems) = entries_from_paths(&[link]);
 
     assert!(problems.is_empty());
-    assert_eq!((entries[0].name.as_str(), entries[0].is_dir), ("link", true));
+    assert_eq!((entries[0].name.as_str(), entries[0].is_dir()), ("link", true));
 }
 
 #[cfg(unix)]

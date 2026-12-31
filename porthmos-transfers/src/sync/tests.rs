@@ -795,3 +795,42 @@ fn the_notice_for_many_unreadable_folders_names_only_the_first_few() {
 
     assert_eq!(super::run::unreadable_folders_notice(&folders), "Skipped 5 unreadable folders: a, b, c and 2 more");
 }
+
+#[tokio::test]
+async fn times_from_disk_are_compared_in_whole_seconds() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let (local, remote) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let base = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let write = |dir: &tempfile::TempDir, name: &str, modified| {
+        let file = std::fs::File::create(dir.path().join(name)).unwrap();
+        file.set_modified(modified).unwrap();
+    };
+    // Inside the two-second tolerance once the fraction is dropped, and outside it from the third second.
+    write(&local, "within", base + Duration::from_millis(2_900));
+    write(&remote, "within", base);
+    write(&local, "newer", base + Duration::from_secs(3));
+    write(&remote, "newer", base);
+    // A time before 1970 counts as unknown, so equal sizes are left alone.
+    write(&local, "ancient", UNIX_EPOCH - Duration::from_secs(5));
+    write(&remote, "ancient", base);
+
+    let fs = porthmos_lfs::LocalFs::new(local.path().to_path_buf());
+    let folder = |dir: &tempfile::TempDir| porthmos_lfs::from_os_path(dir.path());
+    let plan = super::run::scan_plan(
+        1,
+        1,
+        &fs,
+        folder(&local),
+        &fs,
+        folder(&remote),
+        options(SyncDirection::LocalToRemote, SyncBy::Time),
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    let found: Vec<(String, SyncAction)> = plan.items.iter().map(|item| (item.path.to_string(), item.action)).collect();
+    assert_eq!(found, [("newer".to_string(), SyncAction::Upload)]);
+}

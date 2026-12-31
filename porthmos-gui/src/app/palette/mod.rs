@@ -249,7 +249,7 @@ impl App {
                 let Row::Entry(entry) = row else {
                     continue;
                 };
-                let suffix = if entry.is_dir { "/" } else { "" };
+                let suffix = if entry.is_dir() { "/" } else { "" };
                 entries.push(Entry {
                     group: Group::Files,
                     label: printable(&format!("{}{suffix}", entry.name)),

@@ -25,7 +25,7 @@ async fn connected(server: &SshServer) -> std::sync::Arc<dyn FileSystem> {
 async fn the_filesystem_reports_that_it_can_open_a_shell() {
     let server = SshServer::start(Options::default()).await;
 
-    assert!(connected(&server).await.can_open_shell());
+    assert!(connected(&server).await.shell().is_some());
 }
 
 #[tokio::test]
@@ -33,7 +33,12 @@ async fn a_shell_opened_through_the_filesystem_echoes_input() {
     let server = SshServer::start(Options::default()).await;
     let fs = connected(&server).await;
 
-    let mut shell = fs.open_shell("xterm-256color", ShellSize { columns: 80, rows: 24 }, &[]).await.unwrap();
+    let mut shell = fs
+        .shell()
+        .expect("scp has terminals")
+        .open_shell("xterm-256color", ShellSize { columns: 80, rows: 24 }, &[])
+        .await
+        .unwrap();
     shell.writer.write_all(b"echo porthmos-ok\n").await.unwrap();
 
     let mut received = Vec::new();

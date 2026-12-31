@@ -3,18 +3,19 @@ use porthmos_vfs::{Entry, VfsPath};
 use super::*;
 
 fn file(name: &str, size: u64, modified: Option<u64>) -> Entry {
-    Entry {
-        name: name.to_string(),
-        path: VfsPath::from(format!("/{name}")),
-        is_dir: false,
-        size,
-        modified,
-        ..Default::default()
-    }
+    let mut entry = porthmos_vfs::Entry::new(
+        VfsPath::from(format!("/{name}")),
+        porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, size),
+    );
+    entry.name = name.to_string();
+    entry.metadata.modified = modified.and_then(porthmos_copy::times::from_unix_seconds);
+    entry
 }
 
 fn folder(name: &str) -> Entry {
-    Entry { is_dir: true, ..file(name, 0, None) }
+    let mut entry = file(name, 0, None);
+    entry.metadata.kind = porthmos_vfs::FileKind::Dir;
+    entry
 }
 
 #[test]
@@ -103,8 +104,16 @@ fn a_file_against_a_folder_of_the_same_name_is_a_kind_difference() {
 
 #[test]
 fn folders_with_the_same_name_are_never_marked_for_their_times_or_sizes() {
-    let left = Entry { modified: Some(1000), ..folder("d") };
-    let right = Entry { modified: Some(5), ..folder("d") };
+    let left = {
+        let mut entry = folder("d");
+        entry.metadata.modified = porthmos_copy::times::from_unix_seconds(1000);
+        entry
+    };
+    let right = {
+        let mut entry = folder("d");
+        entry.metadata.modified = porthmos_copy::times::from_unix_seconds(5);
+        entry
+    };
 
     assert!(compare_folders(&[left], &[right]).is_identical());
 }

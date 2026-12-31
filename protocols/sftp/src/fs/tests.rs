@@ -26,7 +26,10 @@ fn sftp_directory_metadata_is_reported_as_a_directory_with_its_mtime() {
     attributes.permissions = Some(0o040755);
     attributes.mtime = Some(42);
     let metadata = metadata_from_sftp(&attributes);
-    assert_eq!((metadata.kind, metadata.modified), (FileKind::Dir, Some(42)));
+    assert_eq!(
+        (metadata.kind, metadata.modified),
+        (FileKind::Dir, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(42)))
+    );
 }
 
 fn status(code: StatusCode) -> russh_sftp::client::error::Error {

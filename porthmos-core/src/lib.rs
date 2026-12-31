@@ -65,6 +65,7 @@ pub use porthmos_broker::CommandRules;
 pub use porthmos_broker::{Caution, Mode as AgentMode, caution};
 pub use porthmos_broker::{change_preview, changes_server};
 pub use porthmos_connections::{connections_tree, secrets};
+pub use porthmos_copy::times;
 pub use porthmos_error::Error;
 pub use porthmos_files::path_completion::{Completion, CompletionStep, MAX_SHOWN, complete, split_directory};
 pub use porthmos_files::{delete_prompt, diff, edit, listing, permissions, preview, properties, size_text};
@@ -98,8 +99,8 @@ pub use porthmos_protocol::{
 };
 pub use porthmos_provider::{CHATGPT_USAGE_URL, Locality, ModelInfo, ProviderId, ProviderKind, Usage};
 pub use porthmos_vfs::{
-    DirItem, Entry, Environment, ErrorKind, FileKind, FileSystem, Metadata, NameRules, ProtocolError, SearchEvent,
-    SearchQuery, ShellInvocation, ShellSize, ShellStream, VfsPath, glob_match,
+    Entry, Environment, ErrorKind, FileKind, FileSystem, Metadata, NameRules, ProtocolError, SearchEvent, SearchQuery,
+    ShellInvocation, ShellSize, ShellStream, VfsPath, glob_match,
 };
 pub use profiles::{EnvironmentTier, ServerColor};
 pub use protocol_info::ProtocolInfo;

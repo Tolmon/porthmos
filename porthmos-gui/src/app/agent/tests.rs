@@ -297,7 +297,12 @@ fn composer_keys_never_reach_file_shortcuts() {
     use iced::keyboard::key::Named;
     let mut harness = ready(&["web"]);
     let folder = VfsPath::new("/data");
-    let entries = vec![porthmos_core::Entry { name: "a".to_string(), path: folder.join("a"), ..Default::default() }];
+    let entries = vec![{
+        let mut entry =
+            porthmos_core::Entry::new(folder.join("a"), porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0));
+        entry.name = "a".to_string();
+        entry
+    }];
     harness.feed(Event::Listed { location: Location::Local, path: harness.start_folder(), entries });
     harness.sent();
     let named = [Named::F2, Named::F5, Named::F6, Named::F7, Named::F8, Named::Tab].map(|key| KeyPress {

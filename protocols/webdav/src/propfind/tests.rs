@@ -121,7 +121,7 @@ fn metadata_reports_kind_size_and_time_without_permissions() {
 
     assert_eq!(
         (file.metadata().kind, file.metadata().size, file.metadata().modified, file.metadata().permissions),
-        (FileKind::File, 7, Some(9), None)
+        (FileKind::File, 7, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(9)), None)
     );
     assert_eq!((dir.metadata().kind, dir.metadata().size), (FileKind::Dir, 0));
 }

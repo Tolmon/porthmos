@@ -572,7 +572,7 @@ impl App {
         if path.chars().any(char::is_control) {
             return None;
         }
-        let key = if entry.is_dir { "gui.agent.ask_folder" } else { "gui.agent.ask_file" };
+        let key = if entry.is_dir() { "gui.agent.ask_folder" } else { "gui.agent.ask_file" };
         Some(porthmos_core::i18n::text_with(key, &[("path", &path)]))
     }
 

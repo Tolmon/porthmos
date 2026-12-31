@@ -1,11 +1,14 @@
 //! Names a server sends are data, never paths. Every remote file system is wrapped in [`contained`], so no listing
 //! or search result can carry a name that leads out of the folder it was listed in.
 
-use std::sync::{Arc, atomic::AtomicBool};
+use std::{
+    sync::{Arc, atomic::AtomicBool},
+    time::{Duration, SystemTime},
+};
 
 use porthmos_vfs::{
-    DirItem, Entry, FileSystem, Metadata, NameRules, PortForwarder, ProtocolError, Reader, SearchEvent, SearchQuery,
-    SearchSender, ShellSize, ShellStream, VfsPath, Writer, async_trait,
+    Entry, FileSystem, Metadata, NameRules, PortForwarder, ProtocolError, Reader, SearchEvent, SearchQuery,
+    SearchSender, Shell, VfsPath, Writer, async_trait,
 };
 
 /// Whether `name` is exactly one path component. What this computer cannot store (`\`, drive letters, reserved
@@ -44,7 +47,7 @@ impl FileSystem for Contained {
         Ok(keep(self.0.list(dir).await?, |entry| &entry.name))
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         Ok(keep(self.0.read_dir(dir).await?, |item| &item.name))
     }
 
@@ -104,22 +107,8 @@ impl FileSystem for Contained {
         self.0.connection_alive().await
     }
 
-    fn can_open_shell(&self) -> bool {
-        self.0.can_open_shell()
-    }
-
-    async fn open_shell(
-        &self, term: &str, size: ShellSize, env: &[(&str, &str)],
-    ) -> Result<ShellStream, ProtocolError> {
-        self.0.open_shell(term, size, env).await
-    }
-
-    async fn open_command(&self, command: &str, term: &str, size: ShellSize) -> Result<ShellStream, ProtocolError> {
-        self.0.open_command(command, term, size).await
-    }
-
-    fn can_forward(&self) -> bool {
-        self.0.can_forward()
+    fn shell(&self) -> Option<&dyn Shell> {
+        self.0.shell()
     }
 
     fn forwarder(&self) -> Option<Arc<dyn PortForwarder>> {
@@ -138,8 +127,8 @@ impl FileSystem for Contained {
         self.0.server_info()
     }
 
-    async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {
-        self.0.set_modified(path, seconds).await
+    async fn set_modified(&self, path: &VfsPath, modified: SystemTime) -> Result<(), ProtocolError> {
+        self.0.set_modified(path, modified).await
     }
 
     fn can_set_modified(&self) -> bool {
@@ -154,7 +143,7 @@ impl FileSystem for Contained {
         self.0.can_set_permissions()
     }
 
-    fn time_resolution(&self) -> u64 {
+    fn time_resolution(&self) -> Duration {
         self.0.time_resolution()
     }
 

@@ -189,7 +189,7 @@ pub async fn scan_plan(
     remote_dir: VfsPath, options: SyncOptions, cancel: &AtomicBool,
 ) -> Result<Option<SyncPlan>, ProtocolError> {
     let (local_rules, remote_rules) = (local.name_rules(), remote.name_rules());
-    let tolerance = local.time_resolution().max(remote.time_resolution());
+    let tolerance = local.time_resolution().max(remote.time_resolution()).as_secs();
     let target_keeps_times = match options.direction {
         SyncDirection::LocalToRemote => remote.can_set_modified(),
         SyncDirection::RemoteToLocal => local.can_set_modified(),

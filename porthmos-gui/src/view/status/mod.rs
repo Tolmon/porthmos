@@ -45,7 +45,8 @@ pub fn selection_text(panel: &Panel) -> Option<String> {
     if count == 0 {
         return None;
     }
-    let files: Vec<u64> = panel.selected().iter().filter(|entry| !entry.is_dir).map(|entry| entry.size).collect();
+    let files: Vec<u64> =
+        panel.selected().iter().filter(|entry| !entry.is_dir()).map(|entry| entry.metadata.size).collect();
     if files.is_empty() {
         return Some(i18n::text_with("list.selected", &[("count", &count.to_string())]));
     }

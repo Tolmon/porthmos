@@ -13,10 +13,12 @@ use std::{
 use futures_util::{Stream, stream};
 use porthmos_ssh::{Session, shell_quote};
 pub use porthmos_vfs::SearchEvent;
-use porthmos_vfs::{Entry, Glob, SearchQuery, VfsPath, join_remote};
+use porthmos_vfs::{Entry, Glob, SearchQuery, VfsPath};
 use russh::{Channel, ChannelMsg, client::Msg};
 use russh_sftp::client::SftpSession;
 use tokio::sync::mpsc;
+
+use crate::fs::join_name;
 
 use self::{
     hits::{Outcome, stream_hits},
@@ -125,17 +127,11 @@ async fn describe(sftp: &SftpSession, identities: &Identities, path: String) -> 
     let metadata = sftp.metadata(&path).await.ok()?;
     let name = path.rsplit('/').next().unwrap_or(&path).to_string();
     let (owner, group) = identities.ownership(&metadata);
-    Some(Entry {
-        name,
-        path: VfsPath::new(&path),
-        is_dir: metadata.is_dir(),
-        size: metadata.len(),
-        permissions: metadata.permissions,
-        modified: metadata_from_sftp(&metadata).modified,
-        owner,
-        group,
-        ..Default::default()
-    })
+    let mut entry = Entry::new(VfsPath::new(&path), metadata_from_sftp(&metadata));
+    entry.name = name;
+    entry.owner = owner;
+    entry.group = group;
+    Some(entry)
 }
 
 async fn start_find(session: &Session, root: &str, pattern: &str, max_depth: usize) -> Option<OwnedChannel> {
@@ -234,21 +230,15 @@ async fn search_remote_walk(
 
             let name = dir_entry.file_name();
             let metadata = dir_entry.metadata();
-            let path = join_remote(&dir, &name);
+            let path = join_name(&dir, &name);
 
             if glob.matches(&name) {
                 let (owner, group) = identities.ownership(&metadata);
-                let _ = tx.send(SearchEvent::Found(Entry {
-                    name: name.clone(),
-                    path: VfsPath::new(&path),
-                    is_dir: metadata.is_dir(),
-                    size: metadata.len(),
-                    permissions: metadata.permissions,
-                    modified: metadata_from_sftp(&metadata).modified,
-                    owner,
-                    group,
-                    ..Default::default()
-                }));
+                let mut entry = Entry::new(VfsPath::new(&path), metadata_from_sftp(&metadata));
+                entry.name = name.clone();
+                entry.owner = owner;
+                entry.group = group;
+                let _ = tx.send(SearchEvent::Found(entry));
                 found += 1;
             }
 

@@ -101,7 +101,12 @@ fn escape_closes_the_manager() {
 fn file_shortcuts_do_nothing_while_the_manager_is_open() {
     let mut harness = Harness::new();
     let folder = VfsPath::new("/home/tester");
-    let entries = vec![porthmos_core::Entry { name: "a".into(), path: folder.join("a"), ..Default::default() }];
+    let entries = vec![{
+        let mut entry =
+            porthmos_core::Entry::new(folder.join("a"), porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0));
+        entry.name = "a".into();
+        entry
+    }];
     harness.feed(Event::Listed { location: Location::Local, path: folder, entries });
     harness.press(Message::PanelClicked(PanelSide::Local, 0));
     open_manager(&mut harness);
@@ -382,7 +387,12 @@ fn an_orphan_label_never_connects() {
 fn panel_rows_stay_pressable_while_the_manager_is_open() {
     let mut harness = Harness::new();
     let folder = VfsPath::new("/home/tester");
-    let entries = vec![porthmos_core::Entry { name: "a".into(), path: folder.join("a"), ..Default::default() }];
+    let entries = vec![{
+        let mut entry =
+            porthmos_core::Entry::new(folder.join("a"), porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0));
+        entry.name = "a".into();
+        entry
+    }];
     harness.feed(Event::Listed { location: Location::Local, path: folder, entries });
     open_manager(&mut harness);
 
@@ -588,10 +598,13 @@ fn choose(harness: &mut Harness, rail: Rail) {
 
 fn files_with_two_entries(harness: &mut Harness) {
     let folder = VfsPath::new("/home/tester");
-    let entries = ["a", "b"].map(|name| porthmos_core::Entry {
-        name: name.into(),
-        path: folder.join(name),
-        ..Default::default()
+    let entries = ["a", "b"].map(|name| {
+        let mut entry = porthmos_core::Entry::new(
+            folder.join(name),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.name = name.into();
+        entry
     });
     harness.feed(Event::Listed { location: Location::Local, path: folder, entries: entries.to_vec() });
 }

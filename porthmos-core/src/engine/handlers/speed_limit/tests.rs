@@ -179,14 +179,13 @@ async fn a_running_transfer_obeys_the_limit() {
     remote.dir("/up");
     std::fs::write(t.dir.path().join("a.bin"), vec![1u8; 3000]).unwrap();
     set(&mut t, Some(10_000));
-    let entry = crate::Entry {
-        modified: None,
-        name: "a.bin".to_string(),
-        path: from_os_path(&t.dir.path().join("a.bin")),
-        is_dir: false,
-        size: 3000,
-        permissions: None,
-        ..Default::default()
+    let entry = {
+        let mut entry = porthmos_vfs::Entry::new(
+            from_os_path(&t.dir.path().join("a.bin")),
+            porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 3000),
+        );
+        entry.name = "a.bin".to_string();
+        entry
     };
     let started = std::time::Instant::now();
 

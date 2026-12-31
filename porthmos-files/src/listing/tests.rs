@@ -3,15 +3,15 @@ use porthmos_vfs::VfsPath;
 use super::*;
 
 fn entry(name: &str, is_dir: bool, size: u64) -> Entry {
-    Entry {
-        modified: None,
-        name: name.to_string(),
-        path: VfsPath::from("/d").join(name),
-        is_dir,
-        size,
-        permissions: None,
-        ..Default::default()
-    }
+    let mut entry = porthmos_vfs::Entry::new(
+        VfsPath::from("/d").join(name),
+        porthmos_vfs::Metadata::new(
+            if is_dir { porthmos_vfs::FileKind::Dir } else { porthmos_vfs::FileKind::File },
+            size,
+        ),
+    );
+    entry.name = name.to_string();
+    entry
 }
 
 #[test]
@@ -167,7 +167,11 @@ fn a_listing_path_typed_with_a_trailing_slash_matches_its_entries() {
 
 #[test]
 fn an_entry_flagged_hidden_is_not_shown_until_hidden_files_are_shown() {
-    let flagged = Entry { hidden: true, ..entry("desktop.ini", false, 1) };
+    let flagged = {
+        let mut entry = entry("desktop.ini", false, 1);
+        entry.hidden = true;
+        entry
+    };
     let mut listing =
         Listing::new(VfsPath::from("/d"), vec![flagged, entry("a.txt", false, 1)], SortSpec::default(), false);
 

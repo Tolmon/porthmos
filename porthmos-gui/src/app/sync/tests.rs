@@ -6,7 +6,7 @@ use iced::keyboard::{Key, Modifiers};
 use porthmos_core::sync::{
     SyncAction, SyncBy, SyncDirection, SyncFacts, SyncItem, SyncOptions, SyncOptionsText, SyncPlan, SyncReason,
 };
-use porthmos_core::{Command, Entry, Event, Location, Severity, VfsPath};
+use porthmos_core::{Command, Event, Location, Severity, VfsPath};
 
 use crate::menus::MoreItem;
 use crate::modal::Modal;
@@ -38,10 +38,14 @@ fn connect(harness: &mut Harness, session: u64, name: &str, listed: bool, preser
         harness.feed(Event::Listed {
             location: Location::Session(session),
             path: VfsPath::new("/srv/site"),
-            entries: vec![Entry {
-                name: "index.html".to_string(),
-                path: VfsPath::new("/srv/site/index.html"),
-                ..Entry::default()
+            entries: vec![{
+                let mut entry = porthmos_core::Entry::new(
+                    porthmos_core::VfsPath::default(),
+                    porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+                );
+                entry.path = VfsPath::new("/srv/site/index.html");
+                entry.name = "index.html".to_string();
+                entry
             }],
         });
     }

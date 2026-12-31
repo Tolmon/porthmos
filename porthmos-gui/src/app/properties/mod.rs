@@ -14,7 +14,8 @@ impl App {
             return;
         };
         let paths = entries.iter().map(|entry| entry.path.clone()).collect();
-        let files = entries.iter().filter(|entry| !entry.is_dir).map(|entry| (entry.path.clone(), entry.name.clone()));
+        let files =
+            entries.iter().filter(|entry| !entry.is_dir()).map(|entry| (entry.path.clone(), entry.name.clone()));
         let pane = PropertiesPane::new(properties_title(&entries), files.collect());
         self.next_properties_id += 1;
         let request_id = self.next_properties_id;

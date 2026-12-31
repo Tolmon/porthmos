@@ -9,7 +9,10 @@ use tokio::{
     time::Instant,
 };
 
-use super::limit::{MAX_CHUNK, SpeedLimit};
+use super::{
+    limit::{MAX_CHUNK, SpeedLimit},
+    times::{from_unix_seconds, unix_seconds},
+};
 
 const PROGRESS_STEP_BYTES: u64 = 64 * 1024;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -61,8 +64,8 @@ pub async fn execute_preserving(
             Ok(part_metadata) => resume_offset(
                 part_metadata.size,
                 source_metadata.size,
-                part_metadata.modified,
-                source_metadata.modified,
+                unix_seconds(part_metadata.modified),
+                unix_seconds(source_metadata.modified),
                 backoff,
             ),
             Err(_) => 0,
@@ -90,7 +93,10 @@ pub async fn execute_preserving(
     if let Ok(TransferOutcome::Completed) = result {
         destination.rename(&part, destination_path).await?;
         if let Some(seconds) = keep_modified {
-            times_kept = destination.set_modified(destination_path, seconds).await.is_ok();
+            times_kept = match from_unix_seconds(seconds) {
+                Some(time) => destination.set_modified(destination_path, time).await.is_ok(),
+                None => false,
+            };
         }
         if let Some(mode) = source_metadata.permissions.filter(|_| destination.can_set_permissions()) {
             permissions_kept = destination.set_permissions(destination_path, mode & PERMISSION_BITS).await.is_ok();
