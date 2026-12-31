@@ -618,17 +618,13 @@ const SIZE: ShellSize = ShellSize { columns: 80, rows: 24 };
 async fn a_filesystem_without_shell_support_says_so() {
     let fs = FakeFs::new();
 
-    assert!(!fs.can_open_shell());
-    let error = fs.open_shell("xterm-256color", SIZE, &[]).await.err().expect("must fail");
-    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    assert!(fs.shell().is_none());
 }
 
 #[tokio::test]
 async fn the_fake_shell_echoes_what_is_written() {
     let fs = FakeFs::new().with_shell();
-    assert!(fs.can_open_shell());
-
-    let mut shell = fs.open_shell("xterm-256color", SIZE, &[]).await.unwrap();
+    let mut shell = fs.shell().unwrap().open_shell("xterm-256color", SIZE, &[]).await.unwrap();
     shell.writer.write_all(b"hi").await.unwrap();
     let mut received = [0u8; 2];
     shell.reader.read_exact(&mut received).await.unwrap();
@@ -639,7 +635,7 @@ async fn the_fake_shell_echoes_what_is_written() {
 #[tokio::test]
 async fn the_fake_shell_records_resizes_in_order() {
     let fs = FakeFs::new().with_shell();
-    let shell = fs.open_shell("xterm-256color", SIZE, &[]).await.unwrap();
+    let shell = fs.shell().unwrap().open_shell("xterm-256color", SIZE, &[]).await.unwrap();
 
     (shell.resize)(ShellSize { columns: 100, rows: 30 });
     (shell.resize)(ShellSize { columns: 120, rows: 40 });
@@ -650,7 +646,7 @@ async fn the_fake_shell_records_resizes_in_order() {
 #[tokio::test]
 async fn closing_the_fake_shell_writer_ends_the_reader_and_reports_exit_zero() {
     let fs = FakeFs::new().with_shell();
-    let mut shell = fs.open_shell("xterm-256color", SIZE, &[]).await.unwrap();
+    let mut shell = fs.shell().unwrap().open_shell("xterm-256color", SIZE, &[]).await.unwrap();
 
     shell.writer.shutdown().await.unwrap();
     let mut rest = Vec::new();
@@ -686,14 +682,12 @@ impl crate::PortForwarder for EchoForwarder {
 async fn the_default_file_system_cannot_forward() {
     let fs = FakeFs::new();
 
-    assert!(!fs.can_forward());
     assert!(fs.forwarder().is_none());
 }
 
 #[tokio::test]
 async fn a_fake_with_a_forwarder_hands_it_out() {
     let fs = FakeFs::new().with_forwarder(std::sync::Arc::new(EchoForwarder));
-    assert!(fs.can_forward());
 
     let mut stream = fs.forwarder().unwrap().connect("db", 5432).await.unwrap();
     stream.write_all(b"ping").await.unwrap();

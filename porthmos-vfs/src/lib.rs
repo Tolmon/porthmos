@@ -26,7 +26,7 @@ mod server_text;
 mod shell;
 
 pub use async_trait::async_trait;
-pub use entry::{DirItem, Entry, FileKind, Metadata, PART_SUFFIX, join_remote};
+pub use entry::{DirItem, Entry, FileKind, Metadata, PART_SUFFIX};
 pub use environment::{Environment, ShellInvocation};
 pub use error::{ErrorKind, ProtocolError};
 pub use forward::{AsyncDuplex, ForwardStream, IncomingConnection, ListenerCloser, PortForwarder, RemoteListener};
@@ -38,6 +38,6 @@ pub use search::{
     Glob, MAX_SEARCH_DEPTH, MAX_SEARCH_RESULTS, SearchEvent, SearchQuery, SearchSender, glob_match, walk_search,
 };
 pub use server_text::{SERVER_INFO_CELLS, clean_server_text};
-pub use shell::{ShellSize, ShellStream};
+pub use shell::{Shell, ShellSize, ShellStream};
 #[cfg(feature = "testing")]
 pub mod testing;

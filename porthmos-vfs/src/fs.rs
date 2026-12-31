@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::{
-    DirItem, Entry, ErrorKind, Metadata, NameRules, PortForwarder, ProtocolError, SearchQuery, SearchSender, ShellSize,
-    ShellStream, VfsPath, search::walk_search,
+    DirItem, Entry, ErrorKind, Metadata, NameRules, PortForwarder, ProtocolError, SearchQuery, SearchSender, Shell,
+    VfsPath, search::walk_search,
 };
 
 pub type Reader = Box<dyn AsyncRead + Send + Unpin>;
@@ -39,20 +39,11 @@ pub trait FileSystem: Send + Sync {
     async fn connection_alive(&self) -> Option<bool> {
         None
     }
-    fn can_open_shell(&self) -> bool {
-        false
+    /// The terminals of this backend, if it can open any.
+    fn shell(&self) -> Option<&dyn Shell> {
+        None
     }
-    async fn open_shell(
-        &self, _term: &str, _size: ShellSize, _env: &[(&str, &str)],
-    ) -> Result<ShellStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't open a terminal"))
-    }
-    async fn open_command(&self, _command: &str, _term: &str, _size: ShellSize) -> Result<ShellStream, ProtocolError> {
-        Err(ProtocolError::new(ErrorKind::Unsupported, "this connection can't open a terminal"))
-    }
-    fn can_forward(&self) -> bool {
-        false
-    }
+    /// Port forwarding over this connection, if it can do it.
     fn forwarder(&self) -> Option<Arc<dyn PortForwarder>> {
         None
     }
