@@ -260,6 +260,17 @@ not supported yet.
   on standard input for each request, so the server's administrators can read
   it. One that runs programs or reads files there is not used until you allow
   it. The current context is used.
+- **Hetzner Cloud** — the Hetzner Cloud page creates a server in your Hetzner
+  project. Give it an API token with read and write access: it is kept encrypted
+  on this computer (in memory only without a system keyring). Choose a name,
+  location, server type, image and one of the public keys in `~/.ssh`, then
+  review the current price of the server and its IPv4 address. Nothing is
+  created until you confirm. The public key is added to the project if it is not
+  there, the server is saved as a connection (`root`, over SFTP), and once you
+  connect, the page offers the plan that installs the Porthmos Node. A create is
+  never sent twice: when the reply is lost, the page looks for the server and,
+  if it finds none, tells you to check the Hetzner Console. Porthmos does not
+  delete servers; do that in the Hetzner Console.
 - **Porthmos Node** — the Porthmos Node page asks the Node of a connected
   server what it can do, by running `porthmos-node bridge` over the SSH
   connection: no port is opened and nothing is changed. What the Node lacks is

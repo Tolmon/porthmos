@@ -20,6 +20,7 @@ porthmos-feature-ca.workspace = true
 porthmos-feature-node.workspace = true
 porthmos-feature-plans.workspace = true
 porthmos-feature-resources.workspace = true
+porthmos-feature-hetzner.workspace = true
 porthmos-feature-kubernetes.workspace = true
 zeroize.workspace = true
 porthmos-feature-score.workspace = true

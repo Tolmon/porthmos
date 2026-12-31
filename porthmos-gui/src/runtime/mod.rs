@@ -128,9 +128,12 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     let authority = porthmos_feature_ca::CaFeature::new(&paths);
     let secrets = porthmos_core::secrets::Secrets::native();
     let clusters = porthmos_feature_kubernetes::KubernetesFeature::new(&paths.state_dir, secrets.clone());
+    let ssh_dir = env.home.as_ref().map(|home| home.join(".ssh"));
+    let hetzner = porthmos_feature_hetzner::HetznerFeature::new(&paths.state_dir, secrets.clone(), ssh_dir);
     let (core, receiver) = Core::builder()
         .secrets(secrets)
         .feature(Box::new(clusters))
+        .feature(Box::new(hetzner))
         .feature(Box::new(authority))
         .feature(Box::<porthmos_feature_node::NodeFeature>::default())
         .feature(Box::<porthmos_feature_plans::PlansFeature>::default())
