@@ -1,5 +1,8 @@
 //! Makes a server trust the CA with the `ssh-ca` blueprint, tests a certificate login and undoes the change when
 //! it fails. Certificates are added next to ordinary keys; no key is removed.
+//!
+//! The server holds its own undo: a timer set before the first change and stopped once the login is tested, so a
+//! dropped link or a closed app leaves no untested trust behind.
 
 use std::future::Future;
 
@@ -10,6 +13,10 @@ use ssh_key::PublicKey;
 const INPUTS: &str = "/etc/porthmos/ssh-ca";
 const BEFORE: &str = "/etc/porthmos/ssh-ca.before";
 const CONFIG: &str = "/etc/ssh/sshd_config.d/50-porthmos-ca.conf";
+const UNDO: &str = "/etc/porthmos/ssh-ca.undo";
+const UNIT: &str = "porthmos-ssh-ca-undo";
+/// Far longer than applying and one test login take.
+const UNDO_AFTER_SECONDS: u32 = 300;
 
 /// The plain line of one public key, without its comment: nothing in it needs quoting for a shell.
 pub fn key_line(text: &str) -> Option<String> {
@@ -74,30 +81,60 @@ fn write_inputs(trust: &Trust<'_>) -> String {
     )
 }
 
-/// Puts back what the server had before: the blueprint's inputs, and its trust or the lack of it.
-async fn undo(exec: &dyn Exec, trusted_before: bool) -> Result<(), String> {
-    root(exec, format!("rm -rf {INPUTS} && {{ [ ! -e {BEFORE} ] || mv {BEFORE} {INPUTS}; }}")).await?;
-    if trusted_before {
-        return run_blueprint(exec).await;
-    }
+/// Writes the script that puts back what the server had before (the blueprint's inputs, and its trust or the lack
+/// of it) and sets the timer that runs it.
+///
+/// shortcut: the timer does not survive a reboot; the script then runs at the next attempt to trust the server.
+fn arm_undo(trusted_before: bool) -> Result<String, String> {
     let blueprint = blueprint()?;
-    let reverse = blueprint.steps().iter().filter_map(|step| step.reverse.clone()).collect::<Vec<_>>().join("\n");
-    // Nothing to reverse when the step refused or rolled itself back.
-    root(exec, format!("[ ! -e {CONFIG} ] || {{\n{reverse}\n}}")).await.map(drop)
+    let again: String = if trusted_before {
+        blueprint.steps().iter().map(|step| step.action.as_str()).collect::<Vec<_>>().join("\n")
+    } else {
+        let reverse = blueprint.steps().iter().filter_map(|step| step.reverse.clone()).collect::<Vec<_>>().join("\n");
+        // Nothing to reverse when the step refused or rolled itself back.
+        format!("[ ! -e {CONFIG} ] || {{\n{reverse}\n}}")
+    };
+    Ok(format!(
+        "set -e; umask 077; install -d -m 755 /etc/porthmos\n\
+         cat > {UNDO} <<'PORTHMOS_UNDO'\n\
+         rm -f {UNDO}\n\
+         rm -rf {INPUTS} && {{ [ ! -e {BEFORE} ] || mv {BEFORE} {INPUTS}; }} || exit 1\n\
+         {again}\n\
+         PORTHMOS_UNDO\n\
+         systemctl reset-failed {UNIT}.timer {UNIT}.service 2>/dev/null || true\n\
+         systemd-run --quiet --collect --unit={UNIT} --on-active={UNDO_AFTER_SECONDS} \
+         --timer-property=AccuracySec=1s /bin/sh {UNDO}"
+    ))
+}
+
+/// Keeps the change, unless the server has already taken it back.
+fn disarm_undo() -> String {
+    format!(
+        "systemctl is-active -q {UNIT}.timer && systemctl stop {UNIT}.timer || \
+         {{ echo 'the server has already undone the change' >&2; exit 1; }}\n\
+         rm -rf {UNDO} {BEFORE} || echo 'a backup stays on the server' >&2"
+    )
+}
+
+/// Runs the undo now instead of waiting for the timer.
+async fn undo(exec: &dyn Exec) -> Result<(), String> {
+    root(exec, format!("systemctl stop {UNIT}.timer 2>/dev/null; [ ! -e {UNDO} ] || sh {UNDO}")).await.map(drop)
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum TrustError {
     /// The server lists another CA key, which writing ours would cut off.
     OtherAuthority,
+    /// An earlier change was never tested and the server has yet to undo it.
+    Pending,
     /// Nothing was left changed.
     Undone(String),
-    /// The change failed and could not be taken back: the server needs a look.
+    /// The change failed and could not be taken back now. The server's timer may still do it.
     NotUndone(String),
 }
 
 /// Writes the inputs, applies the blueprint, then calls `login` to log in with a certificate. Any failure after the
-/// first write is undone over `exec`, whose connection stays open meanwhile.
+/// first write is undone over `exec`, or by the server's timer when `exec` is gone.
 pub async fn trust_server<Login>(exec: &dyn Exec, trust: &Trust<'_>, login: Login) -> Result<(), TrustError>
 where
     Login: Future<Output = Result<(), String>>,
@@ -112,7 +149,9 @@ where
     let seen = root(
         exec,
         format!(
-            "set -e; [ ! -e {INPUTS}/ca.pub ] || [ \"$(awk '{{print $2}}' {INPUTS}/ca.pub)\" = '{blob}' ] || \
+            "set -e; ! systemctl is-active -q {UNIT}.timer {UNIT}.service || {{ echo pending; exit 0; }}\n\
+             [ ! -e {UNDO} ] || sh {UNDO} >&2\n\
+             [ ! -e {INPUTS}/ca.pub ] || [ \"$(awk '{{print $2}}' {INPUTS}/ca.pub)\" = '{blob}' ] || \
              {{ echo other; exit 0; }}\n\
              rm -rf {BEFORE}; [ ! -e {INPUTS} ] || cp -a {INPUTS} {BEFORE}\n\
              [ ! -e {CONFIG} ] || echo trusted"
@@ -122,23 +161,21 @@ where
     .map_err(TrustError::Undone)?;
     let trusted_before = match seen.trim() {
         "other" => return Err(TrustError::OtherAuthority),
+        "pending" => return Err(TrustError::Pending),
         seen => seen == "trusted",
     };
 
     let outcome = async {
+        root(exec, arm_undo(trusted_before)?).await?;
         root(exec, write_inputs(trust)).await?;
         run_blueprint(exec).await?;
-        login.await
+        login.await?;
+        root(exec, disarm_undo()).await.map(drop)
     }
     .await;
     match outcome {
-        Ok(()) => {
-            if let Err(error) = root(exec, format!("rm -rf {BEFORE}")).await {
-                tracing::warn!("a backup stays on the server: {error}");
-            }
-            Ok(())
-        }
-        Err(why) => match undo(exec, trusted_before).await {
+        Ok(()) => Ok(()),
+        Err(why) => match undo(exec).await {
             Ok(()) => Err(TrustError::Undone(why)),
             Err(undo) => Err(TrustError::NotUndone(format!("{why}\n{undo}"))),
         },

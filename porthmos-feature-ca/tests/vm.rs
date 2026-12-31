@@ -5,7 +5,15 @@
 //! PORTHMOS_CA_VM=<dir with key> PORTHMOS_CA_VM_PORT=<port> cargo test -p porthmos-feature-ca --test vm -- --ignored
 //! ```
 
-use std::{path::PathBuf, process::Command, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use porthmos_exec::{Exec, Privilege};
 use porthmos_feature_ca::{
@@ -60,6 +68,24 @@ impl Machine {
             ssh.arg("-o").arg(format!("CertificateFile={}", certificate.display()));
         }
         ssh.arg(format!("{user}@127.0.0.1")).arg("true").status().unwrap().success()
+    }
+}
+
+/// A connection that can be cut.
+struct Dropping {
+    inner: SshExec,
+    dropped: AtomicBool,
+}
+
+#[async_trait]
+impl Exec for Dropping {
+    async fn run_with_input(
+        &self, command: &porthmos_exec::Command, input: &[u8],
+    ) -> Result<porthmos_exec::CommandOutput, porthmos_exec::ExecError> {
+        if self.dropped.load(Ordering::SeqCst) {
+            return Ok(porthmos_exec::CommandOutput { status: Some(255), stdout: Vec::new(), stderr: Vec::new() });
+        }
+        self.inner.run_with_input(command, input).await
     }
 }
 
@@ -119,6 +145,27 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     let change = Trust { roles: &other, ..trust };
     let outcome = trust_server(&exec, &change, async { Err("test refused".to_string()) }).await;
     assert!(matches!(outcome, Err(TrustError::Undone(_))), "{outcome:?}");
+    assert!(trusted(&exec).await);
+
+    // A link lost before the test: nothing more reaches the server, which undoes the change by itself.
+    let lost = connect(&admin, &mut TrustNewHost, &machine.options()).await.unwrap();
+    let lost = Dropping { inner: SshExec::new(Arc::new(lost)), dropped: AtomicBool::new(false) };
+    let change = Trust { roles: &other, ..trust };
+    let outcome = trust_server(&lost, &change, async {
+        lost.dropped.store(true, Ordering::SeqCst);
+        Err("connection lost".to_string())
+    })
+    .await;
+    assert!(matches!(outcome, Err(TrustError::NotUndone(_))), "{outcome:?}");
+    assert_eq!(trust_server(&exec, &trust, async { Ok(()) }).await, Err(TrustError::Pending));
+    // What the timer does after five minutes, without the wait.
+    let fire = porthmos_exec::Command::shell(
+        "systemctl is-active -q porthmos-ssh-ca-undo.timer && systemctl start porthmos-ssh-ca-undo.service && \
+         sleep 20 && grep -qx porthmos-role:operator /etc/ssh/porthmos/principals/porthmos && \
+         [ ! -e /etc/porthmos/ssh-ca.undo ] && systemctl stop porthmos-ssh-ca-undo.timer",
+    )
+    .privilege(Privilege::Root);
+    assert_eq!(exec.run(&fire).await.unwrap().status, Some(0));
     assert!(trusted(&exec).await);
 
     store.issue(&ca, &roles, Duration::from_secs(20), &store.certificate()).unwrap();

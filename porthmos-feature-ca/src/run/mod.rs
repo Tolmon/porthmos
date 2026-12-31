@@ -119,6 +119,7 @@ async fn trust(
     match outcome {
         Ok(()) => Ok(i18n::text_with("ca.trusted", &[("name", &connection), ("account", &account)])),
         Err(TrustError::OtherAuthority) => Err(i18n::text("ca.other_authority")),
+        Err(TrustError::Pending) => Err(i18n::text("ca.pending")),
         Err(TrustError::Undone(why)) => Err(i18n::text_with("ca.undone", &[("why", &why)])),
         Err(TrustError::NotUndone(why)) => Err(i18n::text_with("ca.not_undone", &[("why", &why)])),
     }
