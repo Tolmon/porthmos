@@ -27,7 +27,7 @@ pub fn note_key(draft: &ImportDraft) -> &'static str {
 }
 
 fn line<'a>(name: String, body: Element<'a, Message>, palette: &Palette) -> Element<'a, Message> {
-    row![label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
+    row![wrapped_label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
         .spacing(GAP)
         .align_y(alignment::Vertical::Center)
         .into()
@@ -59,7 +59,7 @@ pub fn body<'a>(draft: &ImportDraft, problem: Option<&DraftProblem>, palette: &P
     .spacing(GAP);
     form = form.push(wrapped_label(i18n::text(note_key(draft)), palette.fg_dim));
     if let Some(problem) = problem {
-        form = form.push(label(problem_text(problem), palette.err));
+        form = form.push(wrapped_label(problem_text(problem), palette.err));
     }
     form.into()
 }

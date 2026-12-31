@@ -1,17 +1,16 @@
+use porthmos_protocol::testing::Recorded;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 use base64::{Engine as _, prelude::BASE64_STANDARD};
+use porthmos_exec::{CommandOutput, Exec, FakeExec};
 use porthmos_keys::{KeyKind, generate};
-use porthmos_vfs::{
-    CommandOutput, CommandRunner, ProtocolError, async_trait,
-    testing::{FakeFs, FakeRunner},
-};
+use porthmos_monitor::READ_AUTHORIZED_KEYS;
+use porthmos_vfs::{async_trait, testing::FakeFs};
 use tokio::time::timeout;
 
-use super::{READ_COMMAND, write_command};
 use crate::{
     Message, Severity,
     engine::{
@@ -28,11 +27,11 @@ struct Remote {
     fail_writes: Mutex<bool>,
 }
 
-fn out(stdout: &str) -> Result<CommandOutput, ProtocolError> {
+fn out(stdout: &str) -> Result<CommandOutput, porthmos_exec::ExecError> {
     Ok(CommandOutput { stdout: stdout.as_bytes().to_vec(), stderr: Vec::new(), status: Some(0) })
 }
 
-fn failing(stderr: &str) -> Result<CommandOutput, ProtocolError> {
+fn failing(stderr: &str) -> Result<CommandOutput, porthmos_exec::ExecError> {
     Ok(CommandOutput { stdout: Vec::new(), stderr: stderr.as_bytes().to_vec(), status: Some(1) })
 }
 
@@ -41,12 +40,12 @@ fn decoded(command: &str) -> String {
     String::from_utf8(BASE64_STANDARD.decode(encoded).unwrap()).unwrap()
 }
 
-fn remote(initial: Option<&str>) -> (Arc<Remote>, Arc<FakeRunner>) {
+fn remote(initial: Option<&str>) -> (Arc<Remote>, Arc<FakeExec>) {
     let state = Arc::new(Remote { file: Mutex::new(initial.map(str::to_string)), ..Remote::default() });
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     let seen = state.clone();
-    runner.respond_with(move |command| {
-        if command == READ_COMMAND {
+    runner.respond_to_text(move |command| {
+        if command == READ_AUTHORIZED_KEYS {
             *seen.reads.lock().unwrap() += 1;
             return out(seen.file.lock().unwrap().as_deref().unwrap_or(""));
         }
@@ -63,8 +62,8 @@ fn remote(initial: Option<&str>) -> (Arc<Remote>, Arc<FakeRunner>) {
     (state, runner)
 }
 
-fn connected(t: &mut TestEngine, name: &str, runner: Arc<dyn CommandRunner>) {
-    t.add_session_with(name, Arc::new(FakeFs::new().with_runner(runner)));
+fn connected(t: &mut TestEngine, name: &str, runner: Arc<dyn Exec>) {
+    t.add_exec_session(name, runner);
 }
 
 fn with_home(t: &mut TestEngine) -> std::path::PathBuf {
@@ -370,8 +369,8 @@ async fn a_server_that_fails_or_sends_binary_or_too_much_gives_a_readable_error(
         (CommandOutput { stdout: vec![b'a'; 70_000], stderr: vec![], status: Some(0) }, "too large"),
     ] {
         let mut t = test_engine();
-        let runner = FakeRunner::new();
-        runner.respond_with(move |_| Ok(answer.clone()));
+        let runner = FakeExec::new();
+        runner.respond_to_text(move |_| Ok(answer.clone()));
         connected(&mut t, "alpha", runner);
 
         t.engine.handle_command(Command::ListAuthorizedKeys { connection: "alpha".into() });
@@ -387,8 +386,10 @@ async fn a_server_that_fails_or_sends_binary_or_too_much_gives_a_readable_error(
 struct Stalled;
 
 #[async_trait]
-impl CommandRunner for Stalled {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for Stalled {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         std::future::pending().await
     }
 }
@@ -433,84 +434,8 @@ async fn removing_an_unknown_key_writes_nothing() {
     assert_eq!(*state.writes.lock().unwrap(), 0);
 }
 
-#[test]
-fn the_write_command_carries_the_text_only_as_base64_so_no_content_can_break_the_shell() {
-    let hostile = "a'; rm -rf / #\n\"$(reboot)\"`x`\n";
-
-    let command = write_command(hostile);
-
-    assert_eq!(decoded(&command), hostile);
-    for piece in ["rm -rf", "reboot", "$(", "`"] {
-        assert!(!command.contains(piece), "{piece} leaked into {command}");
-    }
-    assert!(command.starts_with("umask 077;"));
-    assert!(command.contains("chmod 700"));
-}
-
-#[test]
-fn the_write_command_replaces_the_file_in_place_so_a_symlinked_file_stays_a_link() {
-    let command = write_command("x");
-
-    assert!(command.contains("cat \"$t\" > \"$d/authorized_keys\""));
-    assert!(!command.contains("mv "));
-    assert!(command.contains("rm -f \"$t\"; exit $s"));
-}
-
-#[cfg(unix)]
-fn sh(home: &std::path::Path, command: &str) -> std::process::Output {
-    std::process::Command::new("sh").arg("-c").arg(command).env("HOME", home).output().unwrap()
-}
-
-#[cfg(unix)]
-#[test]
-fn the_commands_work_in_a_real_shell_creating_private_files_and_reading_them_back() {
-    use std::os::unix::fs::PermissionsExt;
-    let home = tempfile::tempdir().unwrap();
-    let text = "# note\nssh-ed25519 AAAA key one\n'quoted' \"double\" $HOME `x`\n";
-
-    assert!(sh(home.path(), READ_COMMAND).stdout.is_empty());
-    let written = sh(home.path(), &write_command(text));
-
-    assert!(written.status.success(), "{}", String::from_utf8_lossy(&written.stderr));
-    let file = home.path().join(".ssh/authorized_keys");
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
-    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
-    assert_eq!(std::fs::metadata(home.path().join(".ssh")).unwrap().permissions().mode() & 0o777, 0o700);
-    assert_eq!(String::from_utf8(sh(home.path(), READ_COMMAND).stdout).unwrap(), text);
-    let leftovers: Vec<_> = std::fs::read_dir(home.path().join(".ssh")).unwrap().collect();
-    assert_eq!(leftovers.len(), 1, "the temporary file is removed: {leftovers:?}");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_real_shell_keeps_a_symlinked_file_a_link_and_an_empty_text_empties_the_file() {
-    let home = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(home.path().join(".ssh")).unwrap();
-    let target = home.path().join("dotfiles-authorized_keys");
-    std::fs::write(&target, "old\n").unwrap();
-    std::os::unix::fs::symlink(&target, home.path().join(".ssh/authorized_keys")).unwrap();
-
-    assert!(sh(home.path(), &write_command("new\n")).status.success());
-    assert!(home.path().join(".ssh/authorized_keys").symlink_metadata().unwrap().file_type().is_symlink());
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "new\n");
-    assert!(sh(home.path(), &write_command("")).status.success());
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_real_shell_reports_failure_when_the_ssh_folder_cannot_be_made() {
-    let home = tempfile::tempdir().unwrap();
-    std::fs::write(home.path().join(".ssh"), "i am a file").unwrap();
-
-    let written = sh(home.path(), &write_command("x\n"));
-
-    assert!(!written.status.success());
-    assert_eq!(std::fs::read_to_string(home.path().join(".ssh")).unwrap(), "i am a file");
-}
-
-const PLAIN_PPK: &str = include_str!("../../../../../porthmos-keys/src/import/fixtures/plain_v2.ppk");
-const LOCKED_PPK: &str = include_str!("../../../../../porthmos-keys/src/import/fixtures/locked_v2.ppk");
+const PLAIN_PPK: &str = include_str!("fixtures/plain_v2.ppk");
+const LOCKED_PPK: &str = include_str!("fixtures/locked_v2.ppk");
 const PPK_FINGERPRINT: &str = "SHA256:eVkCKHnc5RjanBduU2vmOecbFl3M9wOgHdk24INJytY";
 
 fn import(t: &mut TestEngine, path: std::path::PathBuf, name: &str, passphrase: &str) {
@@ -605,9 +530,10 @@ async fn the_import_command_never_shows_its_passphrase_in_debug_output() {
     assert!(!format!("{command:?}").contains("hunter2"));
 }
 
-fn key_file_protocols() -> Vec<Arc<dyn porthmos_vfs::Protocol>> {
-    use porthmos_vfs::testing::{FakeFs, FakeProtocol};
-    use porthmos_vfs::{ConnectionForm, OptionField, OptionKind};
+fn key_file_protocols() -> Vec<Arc<dyn porthmos_protocol::Protocol>> {
+    use porthmos_protocol::testing::FakeProtocol;
+    use porthmos_protocol::{ConnectionForm, OptionField, OptionKind};
+    use porthmos_vfs::testing::FakeFs;
     let mut ssh_form = ConnectionForm::standard(22);
     ssh_form.options.push(OptionField {
         key: "identity_file",

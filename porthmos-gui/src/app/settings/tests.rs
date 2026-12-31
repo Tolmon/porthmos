@@ -55,7 +55,7 @@ fn error_of(harness: &Harness) -> String {
 }
 
 fn lookup(harness: &Harness, key: Key, modifiers: Modifiers) -> Option<Action> {
-    harness.app.shortcuts().action_for(&key, modifiers)
+    harness.app.shortcuts().action_for(&crate::shortcuts::key_of(&key), crate::shortcuts::modifiers_of(modifiers))
 }
 
 fn character(text: &str) -> Key {
@@ -103,6 +103,7 @@ fn opening_shows_the_saved_editor() {
         update_mode: UpdateMode::Off,
         reopen: porthmos_core::ReopenMode::Off,
         reconnect: false,
+        lock: porthmos_core::LockSettings::default(),
         refresh: Default::default(),
         logs: Default::default(),
         theme_base: porthmos_core::theme::ThemeBase::Dark,
@@ -597,7 +598,7 @@ fn reopening_settings_starts_from_the_saved_values_not_the_old_draft() {
     let mut harness = Harness::new();
     open(&mut harness);
     harness.press(Message::SettingsEditorTyped("half typed".to_string()));
-    named(&mut harness, Named::Escape);
+    leave_by_escape(&mut harness);
 
     open(&mut harness);
 
@@ -716,7 +717,8 @@ fn a_failed_save_leaves_the_reconnect_setting_unchanged_and_tells_core_nothing()
 }
 
 mod theme_base {
-    use porthmos_core::theme::{ColorScheme, Rgb, ThemeBase};
+    use porthmos_core::theme::{Rgb, ThemeBase};
+    use porthmos_feature_settings::theme::ColorScheme;
 
     use super::*;
 
@@ -1165,7 +1167,7 @@ mod agent {
     use crate::dialogs::Typed;
     use crate::settings_view::ModelList;
     use crate::settings_view::SettingsCategory;
-    use crate::view::settings::{ChatGptState, KeyState};
+    use crate::view::settings::{ChatGptState, CopilotState, KeyState, copilot_state_text};
 
     const SENTINEL: &str = "sk-test-SENTINEL";
     const CLAUDE: ProviderKind = ProviderKind::Anthropic;
@@ -1465,6 +1467,72 @@ mod agent {
         assert_eq!(state(&harness).category, SettingsCategory::Agent);
     }
 
+    const COPILOT: ProviderKind = ProviderKind::Copilot;
+    const RUNTIME_BYTES: u64 = 140_187_189;
+
+    #[test]
+    fn copilot_asks_before_downloading() {
+        let mut harness = on_the_agent_page();
+        harness.feed(Event::Providers(vec![status(COPILOT, false)]));
+        assert_eq!(harness.app.copilot_state(), CopilotState::SignedOut);
+
+        harness.press(Message::CopilotSignInPressed);
+        assert!(matches!(harness.sent().as_slice(), [Command::CopilotSignIn { download_confirmed: false }]));
+
+        harness.feed(Event::CopilotNeedsDownload { bytes: RUNTIME_BYTES });
+        assert_eq!(harness.app.copilot_state(), CopilotState::Confirming { bytes: RUNTIME_BYTES });
+        assert!(copilot_state_text(&harness.app.copilot_state()).contains("140"));
+
+        harness.press(Message::CopilotDownloadConfirmed);
+        assert!(matches!(harness.sent().as_slice(), [Command::CopilotSignIn { download_confirmed: true }]));
+        harness.feed(Event::CopilotDownload { done: RUNTIME_BYTES / 2, total: RUNTIME_BYTES });
+        assert!(copilot_state_text(&harness.app.copilot_state()).contains("49"));
+    }
+
+    #[test]
+    fn refusing_the_copilot_download_goes_back_to_signed_out() {
+        let mut harness = on_the_agent_page();
+        harness.feed(Event::Providers(vec![status(COPILOT, false)]));
+        harness.press(Message::CopilotSignInPressed);
+        harness.feed(Event::CopilotNeedsDownload { bytes: RUNTIME_BYTES });
+        harness.sent();
+
+        harness.press(Message::CopilotCancelPressed);
+
+        assert!(matches!(harness.sent().as_slice(), [Command::CopilotCancel]));
+        assert_eq!(harness.app.copilot_state(), CopilotState::SignedOut);
+    }
+
+    #[test]
+    fn the_copilot_code_is_shown_and_its_page_opened() {
+        let mut harness = on_the_agent_page();
+        harness.press(Message::CopilotSignInPressed);
+        let address = "https://github.com/login/device";
+        harness.feed(Event::CopilotSignInStarted {
+            code: SignInUrl::new("ABCD-1234".to_string()),
+            url: SignInUrl::new(address.to_string()),
+        });
+
+        assert!(copilot_state_text(&harness.app.copilot_state()).contains("ABCD-1234"));
+        assert!(harness.launched()[0].spec.args.iter().any(|argument| argument == address));
+
+        harness.feed(Event::CopilotSignInEnded { error: Some(porthmos_core::Message::new("refused")) });
+        assert_eq!(harness.app.copilot_state(), CopilotState::Failed("refused".to_string()));
+    }
+
+    #[test]
+    fn signing_out_of_copilot_passes_on_whether_to_remove_the_program() {
+        let mut harness = on_the_agent_page();
+        harness.feed(Event::Providers(vec![status(COPILOT, true)]));
+        assert_eq!(harness.app.copilot_state(), CopilotState::SignedIn);
+        harness.sent();
+
+        harness.press(Message::CopilotRemoveToggled(true));
+        harness.press(Message::CopilotSignOutPressed);
+
+        assert!(matches!(harness.sent().as_slice(), [Command::CopilotSignOut { remove_runtime: true }]));
+    }
+
     const CHATGPT: ProviderKind = ProviderKind::ChatGpt;
 
     #[test]
@@ -1565,7 +1633,7 @@ mod agent {
     #[test]
     fn local_providers_show_address_tick_and_context() {
         let ids = harness_ids(&on_the_agent_page());
-        assert_eq!(ids, ["anthropic", "openai", "chatgpt", "ollama", "lmstudio", "llamacpp"]);
+        assert_eq!(ids, ["anthropic", "openai", "chatgpt", "copilot", "ollama", "lmstudio", "llamacpp"]);
 
         let harness = on_server("ollama");
 
@@ -1766,7 +1834,7 @@ fn leaving_settings_drops_a_shortcut_being_recorded() {
 
 #[test]
 fn leaving_settings_for_another_view_by_any_route_drops_the_state() {
-    for leave in [Rail::Connections, Rail::Activity] {
+    for leave in [Rail::Servers, Rail::Transfers] {
         let mut harness = Harness::new();
         open(&mut harness);
 
@@ -1777,10 +1845,20 @@ fn leaving_settings_for_another_view_by_any_route_drops_the_state() {
     }
 }
 
+/// Content to list, list to menu, then off the page.
+fn leave_by_escape(harness: &mut Harness) {
+    for _ in 0..3 {
+        named(harness, Named::Escape);
+    }
+}
+
 #[test]
-fn escape_in_settings_returns_to_files() {
+fn escape_in_settings_goes_back_a_column_at_a_time_and_then_leaves() {
     let mut harness = Harness::new();
     open(&mut harness);
+    named(&mut harness, Named::Escape);
+    named(&mut harness, Named::Escape);
+    assert!(harness.app.settings_open());
 
     named(&mut harness, Named::Escape);
 
@@ -1947,7 +2025,7 @@ fn the_agent_pages_are_chosen_from_the_side_menu() {
         harness.press(Message::SettingsAgentPageChosen(page));
         assert_eq!(harness.app.settings_state().unwrap().agent_page, page);
         let _ = crate::view::settings::page(&harness.app);
-        let _ = crate::view::settings::side(&harness.app);
+        let _ = crate::view::settings::search_box(&harness.app);
     }
 }
 
@@ -1983,7 +2061,8 @@ fn a_value_that_cannot_be_saved_is_still_reported_after_moving_on() {
 }
 
 mod look_and_density {
-    use porthmos_core::theme::{ACCENT_CHOICES, ThemeBase};
+    use porthmos_core::theme::ThemeBase;
+    use porthmos_feature_settings::theme::ACCENT_CHOICES;
 
     use super::*;
     use crate::settings_view::{RowDensity, interface_from_frontend};
@@ -2040,7 +2119,7 @@ mod look_and_density {
         harness.press(Message::SettingsRowDensityChosen(RowDensity::Roomy));
 
         assert!(config_text(&harness).contains("row_density = \"roomy\""));
-        assert_eq!(harness.app.row_height(), RowDensity::Roomy.row_height());
+        assert_eq!(harness.app.row_height(), RowDensity::Roomy.row_height(crate::geometry::ROW_HEIGHT));
     }
 
     #[test]

@@ -1,4 +1,3 @@
-use anyhow::anyhow;
 use porthmos_vfs::{ErrorKind, ProtocolError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +17,7 @@ pub(crate) enum Reply {
 fn invalid(line: &[u8]) -> ProtocolError {
     ProtocolError::new(
         ErrorKind::Other,
-        anyhow!("unexpected reply from the server's scp: {}", String::from_utf8_lossy(line)),
+        format!("unexpected reply from the server's scp: {}", String::from_utf8_lossy(line)),
     )
 }
 

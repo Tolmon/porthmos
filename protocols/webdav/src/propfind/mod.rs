@@ -1,10 +1,10 @@
-use anyhow::anyhow;
 use porthmos_vfs::{ErrorKind, FileKind, Metadata, ProtocolError};
 use quick_xml::{
     NsReader,
     events::Event,
     name::{Namespace, ResolveResult},
 };
+use std::time::{Duration, UNIX_EPOCH};
 
 pub(crate) const PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/><D:getcontentlength/><D:getlastmodified/></D:prop></D:propfind>"#;
 pub(crate) const XML_CONTENT_TYPE: &str = "application/xml; charset=utf-8";
@@ -22,12 +22,10 @@ pub(crate) struct Resource {
 
 impl Resource {
     pub(crate) fn metadata(&self) -> Metadata {
-        Metadata {
-            size: self.size.unwrap_or(0),
-            modified: self.modified,
-            kind: if self.collection { FileKind::Dir } else { FileKind::File },
-            permissions: None,
-        }
+        let kind = if self.collection { FileKind::Dir } else { FileKind::File };
+        let mut facts = Metadata::new(kind, self.size.unwrap_or(0));
+        facts.modified = self.modified.and_then(|seconds| UNIX_EPOCH.checked_add(Duration::from_secs(seconds)));
+        facts
     }
 }
 
@@ -40,7 +38,7 @@ struct Found {
 }
 
 fn invalid(message: impl std::fmt::Display) -> ProtocolError {
-    ProtocolError::new(ErrorKind::Other, anyhow!("invalid PROPFIND response: {message}"))
+    ProtocolError::new(ErrorKind::Other, format!("invalid PROPFIND response: {message}"))
 }
 
 fn status_code(line: &str) -> Option<u16> {

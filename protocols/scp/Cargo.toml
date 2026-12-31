@@ -4,15 +4,18 @@ description = "SCP protocol support for Porthmos, for SSH servers without SFTP"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 repository.workspace = true
 
 [dependencies]
-anyhow.workspace = true
+porthmos-exec.workspace = true
+porthmos-protocol = { workspace = true, features = ["ssh"] }
 porthmos-ssh.workspace = true
 porthmos-vfs.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+porthmos-protocol = { workspace = true, features = ["ssh", "testing"] }
 porthmos-vfs = { workspace = true, features = ["testing"] }
 porthmos-lfs.workspace = true
 porthmos-ssh = { workspace = true, features = ["testing"] }

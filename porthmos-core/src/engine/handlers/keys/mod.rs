@@ -1,9 +1,11 @@
+use porthmos_exec::Command;
+use porthmos_protocol::exec_failure;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use base64::{Engine as _, prelude::BASE64_STANDARD};
+use porthmos_exec::{CommandOutput, Exec};
 use porthmos_keys::import::{self, ImportError, MAX_IMPORT_BYTES};
 use porthmos_keys::{KeyKind, NameProblem, authorized, local, name_problem, parse_public};
-use porthmos_vfs::{CommandOutput, CommandRunner};
+use porthmos_monitor::{READ_AUTHORIZED_KEYS, write_authorized_keys_command};
 use tokio::time::timeout;
 
 use super::{
@@ -15,16 +17,6 @@ use crate::{Message, Severity, i18n, profiles::store, tasks::Scope};
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_AUTHORIZED_BYTES: usize = 64 * 1024;
 const MAX_COMMENT_CHARS: usize = 200;
-const READ_COMMAND: &str = r#"if [ -f "$HOME/.ssh/authorized_keys" ]; then cat "$HOME/.ssh/authorized_keys"; fi"#;
-
-pub(crate) fn write_command(text: &str) -> String {
-    let encoded = BASE64_STANDARD.encode(text);
-    format!(
-        "umask 077; d=\"$HOME/.ssh\"; mkdir -p \"$d\" && chmod 700 \"$d\" && t=\"$d/.porthmos.$$\" \
-         && printf %s '{encoded}' | base64 -d > \"$t\" && cat \"$t\" > \"$d/authorized_keys\"; s=$?; rm -f \"$t\"; exit $s"
-    )
-}
-
 fn name_text(problem: NameProblem) -> String {
     let key = match problem {
         NameProblem::Empty => "keys.name.empty",
@@ -32,6 +24,7 @@ fn name_text(problem: NameProblem) -> String {
         NameProblem::BadCharacter => "keys.name.bad_character",
         NameProblem::BadStart => "keys.name.bad_start",
         NameProblem::EndsInPub => "keys.name.ends_in_pub",
+        _ => "keys.name.invalid",
     };
     i18n::text(key)
 }
@@ -43,6 +36,7 @@ fn import_text(error: ImportError) -> String {
         ImportError::UnsupportedFormat => "keys.import_unsupported",
         ImportError::NeedsPassphrase => "keys.import_needs_passphrase",
         ImportError::WrongPassphrase => "keys.import_wrong_passphrase",
+        other => return other.to_string(),
     };
     i18n::text(key)
 }
@@ -65,15 +59,16 @@ fn read_key_file(path: &std::path::Path) -> Result<Vec<u8>, Message> {
 }
 
 const IDENTITY_FILE: &str = "identity_file";
+const CERTIFICATE_FILE: &str = "certificate_file";
 
 fn remote_failed(reason: &str) -> Message {
     Message::new(i18n::text_with("keys.remote_failed", &[("reason", reason)]))
 }
 
-async fn run_remote(runner: &Arc<dyn CommandRunner>, command: &str) -> Result<CommandOutput, Message> {
-    match timeout(REMOTE_TIMEOUT, runner.run(command)).await {
+async fn run_remote(runner: &Arc<dyn Exec>, command: &str) -> Result<CommandOutput, Message> {
+    match timeout(REMOTE_TIMEOUT, runner.run(&Command::shell(command))).await {
         Err(_) => Err(Message::new(i18n::text("keys.timed_out"))),
-        Ok(Err(error)) => Err(remote_failed(&error.to_string())),
+        Ok(Err(error)) => Err(remote_failed(&exec_failure(error).to_string())),
         Ok(Ok(output)) if output.status == Some(0) => Ok(output),
         Ok(Ok(output)) => {
             let reason = first_line(&output.stderr).unwrap_or_else(|| i18n::text("keys.no_reason"));
@@ -82,19 +77,19 @@ async fn run_remote(runner: &Arc<dyn CommandRunner>, command: &str) -> Result<Co
     }
 }
 
-async fn read_authorized(runner: &Arc<dyn CommandRunner>) -> Result<String, Message> {
-    let output = run_remote(runner, READ_COMMAND).await?;
+async fn read_authorized(runner: &Arc<dyn Exec>) -> Result<String, Message> {
+    let output = run_remote(runner, READ_AUTHORIZED_KEYS).await?;
     if output.stdout.len() > MAX_AUTHORIZED_BYTES {
         return Err(Message::new(i18n::text("keys.too_large")));
     }
     String::from_utf8(output.stdout).map_err(|_| Message::new(i18n::text("keys.not_text")))
 }
 
-async fn write_authorized(runner: &Arc<dyn CommandRunner>, text: &str) -> Result<(), Message> {
+async fn write_authorized(runner: &Arc<dyn Exec>, text: &str) -> Result<(), Message> {
     if text.len() > MAX_AUTHORIZED_BYTES {
         return Err(Message::new(i18n::text("keys.too_large")));
     }
-    run_remote(runner, &write_command(text)).await.map(|_| ())
+    run_remote(runner, &write_authorized_keys_command(text)).await.map(|_| ())
 }
 
 async fn scan_in(directory: PathBuf) -> Vec<local::LocalKey> {
@@ -106,12 +101,12 @@ impl Engine {
         self.host.env.home.as_ref().map(|home| home.join(".ssh"))
     }
 
-    fn key_runner(&self, connection: &str) -> Option<Arc<dyn CommandRunner>> {
+    fn key_runner(&self, connection: &str) -> Option<Arc<dyn Exec>> {
         let Some(session) = self.session_for(connection) else {
             self.report(Severity::Warning, i18n::text("connection.connect_first"));
             return None;
         };
-        let runner = self.book.sessions[&session].fs.runner();
+        let runner = self.book.sessions[&session].exec.clone();
         if runner.is_none() {
             self.report(Severity::Warning, i18n::text_with("keys.cannot_run", &[("name", connection)]));
         }
@@ -158,6 +153,7 @@ impl Engine {
                     local::SaveError::Io(err) => {
                         Message::new(i18n::text_with("keys.save_failed", &[("reason", &err.to_string())]))
                     }
+                    other => Message::new(i18n::text_with("keys.save_failed", &[("reason", &other.to_string())])),
                 })?;
                 Ok::<_, Message>(key.fingerprint.clone())
             })
@@ -204,6 +200,7 @@ impl Engine {
                         local::SaveError::Io(err) => {
                             Message::new(i18n::text_with("keys.save_failed", &[("reason", &err.to_string())]))
                         }
+                        other => Message::new(i18n::text_with("keys.save_failed", &[("reason", &other.to_string())])),
                     },
                 )?;
                 Ok::<_, Message>(imported.fingerprint.clone())
@@ -227,33 +224,55 @@ impl Engine {
     }
 
     pub(crate) fn set_connection_identity(&mut self, connection: &str, path: Option<String>) {
+        let shown = path.clone().unwrap_or_default();
+        let key = if shown.is_empty() { "keys.identity_cleared" } else { "keys.identity_set" };
+        if self.set_key_files(connection, &[(IDENTITY_FILE, path)]) {
+            self.info(i18n::text_with(key, &[("name", connection), ("path", &shown)]));
+        }
+    }
+
+    pub(crate) fn set_connection_certificate(&mut self, connection: &str, identity: String, certificate: String) {
+        let changes = [(IDENTITY_FILE, Some(identity)), (CERTIFICATE_FILE, Some(certificate))];
+        if self.set_key_files(connection, &changes) {
+            self.info(i18n::text_with("keys.certificate_set", &[("name", connection)]));
+        }
+    }
+
+    /// Sets or clears file options of a saved connection, all or none; `false` once the reason was reported.
+    fn set_key_files(&mut self, connection: &str, changes: &[(&str, Option<String>)]) -> bool {
         let profiles = match store::load(&self.host.paths) {
             Ok(profiles) => profiles,
-            Err(err) => return self.report(Severity::Error, format!("{err:#}")),
+            Err(err) => {
+                self.report(Severity::Error, format!("{err:#}"));
+                return false;
+            }
         };
         let Some(mut profile) = profiles.into_iter().find(|profile| profile.name == connection) else {
-            return self.report(Severity::Error, i18n::text_with("keys.identity_unknown", &[("name", connection)]));
+            self.report(Severity::Error, i18n::text_with("keys.identity_unknown", &[("name", connection)]));
+            return false;
         };
-        let uses_key_files = self
+        let form = self
             .host
             .protocols
             .iter()
             .find(|protocol| protocol.id() == profile.protocol)
-            .is_some_and(|protocol| protocol.connection_form().option(IDENTITY_FILE).is_some());
-        if !uses_key_files {
-            return self.report(Severity::Error, i18n::text_with("keys.identity_unsupported", &[("name", connection)]));
+            .map(|protocol| protocol.connection_form());
+        if !form.is_some_and(|form| changes.iter().all(|(option, _)| form.option(option).is_some())) {
+            self.report(Severity::Error, i18n::text_with("keys.identity_unsupported", &[("name", connection)]));
+            return false;
         }
-        let shown = path.clone().unwrap_or_default();
-        match path {
-            Some(path) => profile.options.insert(IDENTITY_FILE.to_string(), path),
-            None => profile.options.remove(IDENTITY_FILE),
-        };
+        for (option, value) in changes {
+            match value {
+                Some(value) => profile.options.insert(option.to_string(), value.clone()),
+                None => profile.options.remove(*option),
+            };
+        }
         if let Err(err) = store::save(&self.host.paths, &profile) {
-            return self.report(Severity::Error, format!("{err:#}"));
+            self.report(Severity::Error, format!("{err:#}"));
+            return false;
         }
         self.list_profiles();
-        let key = if shown.is_empty() { "keys.identity_cleared" } else { "keys.identity_set" };
-        self.info(i18n::text_with(key, &[("name", connection), ("path", &shown)]));
+        true
     }
 
     pub(crate) fn list_authorized_keys(&self, connection: String) {

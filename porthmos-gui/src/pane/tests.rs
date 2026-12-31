@@ -3,7 +3,13 @@ use porthmos_core::{Entry, VfsPath};
 use super::Pane;
 
 fn entry(folder: &VfsPath, name: &str) -> Entry {
-    Entry { name: name.to_string(), path: folder.join(name), ..Entry::default() }
+    let mut entry = porthmos_core::Entry::new(
+        porthmos_core::VfsPath::default(),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.path = folder.join(name);
+    entry.name = name.to_string();
+    entry
 }
 
 #[test]

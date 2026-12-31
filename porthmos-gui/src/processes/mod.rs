@@ -1,3 +1,5 @@
+#[cfg(windows)]
+use porthmos_core::Environment;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -11,7 +13,7 @@ use iced::futures::stream::unfold;
 use porthmos_core::edit::EditorExit;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::terminal::{TerminalChoice, TerminalError, TerminalLaunch, launch};
+use crate::features::terminal::launch::{TerminalChoice, TerminalError, TerminalLaunch, launch};
 use porthmos_core::edit::launch::{CommandSpec, Platform, editor_exit};
 
 #[derive(Clone)]
@@ -20,15 +22,37 @@ pub struct ProcessJob {
     pub spec: CommandSpec,
     pub env: Vec<(OsString, OsString)>,
     pub cleanup: Vec<PathBuf>,
+    /// The program is a console program that gets a window of its own (Windows terminal launches).
+    pub new_console: bool,
 }
 
 impl ProcessJob {
     pub fn to_command(&self) -> std::process::Command {
         let mut command = self.spec.to_command();
+        if self.new_console {
+            // No null handles here: they would be used instead of the new window's.
+            #[cfg(windows)]
+            open_in_new_console(&mut command, &self.spec);
+        } else {
+            command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        }
         command.envs(self.env.iter().map(|(key, value)| (key, value)));
-        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         command
     }
+}
+
+#[cfg(windows)]
+fn open_in_new_console(command: &mut std::process::Command, spec: &CommandSpec) {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+    // The standard library only finds `.exe` by name; `vim` is often `vim.bat`.
+    let found = spec.program.to_str().and_then(|name| Environment::from_process().find_program(name));
+    if let Some(program) = found {
+        *command = std::process::Command::new(program);
+        command.args(&spec.args);
+    }
+    command.creation_flags(CREATE_NEW_CONSOLE);
 }
 
 impl fmt::Debug for ProcessJob {

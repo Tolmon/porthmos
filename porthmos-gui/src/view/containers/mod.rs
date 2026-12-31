@@ -258,15 +258,11 @@ fn body<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
     }
     match &state.state {
         None => centered(label(i18n::text("gui.containers.loading"), palette.fg_dim)),
-        Some(ContainersEvent::Unavailable(message)) => {
-            centered(wrapped_label(message.to_string(), palette.fg_dim).align_x(Alignment::Center))
-        }
+        Some(ContainersEvent::Unavailable(message)) => super::error_state(message.to_string(), None, palette),
         Some(ContainersEvent::Snapshot(snapshot)) => snapshot_page(state, snapshot, None, palette),
         Some(ContainersEvent::Failing(message)) => match state.snapshot() {
             Some(snapshot) => snapshot_page(state, snapshot, Some(message.to_string()), palette),
-            None => centered(
-                column![label(message.to_string(), palette.err), retry(palette)].spacing(MD).align_x(Alignment::Center),
-            ),
+            None => super::error_state(message.to_string(), Some(Message::ContainersRefresh), palette),
         },
     }
 }
@@ -322,7 +318,7 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     if app.health_target().is_none() {
-        return centered(label(tr("Connect to a server first"), palette.fg_dim));
+        return super::connect_first(palette);
     }
     column![
         header(app, palette),

@@ -1,16 +1,20 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, path::Path};
 
 use porthmos_provider::ProviderId;
 
 use super::{Bound, Phase, refusal};
 use crate::{
     Severity,
-    conversations::{self, Saved},
+    conversations::{self, Saved, Store},
     engine::{AgentId, Engine, Event, SessionId},
     i18n,
 };
 
 impl Engine {
+    fn conversation_store<'a>(&self, dir: &'a Path) -> Store<'a> {
+        Store::new(dir, self.history.store.data().get())
+    }
+
     pub(super) fn keep_conversation(&self, bound: &mut Bound) {
         let Some(destination) = bound.destination.clone() else {
             return;
@@ -23,14 +27,16 @@ impl Engine {
         let mut saved = Saved::new(&bound.connection, now, destination, bound.history.clone());
         saved.remembered = bound.remembered.iter().cloned().collect();
         saved.remembered.sort();
-        if let Err(error) = conversations::save(&self.host.paths.conversations_dir(), id, &saved) {
+        if let Err(error) =
+            conversations::save(self.conversation_store(&self.host.paths.conversations_dir()), id, &saved)
+        {
             let reason = format!("{error:#}");
             self.report(Severity::Warning, i18n::text_with("agent.not_saved", &[("reason", &reason)]));
         }
     }
 
     pub(crate) fn list_conversations(&self, connection: String) {
-        let list = conversations::list(&self.host.paths.conversations_dir(), &connection);
+        let list = conversations::list(self.conversation_store(&self.host.paths.conversations_dir()), &connection);
         self.emit(Event::Conversations { connection, list });
     }
 
@@ -41,7 +47,8 @@ impl Engine {
         if self.agent_run.agents.contains_key(&agent) {
             return self.agent_refused(agent, refusal("agent.busy"));
         }
-        let found = conversations::load(&self.host.paths.conversations_dir(), &connection, &id);
+        let found =
+            conversations::load(self.conversation_store(&self.host.paths.conversations_dir()), &connection, &id);
         let opened = found.and_then(|saved| Some((ProviderId::parse(&saved.destination.provider)?, saved)));
         let Some((provider, saved)) = opened else {
             self.report(Severity::Warning, i18n::text("agent.conversation_gone"));
@@ -84,7 +91,9 @@ impl Engine {
         if open.iter().any(|agent| !matches!(self.agent_run.agents[agent].phase, Phase::Idle)) {
             return self.report(Severity::Warning, i18n::text("agent.busy"));
         }
-        if let Err(error) = conversations::delete(&self.host.paths.conversations_dir(), &connection, &id) {
+        if let Err(error) =
+            conversations::delete(self.conversation_store(&self.host.paths.conversations_dir()), &connection, &id)
+        {
             self.report(Severity::Error, format!("{error:#}"));
         } else {
             for agent in open {
@@ -96,14 +105,21 @@ impl Engine {
     }
 
     pub(crate) fn rename_conversation(&mut self, connection: String, id: String, title: String) {
-        if let Err(error) = conversations::set_title(&self.host.paths.conversations_dir(), &connection, &id, &title) {
+        if let Err(error) = conversations::set_title(
+            self.conversation_store(&self.host.paths.conversations_dir()),
+            &connection,
+            &id,
+            &title,
+        ) {
             self.report(Severity::Error, format!("{error:#}"));
         }
         self.list_conversations(connection);
     }
 
     pub(crate) fn conversations_renamed(&mut self, old: &str, new: &str) {
-        if let Err(error) = conversations::rename(&self.host.paths.conversations_dir(), old, new) {
+        if let Err(error) =
+            conversations::rename(self.conversation_store(&self.host.paths.conversations_dir()), old, new)
+        {
             self.report(Severity::Warning, format!("{error:#}"));
         }
         for bound in self.agent_run.agents.values_mut().filter(|bound| bound.connection == old) {
@@ -112,7 +128,9 @@ impl Engine {
     }
 
     pub(crate) fn conversations_forgotten(&mut self, connection: &str) {
-        if let Err(error) = conversations::forget(&self.host.paths.conversations_dir(), connection) {
+        if let Err(error) =
+            conversations::forget(self.conversation_store(&self.host.paths.conversations_dir()), connection)
+        {
             self.report(Severity::Warning, format!("{error:#}"));
         }
         for bound in self.agent_run.agents.values_mut().filter(|bound| bound.connection == connection) {

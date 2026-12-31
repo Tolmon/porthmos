@@ -1,5 +1,3 @@
-use std::time::{Duration, Instant};
-
 use porthmos_core::listing::{Row, SortKey, SortOrder, SortSpec};
 use porthmos_core::{Entry, VfsPath};
 
@@ -14,11 +12,20 @@ fn folder() -> VfsPath {
 }
 
 fn file(name: &str) -> Entry {
-    Entry { name: name.to_string(), path: folder().join(name), size: 10, ..Entry::default() }
+    let mut entry = porthmos_core::Entry::new(
+        porthmos_core::VfsPath::default(),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.metadata.size = 10;
+    entry.path = folder().join(name);
+    entry.name = name.to_string();
+    entry
 }
 
 fn dir(name: &str) -> Entry {
-    Entry { is_dir: true, ..file(name) }
+    let mut entry = file(name);
+    entry.metadata.kind = porthmos_core::FileKind::Dir;
+    entry
 }
 
 fn panel_with(entries: Vec<Entry>) -> Panel {
@@ -160,7 +167,14 @@ fn entering_another_folder_resets_cursor_and_selection() {
     panel.click(3, CTRL);
 
     let other = VfsPath::new("/data/sub");
-    panel.replace_listing(other.clone(), vec![Entry { path: other.join("a"), ..file("a") }]);
+    panel.replace_listing(
+        other.clone(),
+        vec![{
+            let mut entry = file("a");
+            entry.path = other.join("a");
+            entry
+        }],
+    );
 
     assert_eq!(panel.path(), &other);
     assert_eq!(panel.cursor(), 0);
@@ -289,16 +303,25 @@ fn free_space_reported_before_the_listing_arrives_is_used_for_that_folder() {
 #[test]
 fn fifty_thousand_entries_are_listed_and_sorted_once() {
     let entries: Vec<Entry> = (0..50_000).rev().map(|index| file(&format!("file-{index:05}"))).collect();
-    let started = Instant::now();
-
     let mut panel = Panel::new(folder(), SortSpec::default(), false);
+    let before = panel.sort_runs();
     panel.replace_listing(folder(), entries);
-    panel.cycle_sort();
-    panel.cycle_sort();
+    assert_eq!(panel.sort_runs() - before, 1, "loading the listing sorts it once");
+    let names = |panel: &Panel| row_names(panel).into_iter().skip(1).collect::<Vec<_>>();
 
-    assert!(started.elapsed() < Duration::from_secs(1), "took {:?}", started.elapsed());
+    let ascending: Vec<String> = (0..50_000).map(|index| format!("file-{index:05}")).collect();
+    assert_eq!(names(&panel), ascending);
+
+    panel.cycle_sort();
+    assert_eq!(names(&panel), ascending.iter().rev().cloned().collect::<Vec<_>>());
+
+    // Every size is equal, so the size sort falls back to the name order.
+    panel.cycle_sort();
+    assert_eq!(panel.sort_spec().key, SortKey::Size);
+    assert_eq!(names(&panel), ascending);
     assert_eq!(panel.rows().len(), 50_001);
     assert_eq!(panel.match_count(), (50_000, 50_000));
+    assert_eq!(panel.sort_runs() - before, 3, "one sort for the load and one per sort change, none for reading");
 }
 
 #[test]

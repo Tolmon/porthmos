@@ -1,3 +1,4 @@
+use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
     sync::{
         Arc,
@@ -6,23 +7,26 @@ use std::{
     time::Duration,
 };
 
-use anyhow::anyhow;
 use chrono::Datelike;
 use futures_util::future::BoxFuture;
 use porthmos_vfs::{
-    DirItem, Entry, ErrorKind, FileKind, FileSystem, Metadata, ProtocolError, Reader, VfsPath, Writer, async_trait,
-    join_remote,
+    Entry, ErrorKind, FileKind, FileSystem, Metadata, ProtocolError, Reader, VfsPath, Writer, async_trait,
 };
 use suppaftp::{FtpError, FtpResult, Status, types::Response};
 use tokio::io::AsyncBufReadExt;
 
 use crate::{
     errors::ftp_error,
-    listing::{ListedItem, now_seconds, parse_list_line, parse_mlsd_line, parse_mlst_facts},
+    listing::{ListedItem, now_seconds, parse_list_line, parse_mlsd_line, parse_mlst_facts, system_time},
     pool::{Pool, is_connection_lost, is_not_implemented, timed_out, within},
     session::Connection,
     streams::{FtpReader, FtpWriter, WriteStart, fallback, first_write_start},
 };
+
+/// `name` under `parent`. Not `VfsPath::join`: a server's name starting with `/` would replace the folder.
+fn child(parent: &str, name: &str) -> String {
+    if parent.ends_with('/') { format!("{parent}{name}") } else { format!("{parent}/{name}") }
+}
 
 pub(crate) struct FtpFs {
     pool: Arc<Pool>,
@@ -36,7 +40,7 @@ const LAST_MFMT_YEAR: i32 = 9999;
 const CHMOD_BITS: u32 = 0o7777;
 
 fn chmod_unsupported() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Unsupported, anyhow!("this server doesn't support changing permissions (SITE CHMOD)"))
+    ProtocolError::new(ErrorKind::Unsupported, "this server doesn't support changing permissions (SITE CHMOD)")
 }
 
 pub(crate) fn mfmt_stamp(seconds: u64) -> Result<String, ProtocolError> {
@@ -47,7 +51,7 @@ pub(crate) fn mfmt_stamp(seconds: u64) -> Result<String, ProtocolError> {
         .ok_or_else(|| {
             ProtocolError::new(
                 ErrorKind::Other,
-                anyhow!(
+                format!(
                     "a modification time of {seconds} seconds is beyond year {LAST_MFMT_YEAR}, which FTP can't express"
                 ),
             )
@@ -87,7 +91,7 @@ async fn advertises_mfmt(pool: &Pool) -> bool {
 }
 
 fn not_found(path: &str) -> ProtocolError {
-    ProtocolError::new(ErrorKind::NotFound, anyhow!("No such file or directory: {path}"))
+    ProtocolError::new(ErrorKind::NotFound, format!("No such file or directory: {path}"))
 }
 
 fn is_unavailable(err: &FtpError) -> bool {
@@ -242,10 +246,12 @@ impl FtpFs {
                 .await?
                 .ok()
                 .and_then(|time| u64::try_from(time.and_utc().timestamp()).ok());
-            return Ok(Metadata { size: size as u64, modified, kind: FileKind::File, permissions: None });
+            let mut facts = Metadata::new(FileKind::File, size as u64);
+            facts.modified = system_time(modified);
+            return Ok(facts);
         }
         if self.is_directory(path).await? {
-            return Ok(Metadata { size: 0, modified: None, kind: FileKind::Dir, permissions: None });
+            return Ok(Metadata::new(FileKind::Dir, 0));
         }
         Err(not_found(path))
     }
@@ -321,7 +327,7 @@ impl FtpFs {
                 let child_path = remote(&child.path);
                 match child.metadata.kind {
                     FileKind::File => self.simple(&child_path, SimpleCommand::RemoveFile).await?,
-                    FileKind::Dir | FileKind::Symlink => self.remove_path(child_path).await?,
+                    _ => self.remove_path(child_path).await?,
                 }
             }
             self.simple(&path, SimpleCommand::RemoveDir).await
@@ -343,38 +349,37 @@ impl FileSystem for FtpFs {
         let parent = remote(dir);
         let mut entries = Vec::new();
         for item in self.items(dir).await? {
-            let path = join_remote(&parent, &item.name);
+            let path = child(&parent, &item.name);
             let is_dir = match item.metadata.kind {
                 FileKind::Dir => true,
                 FileKind::Symlink => self.is_directory(&path).await?,
-                FileKind::File => false,
+                _ => false,
             };
-            entries.push(Entry {
-                path: VfsPath::new(&path),
-                is_dir,
-                size: item.metadata.size,
-                permissions: item.metadata.permissions,
-                modified: item.metadata.modified,
-                name: item.name,
-                owner: item.owner,
-                group: item.group,
-                link_target: item.link_target,
-                hidden: false,
-            });
+            let mut facts = item.metadata;
+            // A link to a folder lists as a folder.
+            if is_dir {
+                facts.kind = FileKind::Dir;
+            }
+            let mut entry = Entry::new(VfsPath::new(&path), facts);
+            entry.name = item.name;
+            entry.owner = item.owner;
+            entry.group = item.group;
+            entry.link_target = item.link_target;
+            entries.push(entry);
         }
         Ok(entries)
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         let parent = remote(dir);
         Ok(self
             .items(dir)
             .await?
             .into_iter()
-            .map(|item| DirItem {
-                path: VfsPath::new(&join_remote(&parent, &item.name)),
-                metadata: item.metadata,
-                name: item.name,
+            .map(|item| {
+                let mut entry = Entry::new(VfsPath::new(&child(&parent, &item.name)), item.metadata);
+                entry.name = item.name;
+                entry
             })
             .collect())
     }
@@ -422,14 +427,18 @@ impl FileSystem for FtpFs {
         self.simple(&remote(path), SimpleCommand::RemoveDir).await
     }
 
-    async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {
+    async fn set_modified(&self, path: &VfsPath, modified: SystemTime) -> Result<(), ProtocolError> {
         if !self.mfmt {
             return Err(ProtocolError::new(
                 ErrorKind::Unsupported,
-                anyhow!("this server doesn't support setting modification times (MFMT)"),
+                "this server doesn't support setting modification times (MFMT)",
             ));
         }
-        let command = format!("MFMT {} {}", mfmt_stamp(seconds)?, remote(path));
+        let command = format!(
+            "MFMT {} {}",
+            mfmt_stamp(modified.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs())?,
+            remote(path)
+        );
         self.pool
             .run(|connection| {
                 let command = command.clone();
@@ -473,8 +482,8 @@ impl FileSystem for FtpFs {
         !self.chmod_refused.load(Ordering::Relaxed)
     }
 
-    fn time_resolution(&self) -> u64 {
-        60
+    fn time_resolution(&self) -> Duration {
+        Duration::from_secs(60)
     }
 
     async fn home(&self) -> Result<VfsPath, ProtocolError> {

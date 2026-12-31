@@ -1,9 +1,11 @@
-use porthmos_audit::MAX_SUMMARY_CHARS;
+use std::collections::BTreeMap;
+
+use porthmos_audit::MAX_TEXT_CHARS;
 use porthmos_redact::redact_text;
 use serde_json::Value;
 
 use crate::arguments::ArgumentError;
-use crate::policy::Tier;
+use porthmos_ops::Tier;
 
 const MAX_LABEL_CHARS: usize = 64;
 // Arguments whose value says what a call did on the server; others (file contents, free text) stay out of the log.
@@ -28,8 +30,8 @@ pub(crate) fn safe_error(error: ArgumentError) -> ArgumentError {
 
 pub(crate) fn summary(tool: &str, arguments: &Value, problem: Option<&ArgumentError>) -> String {
     let mut text = label(tool);
-    for (key, value) in arguments.as_object().into_iter().flat_map(|fields| fields.iter()) {
-        if text.len() > MAX_SUMMARY_CHARS {
+    for (key, value) in sorted(arguments) {
+        if text.len() > MAX_TEXT_CHARS {
             break;
         }
         text.push(' ');
@@ -44,14 +46,14 @@ pub(crate) fn summary(tool: &str, arguments: &Value, problem: Option<&ArgumentEr
         text.push_str("; ");
         text.push_str(&problem.to_string());
     }
-    redact_text(&text).text.chars().filter(|character| !character.is_control()).take(MAX_SUMMARY_CHARS).collect()
+    redact_text(&text).text.chars().filter(|character| !character.is_control()).take(MAX_TEXT_CHARS).collect()
 }
 
 /// What a read-only call does, in words, for the approval card: "read file /var/log/app.log". The generated
 /// shell script behind it is not meant to be read.
 pub(crate) fn readable(tool: &str, arguments: &Value) -> String {
     let mut text = tool.replace('_', " ");
-    for (key, value) in arguments.as_object().into_iter().flat_map(|fields| fields.iter()) {
+    for (key, value) in sorted(arguments) {
         let shown = match value {
             Value::String(value) => value.split_whitespace().collect::<Vec<_>>().join(" "),
             Value::Number(number) => number.to_string(),
@@ -61,6 +63,11 @@ pub(crate) fn readable(tool: &str, arguments: &Value) -> String {
         text.push_str(&format!(" {} {shown}", key.replace('_', " ")));
     }
     redact_text(&text).text.chars().filter(|character| !character.is_control()).take(MAX_VALUE_CHARS).collect()
+}
+
+/// By key name: a dependency keeps JSON objects in the order the model wrote them.
+fn sorted(arguments: &Value) -> BTreeMap<&String, &Value> {
+    arguments.as_object().into_iter().flatten().collect()
 }
 
 pub(crate) fn environment(tier: Option<Tier>) -> &'static str {

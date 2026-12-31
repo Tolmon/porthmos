@@ -3,10 +3,8 @@ use std::sync::Arc;
 use porthmos_lfs::from_os_path;
 use porthmos_vfs::VfsPath;
 
-use porthmos_vfs::{
-    Answer, Entry, Question, ShellInvocation,
-    testing::{FakeFs, FakeProtocol},
-};
+use porthmos_protocol::{Answer, Question, testing::FakeProtocol};
+use porthmos_vfs::{Entry, ShellInvocation, testing::FakeFs};
 
 use super::*;
 use crate::{
@@ -284,7 +282,7 @@ fn a_profile_whose_protocol_is_missing_fails_with_a_clear_message() {
 }
 
 fn enqueue(t: &mut TestEngine, session: u64, name: &str) -> u64 {
-    t.engine.transfers.enqueue(
+    t.engine.tx_mut().transfers.enqueue(
         session,
         Direction::Upload,
         VfsPath::from(format!("/local/{name}")),
@@ -334,9 +332,9 @@ fn disconnecting_a_session_fails_its_queued_jobs_with_one_aggregated_notificatio
 
     t.engine.disconnect(session);
 
-    assert!(matches!(t.engine.transfers.get(job_a).unwrap().status, JobStatus::Failed(_)));
-    assert!(matches!(t.engine.transfers.get(job_b).unwrap().status, JobStatus::Failed(_)));
-    assert_eq!(t.engine.transfers.get(other_session_job).unwrap().status, JobStatus::Queued);
+    assert!(matches!(t.engine.tx().transfers.get(job_a).unwrap().status, JobStatus::Failed(_)));
+    assert!(matches!(t.engine.tx().transfers.get(job_b).unwrap().status, JobStatus::Failed(_)));
+    assert_eq!(t.engine.tx().transfers.get(other_session_job).unwrap().status, JobStatus::Queued);
     let messages = messages(&mut t);
     let transfer_messages: Vec<&String> =
         messages.iter().filter(|m| m.contains("transfer") && m.contains("disconnected")).collect();
@@ -349,7 +347,7 @@ fn disconnecting_a_session_counts_its_active_jobs_in_the_aggregated_notification
     let mut t = test_engine();
     let (session, _) = t.add_session("test");
     let active = enqueue(&mut t, session, "a.txt");
-    t.engine.transfers.get_mut(active).unwrap().status = JobStatus::InProgress;
+    t.engine.tx_mut().transfers.get_mut(active).unwrap().status = JobStatus::InProgress;
     enqueue(&mut t, session, "b.txt");
 
     t.engine.disconnect(session);
@@ -363,7 +361,7 @@ fn disconnecting_a_session_counts_its_active_jobs_in_the_aggregated_notification
 fn disconnecting_a_session_counts_its_scans_in_the_aggregated_notification() {
     let mut t = test_engine();
     let (session, _) = t.add_session("test");
-    t.engine.work.planning.push(PlanningScan {
+    t.engine.tx_mut().work.planning.push(PlanningScan {
         batch_id: 0,
         session_id: session,
         direction: Direction::Upload,
@@ -382,7 +380,7 @@ fn disconnecting_a_session_counts_its_scans_in_the_aggregated_notification() {
 fn disconnecting_drops_that_sessions_waiting_copies_and_counts_them() {
     let mut t = test_engine();
     let (session, _) = t.add_session("test");
-    let batch_id = t.engine.transfers.start_batch("copy".to_string());
+    let batch_id = t.engine.tx_mut().transfers.start_batch("copy".to_string());
     let mut conflicting = crate::transfer::plan::PlannedFile {
         source: VfsPath::from("/local/a.txt"),
         destination: VfsPath::from("/remote/a.txt"),
@@ -410,7 +408,7 @@ fn disconnecting_drops_that_sessions_waiting_copies_and_counts_them() {
 
     t.engine.disconnect(session);
 
-    assert!(t.engine.work.reviews.is_empty());
+    assert!(t.engine.tx_mut().work.reviews.is_empty());
     let events = t.drain();
     assert!(
         events
@@ -430,14 +428,13 @@ async fn disconnecting_during_a_copy_cancels_it_and_late_results_do_not_bring_it
         .iter()
         .map(|name| {
             std::fs::write(t.dir.path().join(name), vec![0u8; 64]).unwrap();
-            Entry {
-                modified: None,
-                name: name.to_string(),
-                path: from_os_path(&t.dir.path().join(name)),
-                is_dir: false,
-                size: 64,
-                permissions: None,
-                ..Default::default()
+            {
+                let mut entry = porthmos_vfs::Entry::new(
+                    from_os_path(&t.dir.path().join(name)),
+                    porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 64),
+                );
+                entry.name = name.to_string();
+                entry
             }
         })
         .collect();
@@ -454,8 +451,8 @@ async fn disconnecting_during_a_copy_cancels_it_and_late_results_do_not_bring_it
     let messages = messages(&mut t);
     assert!(messages.iter().any(|m| m == "1 transfer cancelled \u{2014} session disconnected"), "{messages:?}");
     assert!(t.engine.book.sessions.is_empty());
-    assert_eq!(t.engine.transfers.jobs().count(), 0);
-    assert!(t.engine.work.planning.is_empty());
+    assert_eq!(t.engine.tx().transfers.jobs().count(), 0);
+    assert!(t.engine.tx().work.planning.is_empty());
     assert!(t.engine.snapshot().active.is_empty());
 }
 
@@ -550,7 +547,7 @@ fn connecting_to_a_missing_ssh_host_fails_with_a_message() {
 #[tokio::test]
 async fn a_profile_wins_over_shadowed_labels_of_the_same_name() {
     let (mut t, _remote) = with_fake_profile_lines("[ssh_hosts.srv]\ngroup = \"A\"\n", |fs| {
-        FakeProtocol::new(fs).with_discovered(vec![porthmos_vfs::Target {
+        FakeProtocol::new(fs).with_discovered(vec![porthmos_protocol::Target {
             name: "srv".into(),
             host: "srv.example".into(),
             port: 22,
@@ -589,8 +586,8 @@ fn with_secured_profile(backend: &Arc<TestBackend>, protocol: impl FnOnce(FakeFs
     with_secured_profile_lines(backend, "", protocol)
 }
 
-fn discovered_host(name: &str) -> porthmos_vfs::Target {
-    porthmos_vfs::Target {
+fn discovered_host(name: &str) -> porthmos_protocol::Target {
+    porthmos_protocol::Target {
         name: name.into(),
         host: format!("{name}.example"),
         port: 22,
@@ -945,13 +942,13 @@ fn an_answer_never_shows_the_password_when_printed() {
     assert!(!format!("{command:?}").contains("hunter2"));
 }
 
-fn token_form() -> porthmos_vfs::ConnectionForm {
-    let mut form = porthmos_vfs::ConnectionForm::standard(22);
-    form.options.push(porthmos_vfs::OptionField {
+fn token_form() -> porthmos_protocol::ConnectionForm {
+    let mut form = porthmos_protocol::ConnectionForm::standard(22);
+    form.options.push(porthmos_protocol::OptionField {
         key: "token",
         label: "Token",
         required: false,
-        kind: porthmos_vfs::OptionKind::Secret,
+        kind: porthmos_protocol::OptionKind::Secret,
     });
     form
 }
@@ -1065,10 +1062,7 @@ fn announced_can_exec(t: &mut TestEngine) -> Vec<bool> {
 #[test]
 fn a_session_with_a_command_runner_says_it_can_exec() {
     let mut t = test_engine();
-    t.add_session_with(
-        "ssh",
-        std::sync::Arc::new(porthmos_vfs::testing::FakeFs::new().with_runner(porthmos_vfs::testing::FakeRunner::new())),
-    );
+    t.add_exec_session("ssh", porthmos_exec::FakeExec::new());
     t.drain();
 
     t.engine.connect("ssh");
@@ -1359,4 +1353,38 @@ async fn a_rejected_password_has_no_cause_to_show() {
     })
     .await;
     assert_eq!((message.summary(), message.cause()), ("Authentication failed for srv", None));
+}
+
+#[tokio::test]
+async fn session_capabilities_report_embedded_shell_support() {
+    let mut with = test_engine();
+    let session = with.add_session_with("srv", Arc::new(FakeFs::new().with_shell()));
+    let mut without = test_engine();
+    let (plain, _fs) = without.add_session("srv");
+
+    with.engine.emit_capabilities(session);
+    without.engine.emit_capabilities(plain);
+
+    let embedded = |events: Vec<Event>| {
+        events.into_iter().find_map(|event| match event {
+            Event::SessionCapabilities { embedded_shell, .. } => Some(embedded_shell),
+            _ => None,
+        })
+    };
+    assert_eq!(embedded(with.drain()), Some(true));
+    assert_eq!(embedded(without.drain()), Some(false));
+}
+
+#[tokio::test]
+async fn a_server_listing_never_carries_a_name_that_leads_elsewhere() {
+    let (mut t, remote) = with_fake_profile(FakeProtocol::new);
+    for name in ["notes.txt", "../../escaped", ".."] {
+        remote.file(VfsPath::from_segments(true, ["home", "user", name]), b"x", None);
+    }
+
+    t.engine.handle_command(Command::Connect { profile: "srv".into() });
+    t.run_internal().await;
+
+    let (_, names) = first_session_listing(&mut t).await;
+    assert_eq!(names, ["notes.txt"]);
 }

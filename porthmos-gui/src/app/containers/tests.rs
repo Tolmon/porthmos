@@ -1,3 +1,4 @@
+use crate::features::terminal::{TerminalCommand, TerminalReply, replied, requested};
 use porthmos_core::{
     Command, ContainerFilter, ContainerVerb, ContainersState as ContainersEvent, Entry, Event, Location, LogSource,
     Privilege, TerminalId, VfsPath,
@@ -159,7 +160,7 @@ fn the_show_containers_action_selects_containers() {
     harness.press(Message::ActionRequested(Action::ShowContainers));
 
     assert_eq!(harness.app.workspace(), Workspace::Health(HealthSection::Containers));
-    assert_eq!(Action::ShowContainers.title(), "Show containers");
+    assert_eq!(Action::ShowContainers.title(&crate::features::Features::actions()), "Show containers");
 }
 
 fn log_starts(sent: &[Command]) -> Vec<(u64, LogSource)> {
@@ -223,9 +224,9 @@ fn a_container_log_tab_is_named_after_it_and_its_source_cannot_be_typed_over() {
 
 fn shells(sent: &[Command]) -> Vec<(TerminalId, u64, String)> {
     sent.iter()
-        .filter_map(|command| match command {
-            Command::OpenContainerShell { id, session, container, .. } => {
-                Some((*id, *session, container.as_str().to_string()))
+        .filter_map(|command| match requested(command) {
+            Some(TerminalCommand::OpenContainerShell { id, session, container, .. }) => {
+                Some((id, session, container.as_str().to_string()))
             }
             _ => None,
         })
@@ -260,7 +261,7 @@ async fn shell_opens_a_terminal_tab_for_a_running_container_only() {
     assert!(harness.app.drawer().open && harness.app.drawer().focused);
 
     let (stream, _end) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id, session: 3, stream: porthmos_core::Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id, session: 3, stream: porthmos_core::Handover::new(stream) }));
     assert_eq!(harness.app.drawer().active_pane().map(|pane| pane.source), Some(TerminalSource::Remote(3)));
 }
 
@@ -269,12 +270,18 @@ async fn a_new_tab_or_split_from_a_container_shell_is_an_ordinary_shell() {
     let mut harness = Harness::new();
     let id = open_shell_pane(&mut harness);
     let (stream, mut end) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id, session: 3, stream: porthmos_core::Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id, session: 3, stream: porthmos_core::Handover::new(stream) }));
     harness.sent();
 
     harness.press(Message::TerminalNewTab);
     let sent = harness.sent();
-    assert!(matches!(sent.as_slice(), [Command::OpenTerminal { session: 3, .. }]), "{sent:?}");
+    assert!(
+        matches!(
+            sent.iter().map(requested).collect::<Vec<_>>().as_slice(),
+            [Some(TerminalCommand::Open { session: 3, .. })]
+        ),
+        "{sent:?}"
+    );
     let mut typed = [0u8; 1];
     let read = tokio::time::timeout(std::time::Duration::from_millis(300), end.from_client.read(&mut typed)).await;
     assert!(read.is_err(), "no cd is typed into a container");

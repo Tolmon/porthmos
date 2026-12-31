@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
+use porthmos_exec::FakeExec;
 use porthmos_redact::PathRules;
-use porthmos_vfs::testing::FakeRunner;
 use serde_json::json;
 
 use super::*;
@@ -19,17 +19,15 @@ impl Desk for Recording {
     }
 }
 
-async fn call(
-    tool: &dyn Tool, runner: &FakeRunner, desk: &Recording, arguments: Value,
-) -> Result<ToolOutput, ToolError> {
-    let rules = PathRules::new(&[]);
+async fn call(tool: &dyn Tool, runner: &FakeExec, desk: &Recording, arguments: Value) -> Result<ToolOutput, ToolError> {
+    let rules = PathRules::default();
     let context = ToolContext { runner, rules: &rules, desk: Some(desk) };
     tool.call(&context, &arguments).await
 }
 
 #[tokio::test]
 async fn secret_files_are_neither_uploaded_nor_downloaded() {
-    let (runner, desk) = (FakeRunner::new(), Recording::default());
+    let (runner, desk) = (FakeExec::new(), Recording::default());
     let secret = std::env::temp_dir().join(".ssh").join("id_ed25519");
     let upload = json!({"direction": "upload", "file": secret.to_str().unwrap(), "folder": "/tmp"});
     let download = json!({"direction": "download", "file": "/srv/app/.env"});

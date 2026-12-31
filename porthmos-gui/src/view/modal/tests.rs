@@ -70,12 +70,16 @@ fn properties_harness(entries: &[(&str, bool)]) -> Harness {
     let folder = harness.start_folder();
     let entries = entries
         .iter()
-        .map(|(name, is_dir)| porthmos_core::Entry {
-            name: name.to_string(),
-            path: folder.join(*name),
-            is_dir: *is_dir,
-            size: 10,
-            ..porthmos_core::Entry::default()
+        .map(|(name, is_dir)| {
+            let mut entry = porthmos_core::Entry::new(
+                porthmos_core::VfsPath::default(),
+                porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+            );
+            entry.metadata.kind = if *is_dir { porthmos_core::FileKind::Dir } else { porthmos_core::FileKind::File };
+            entry.metadata.size = 10;
+            entry.path = folder.join(*name);
+            entry.name = name.to_string();
+            entry
         })
         .collect();
     harness.feed(Event::Listed { location: porthmos_core::Location::Local, path: folder, entries });
@@ -137,4 +141,124 @@ fn the_snippet_dialogs_keep_their_top_while_they_grow() {
     let form = Modal::Snippet { draft, problem: None };
     assert_eq!(super::vertical_place(Some(&form)), iced::alignment::Vertical::Top);
     assert_eq!(super::vertical_place(None), iced::alignment::Vertical::Center);
+}
+
+/// Where each text of the dialog is drawn.
+#[derive(Default)]
+struct Texts(Vec<(String, iced::Rectangle)>);
+
+impl iced::advanced::widget::Operation for Texts {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
+        self.0.push((text.to_string(), bounds));
+    }
+}
+
+type Open<'a> = &'a dyn Fn(&mut Harness);
+
+async fn renderer() -> iced::Renderer {
+    use iced::advanced::renderer::Headless;
+
+    <iced::Renderer as Headless>::new(porthmos_ui::SANS, iced::Pixels(13.0), Some("tiny-skia")).await.unwrap()
+}
+
+/// Where `word` is drawn in the dialog that `open` brings up in a window of this height.
+fn drawn(renderer: &mut iced::Renderer, height: f32, open: impl Fn(&mut Harness), word: &str) -> iced::Rectangle {
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    let window = iced::Size::new(640.0, height);
+    let mut harness = Harness::new();
+    harness.resize(window);
+    open(&mut harness);
+    let dialog = overlay(&harness.app).expect("the dialog is open");
+    let mut ui = UserInterface::build(dialog, window, Cache::new(), renderer);
+    let mut texts = Texts::default();
+    ui.operate(renderer, &mut texts);
+    texts.0.iter().find(|(text, _)| text == word).expect("drawn").1
+}
+
+#[tokio::test]
+async fn a_dialog_taller_than_the_window_leaves_its_buttons_on_screen() {
+    use crate::features::{FeatureMessage, ca};
+
+    let mut renderer = renderer().await;
+    let certificate = |harness: &mut Harness| {
+        harness.press(Message::Feature(FeatureMessage::Certificates(ca::Message::Open(ca::form::Kind::Create))));
+    };
+    let snippet = |harness: &mut Harness| {
+        harness.press(Message::SnippetFormRequested(None));
+    };
+    let cases: [Open; 2] = [&certificate, &snippet];
+    for open in cases {
+        let roomy = drawn(&mut renderer, 2000.0, open, "Create");
+        let low = drawn(&mut renderer, 220.0, open, "Create");
+        assert_eq!(low.height, roomy.height, "the button's word is squeezed");
+        assert!(low.y + low.height <= 220.0 - crate::view::spacing::LG, "{low:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_field_focused_below_the_fold_is_scrolled_into_view() {
+    use iced::advanced::widget::Operation;
+    use iced::advanced::widget::operation::{Outcome, focusable};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    use crate::app::reveal::Reveal;
+
+    let mut renderer = renderer().await;
+    let window = iced::Size::new(640.0, 260.0);
+    let mut harness = Harness::new();
+    harness.resize(window);
+    harness.press(Message::SnippetFormRequested(None));
+    let dialog = overlay(&harness.app).expect("the dialog is open");
+    let mut ui = UserInterface::build(dialog, window, Cache::new(), &mut renderer);
+    // The last field: the command.
+    for _ in 0..5 {
+        let mut next: Box<dyn Operation<()>> = Box::new(focusable::focus_next::<()>());
+        loop {
+            ui.operate(&renderer, &mut iced::advanced::widget::operation::black_box(next.as_mut()));
+            match next.finish() {
+                Outcome::Chain(then) => next = then,
+                Outcome::None | Outcome::Some(()) => break,
+            }
+        }
+    }
+    let look = |ui: &mut UserInterface<'_, Message, iced::Theme, iced::Renderer>, renderer: &iced::Renderer| {
+        let mut reveal = Reveal { scroller: crate::app::App::dialog_body_id(), view: None, focused: None };
+        ui.operate(renderer, &mut iced::advanced::widget::operation::black_box::<(), ()>(&mut reveal));
+        reveal
+    };
+    let shows = |reveal: &Reveal| {
+        let ((frame, content, scrolled), field) = (reveal.view.unwrap(), reveal.focused.unwrap());
+        let top = field.y - content.y - scrolled.y;
+        top >= 0.0 && top + field.height <= frame.height
+    };
+
+    let reveal = look(&mut ui, &renderer);
+    assert!(!shows(&reveal), "the window is too tall for this test");
+    if let Outcome::Chain(mut then) = Operation::<()>::finish(&reveal) {
+        ui.operate(&renderer, &mut iced::advanced::widget::operation::black_box(then.as_mut()));
+    }
+
+    assert!(shows(&look(&mut ui, &renderer)));
+}
+
+#[tokio::test]
+async fn a_long_title_wraps_and_no_button_is_squeezed_out() {
+    let mut renderer = renderer().await;
+    let name = "quarterly-infrastructure-report-final-revised-version.tar.gz";
+    let open = |harness: &mut Harness| {
+        harness.feed(Event::EditQuestion { edit_id: 1, name: name.to_string(), kind: EditQuestionKind::Conflict });
+    };
+    let title = crate::modal::edit_question_title(name, EditQuestionKind::Conflict);
+
+    let heading = drawn(&mut renderer, 420.0, open, &title);
+    let cancel = drawn(&mut renderer, 420.0, open, "Cancel");
+
+    assert!(heading.height > porthmos_ui::text::BODY_LINE, "{heading:?}");
+    assert!(heading.x + heading.width <= 640.0, "{heading:?}");
+    assert!(cancel.width > 30.0 && cancel.height < 2.0 * porthmos_ui::text::BODY, "{cancel:?}");
 }

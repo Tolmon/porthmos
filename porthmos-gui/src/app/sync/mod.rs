@@ -8,7 +8,9 @@ use iced::keyboard::key::Named;
 use iced::widget::{Id, operation};
 use porthmos_core::delete_prompt::this_computer;
 use porthmos_core::edit::printable;
-use porthmos_core::sync::{SyncAction, SyncBy, SyncDirection, SyncOptions, SyncPlan, mirror_delete_prompt};
+use porthmos_core::sync::{
+    SyncAction, SyncBy, SyncDirection, SyncOptions, SyncOptionsText, SyncPlan, mirror_delete_prompt,
+};
 use porthmos_core::{Command, Severity};
 
 use super::{App, Message};

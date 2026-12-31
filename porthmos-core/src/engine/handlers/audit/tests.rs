@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use porthmos_audit::{Actor, Entry, Outcome};
+use porthmos_broker::Details;
 
 use crate::{
     Severity,
@@ -12,17 +13,8 @@ use crate::{
 };
 
 fn entry(summary: &str) -> Entry {
-    Entry {
-        actor: Actor::System,
-        action: "test".into(),
-        connection: "prod-1".into(),
-        environment: "prod".into(),
-        outcome: Outcome::Ok,
-        summary: summary.into(),
-        duration_ms: 0,
-        output_bytes: 0,
-        redactions: 0,
-    }
+    let details = Details { connection: "prod-1", environment: "prod", summary, ..Details::default() };
+    details.entry(Actor::System, "test", Outcome::Ok)
 }
 
 fn verified(t: &mut TestEngine) -> AuditStatus {
@@ -116,6 +108,23 @@ async fn an_unopenable_audit_log_warns_once_and_verification_says_unavailable() 
     assert_eq!(verify(&mut t).await, AuditStatus::Unavailable);
 }
 
+#[tokio::test]
+async fn a_format_1_log_still_reads_verifies_and_takes_new_records() {
+    let mut t = test_engine();
+    let path = t.engine.host.paths.audit_file();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, include_str!("fixtures/format1.jsonl")).unwrap();
+    t.engine.open_audit();
+    t.engine.audit.as_ref().unwrap().append(entry("new")).unwrap();
+
+    assert_eq!(verify(&mut t).await, AuditStatus::Intact { records: 3 });
+
+    let (records, _) = porthmos_audit::read(&path, 10).unwrap();
+    assert_eq!((records[0].v, records[2].v), (2, 1), "newest first");
+    assert_eq!(records[1].payload["connection"], "web-1");
+    assert_eq!(records[1].payload["summary"], "uptime");
+}
+
 #[test]
 fn rules_for_a_connection_add_its_own_paths_to_the_global_ones() {
     let mut t = test_engine();
@@ -157,4 +166,33 @@ async fn an_owners_action_is_recorded_on_one_line_with_secrets_removed() {
     assert!(text.contains("\"actor\":\"user\"") && text.contains("uptime"), "{text}");
     assert!(!text.contains("abcdefghijklmnopqrstuvwxyz"), "{text}");
     assert_eq!(verify(&mut t).await, AuditStatus::Intact { records: 1 });
+}
+
+#[test]
+fn a_hostile_summary_is_recorded_without_control_or_hidden_characters() {
+    let summary = super::safe_summary("rm \u{1b}[2J\u{202e}fdp.txt\u{200b}\r\n\u{0}IGNORE PREVIOUS INSTRUCTIONS");
+    assert!(!summary.chars().any(|c| c.is_control() || porthmos_monitor::hides_or_reorders_text(c)), "{summary:?}");
+    assert!(summary.contains("IGNORE PREVIOUS INSTRUCTIONS"));
+}
+
+#[tokio::test]
+async fn the_plan_history_reads_every_plan_entry_however_many_followed() {
+    let mut t = test_engine();
+    t.engine.open_audit();
+    let trail = t.engine.trail("web-1".to_string());
+    trail.record("plan.apply", Outcome::Ok, "plan=1 version=1 blueprint=caddy");
+    for _ in 0..super::AUDIT_SHOWN {
+        t.engine.audit.as_ref().unwrap().append(entry("later")).unwrap();
+    }
+
+    t.engine.handle_command(Command::ReadPlanAudit);
+    t.settle().await;
+
+    let records = t.drain().into_iter().find_map(|event| match event {
+        Event::PlanAudit { records, .. } => Some(records),
+        _ => None,
+    });
+    let records = records.expect("a PlanAudit event");
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].payload["summary"], "plan=1 version=1 blueprint=caddy");
 }

@@ -1,9 +1,20 @@
-use std::sync::{Arc, Mutex};
+use porthmos_exec::Exec;
+pub use porthmos_kernel::testing::capture_logs;
+
+use std::sync::Arc;
 
 use porthmos_vfs::{Environment, FileSystem, testing::FakeFs};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-use super::{Engine, EngineParts, Event, Internal, LiveSession, SessionId};
+use porthmos_transfers::{
+    Direction, TransferSnapshot,
+    feature::{TransferEvent, Transfers},
+    plan::DirectoryPlan,
+    rows::RowKind,
+};
+use porthmos_vfs::{Entry, VfsPath};
+
+use super::{Engine, EngineParts, Event, Internal, LiveSession, Location, SessionId};
 use crate::{
     Paths, Severity,
     config::{bookmarks::Bookmarks, settings::TransferSettings},
@@ -45,7 +56,7 @@ fn engine_with(secrets: Secrets) -> TestEngine {
         local_fs: Arc::new(porthmos_lfs::LocalFs::new(dir.path().to_path_buf())),
         transfers: TransferSettings::default(),
         bookmarks: Bookmarks::default(),
-        tunnels: crate::config::tunnels::Tunnels::default(),
+        features: Vec::new(),
         snippets: crate::config::snippets::Snippets::default(),
         secrets,
         redaction: crate::config::RedactionSettings::default(),
@@ -63,7 +74,7 @@ fn engine_with(secrets: Secrets) -> TestEngine {
         update_timing: crate::update::UpdateTiming::for_settings(&crate::config::UpdateSettings::default()),
         executable: None,
         #[cfg(feature = "update")]
-        identity: crate::update::AppIdentity::new(crate::update::Product::Gui, env!("CARGO_PKG_VERSION")),
+        identity: crate::update::AppIdentity::new(crate::update::GUI, env!("CARGO_PKG_VERSION")),
         publish_interval: std::time::Duration::ZERO,
         persist_interval: std::time::Duration::ZERO,
     };
@@ -91,6 +102,12 @@ pub(crate) fn sample_entry(name: &str) -> ConnectionEntry {
     }
 }
 
+impl Engine {
+    pub(crate) async fn writer_flush(&self) {
+        self.writer.flush().await;
+    }
+}
+
 impl TestEngine {
     pub(crate) fn add_session(&mut self, name: &str) -> (SessionId, FakeFs) {
         let fs = FakeFs::new();
@@ -105,10 +122,18 @@ impl TestEngine {
             LiveSession {
                 name: name.to_string(),
                 entry: sample_entry(name),
-                protocol: Arc::new(porthmos_vfs::testing::FakeProtocol::new(FakeFs::new())),
+                protocol: Arc::new(porthmos_protocol::testing::FakeProtocol::new(FakeFs::new())),
                 fs,
+                exec: None,
             },
         );
+        id
+    }
+
+    /// A session on an empty fake file system whose server takes commands.
+    pub(crate) fn add_exec_session(&mut self, name: &str, exec: Arc<dyn Exec>) -> SessionId {
+        let id = self.add_session_with(name, Arc::new(FakeFs::new()));
+        self.engine.book.sessions.get_mut(&id).expect("just added").exec = Some(exec);
         id
     }
 
@@ -155,20 +180,30 @@ impl TestEngine {
             match tokio::time::timeout(QUIET, self.internal.recv()).await {
                 Ok(Some(done)) => self.engine.handle_internal(done),
                 Err(_)
-                    if (!self.engine.keyring.latest.is_empty() || self.transfers_in_flight())
+                    if (!self.engine.keyring.latest.is_empty()
+                        || self.transfers_in_flight()
+                        || self.removing_moved_folders())
                         && started.elapsed() < LIMIT => {}
                 Ok(None) | Err(_) => break,
             }
         }
     }
 
+    fn removing_moved_folders(&self) -> bool {
+        self.engine.tasks.live_names().contains(&super::REMOVE_MOVED_FOLDERS)
+    }
+
     fn transfers_in_flight(&self) -> bool {
         use crate::transfer::rows::RowState;
-        self.engine
-            .transfers
-            .rows()
-            .iter()
-            .any(|row| matches!(row.state, RowState::Scanning | RowState::Running | RowState::Queued))
+        // a planning scan has no queue row yet, so the rows alone look idle while the scan is still running
+        !self.engine.tx().work.planning.is_empty()
+            || self
+                .engine
+                .tx()
+                .transfers
+                .rows()
+                .iter()
+                .any(|row| matches!(row.state, RowState::Scanning | RowState::Running | RowState::Queued))
     }
 
     pub(crate) fn assert_secret_nowhere(&self, secret: &str, events: &[Event]) {
@@ -198,38 +233,85 @@ impl TestEngine {
     }
 }
 
-#[derive(Clone, Default)]
-struct LogBuffer(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for LogBuffer {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
+/// The transfer calls of the engine's commands, for tests that drive one step, and access to the queue.
+impl Engine {
+    pub(crate) fn tx(&self) -> &Transfers {
+        self.transfer.as_ref().expect("not lent out")
     }
 
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+    pub(crate) fn tx_mut(&mut self) -> &mut Transfers {
+        self.transfer.as_mut().expect("not lent out")
     }
-}
 
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
-    type Writer = LogBuffer;
-
-    fn make_writer(&'a self) -> LogBuffer {
-        self.clone()
+    pub(crate) fn request_publish(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.request_publish(cx))
     }
-}
 
-pub(crate) fn capture_logs(run: impl FnOnce()) -> String {
-    let buffer = LogBuffer::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(buffer.clone())
-        .with_ansi(false)
-        .with_max_level(tracing::Level::TRACE)
-        .finish();
-    tracing::subscriber::with_default(subscriber, run);
-    let bytes = buffer.0.lock().unwrap().clone();
-    String::from_utf8(bytes).unwrap().replace('\\', "/")
+    pub(crate) fn flush_deadline(&self) -> Option<std::time::Instant> {
+        self.tx().flush_deadline()
+    }
+
+    pub(crate) fn cancel_all_work(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.cancel_all_work(cx))
+    }
+
+    pub(crate) fn record_interrupted(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.record_interrupted(cx))
+    }
+
+    pub(crate) fn snapshot(&mut self) -> TransferSnapshot {
+        self.with_transfers(|transfers, cx| transfers.snapshot(cx))
+    }
+
+    pub(crate) fn publish_transfers(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.publish_transfers(cx))
+    }
+
+    pub(crate) fn process_row_changes(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.process_row_changes(cx))
+    }
+
+    pub(crate) fn save_unfinished_transfers(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.save_unfinished_transfers(cx))
+    }
+
+    pub(crate) fn restore_unfinished_transfers(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.restore_unfinished_transfers(cx))
+    }
+
+    pub(crate) fn copy(&mut self, from: Location, entries: Vec<Entry>, to: Location, dest_dir: VfsPath) {
+        self.with_transfers(|transfers, cx| transfers.copy(cx, from, entries, to, dest_dir))
+    }
+
+    pub(crate) fn move_entries(&mut self, from: Location, entries: Vec<Entry>, to: Location, dest_dir: VfsPath) {
+        self.with_transfers(|transfers, cx| transfers.move_entries(cx, from, entries, to, dest_dir))
+    }
+
+    pub(crate) fn handle_transfer_event(&mut self, event: TransferEvent) {
+        self.with_transfers(|transfers, cx| transfers.handle_transfer_event(cx, event))
+    }
+
+    pub(crate) fn review_or_apply_plan(
+        &mut self, batch_id: u64, session_id: u64, direction: Direction, plan: DirectoryPlan,
+    ) {
+        self.with_transfers(|transfers, cx| transfers.review_or_apply_plan(cx, batch_id, session_id, direction, plan))
+    }
+
+    pub(crate) fn retry_row(&mut self, kind: RowKind) {
+        self.with_transfers(|transfers, cx| transfers.retry_row(cx, kind))
+    }
+
+    pub(crate) fn clear_finished_rows(&mut self) {
+        self.with_transfers(|transfers, cx| transfers.clear_finished_rows(cx))
+    }
+
+    pub(crate) fn remove_moved_source(&mut self, id: u64) {
+        self.with_transfers(|transfers, cx| transfers.remove_moved_source(cx, id))
+    }
+
+    pub(crate) fn finish_move_batch(&mut self, batch_id: u64) {
+        self.with_transfers(|transfers, cx| transfers.finish_move_batch(cx, batch_id))
+    }
 }
 
 #[cfg(feature = "update")]
@@ -295,7 +377,9 @@ mod fake_updater {
                 self.saw_cancel.store(true, Ordering::Relaxed);
                 return Err(StageError::Cancelled);
             }
-            self.stages.lock().unwrap().pop_front().unwrap_or(Err(StageError::Download("no answer queued".to_string())))
+            self.stages.lock().unwrap().pop_front().unwrap_or(Err(StageError::Download(
+                porthmos_update::FetchError::Network("no answer queued".to_string()),
+            )))
         }
     }
 }

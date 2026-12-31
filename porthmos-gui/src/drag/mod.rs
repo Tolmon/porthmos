@@ -261,7 +261,7 @@ pub fn decide_drop_in(entries: &[Entry], target: Option<&Target>) -> Result<Comm
 }
 
 fn refusal_within_a_panel(source: &DragSource, target: &Target) -> Refusal {
-    let folders = || source.entries.iter().filter(|entry| entry.is_dir);
+    let folders = || source.entries.iter().filter(|entry| entry.is_dir());
     if folders().any(|entry| entry.path == target.folder) {
         Refusal::ToItself
     } else if folders().any(|entry| target.folder.starts_with(&entry.path)) {

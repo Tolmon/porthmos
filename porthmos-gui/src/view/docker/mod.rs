@@ -179,14 +179,7 @@ pub fn body<'a>(app: &'a App, kind: ResourceKind, palette: &Palette) -> Element<
     let pane = &state.docker;
     match pane.list() {
         None => centered(label(i18n::text("gui.docker.loading"), palette.fg_dim)),
-        Some(Err(message)) => centered(
-            column![
-                wrapped_label(message.clone(), palette.fg_dim).align_x(Alignment::Center),
-                text_button(&tr("Retry"), Some(Message::ContainersRefresh), Look::Primary, palette),
-            ]
-            .spacing(MD)
-            .align_x(Alignment::Center),
-        ),
+        Some(Err(message)) => super::error_state(message.clone(), Some(Message::ContainersRefresh), palette),
         Some(Ok(list)) => {
             let mut split =
                 row![container(table(pane, list, &state.filter, palette)).width(TABLE_SHARE)].height(Length::Fill);

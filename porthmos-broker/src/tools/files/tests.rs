@@ -1,12 +1,13 @@
-use porthmos_audit::Actor;
+use porthmos_ops::{OWNER_ROLE, Subject};
+use porthmos_protocol::testing::Recorded;
 use serde_json::json;
 
 use super::*;
 use crate::quote::shell_quote;
 use crate::tools::testing::{answering_bytes, failure, github_token, output, resolving, run, through_broker};
 
-fn agent() -> Actor {
-    Actor::Agent("diagnostics".to_string())
+fn agent() -> Subject {
+    Subject::agent("diagnostics").with_roles([OWNER_ROLE])
 }
 
 const READ_DEFAULT: &str = "head -c 66561 -- ";
@@ -26,7 +27,7 @@ async fn read_file_withholds_a_path_that_matches_a_rule() {
         assert_eq!(result, Err(ToolError::Withheld), "{path}");
     }
 
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -57,13 +58,13 @@ async fn read_file_withholds_dotdot_and_upper_case_env_and_trailing_slash_varian
     for path in given_paths {
         assert_eq!(run(&ReadFile, &runner, json!({"path": path})).await, Err(ToolError::Withheld), "{path}");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 
     for (given, resolved) in [("link-to-env", "/home/u/.env.local"), ("deploy/key", "/home/u/.ssh/id_rsa")] {
         let runner = resolving(resolved, b"SECRET", &["head"]);
         let result = run(&ReadFile, &runner, json!({"path": given})).await;
         assert_eq!(result, Err(ToolError::Withheld), "{given} -> {resolved}");
-        assert_eq!(runner.calls(), 1, "{given}");
+        assert_eq!(runner.calls().len(), 1, "{given}");
     }
 }
 
@@ -76,7 +77,7 @@ async fn read_file_withholds_a_secret_name_given_with_trailing_slashes() {
         assert!(result.is_err(), "{path}");
     }
 
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -162,9 +163,9 @@ async fn read_file_withholds_non_text_content() {
 #[tokio::test]
 async fn read_file_failures_are_fixed_reasons_without_output() {
     let secret = ["pass", "word=", "hunter2"].concat();
-    let runner = porthmos_vfs::testing::FakeRunner::new();
+    let runner = porthmos_exec::FakeExec::new();
     let leaked = secret.clone();
-    runner.respond_with(move |command| {
+    runner.respond_to_text(move |command| {
         if command.starts_with("p=") {
             Ok(output(Some(0), b"/srv/dir\n", b""))
         } else {
@@ -271,7 +272,7 @@ async fn list_directory_of_the_root_builds_entry_paths_without_a_double_slash() 
 async fn list_directory_withholds_a_dotdot_path_and_quotes_the_resolved_directory() {
     let runner = resolving("/home/u/.ssh/../x", b"", &[]);
     assert_eq!(run(&ListDirectory, &runner, json!({"path": "d"})).await, Err(ToolError::Withheld));
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 
     let runner = resolving("/srv/it's $(id)", b"", &[]);
     run(&ListDirectory, &runner, json!({"path": "-d"})).await.unwrap();
@@ -279,7 +280,7 @@ async fn list_directory_withholds_a_dotdot_path_and_quotes_the_resolved_director
 
     let runner = resolving("/srv/x", b"", &[]);
     assert_eq!(run(&ListDirectory, &runner, json!({"path": "../x"})).await, Err(ToolError::Withheld));
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -293,7 +294,7 @@ async fn list_directory_of_an_ssh_directory_is_allowed_and_marks_the_private_key
         output.text,
         "file\t400\tid_ed25519 [withheld]\nfile\t90\tid_ed25519.pub\nfile\t800\tknown_hosts\nfile\t70\tconfig\nfile\t3\tauthorized_keys\nfile\t9\tid_rsa [withheld]\n"
     );
-    assert_eq!(runner.calls(), 2);
+    assert_eq!(runner.calls().len(), 2);
 }
 
 #[tokio::test]
@@ -310,8 +311,8 @@ async fn list_directory_caps_the_entries_and_says_so() {
 
 #[tokio::test]
 async fn list_directory_failures_are_fixed_reasons() {
-    let runner = porthmos_vfs::testing::FakeRunner::new();
-    runner.respond_with(|command| {
+    let runner = porthmos_exec::FakeExec::new();
+    runner.respond_to_text(|command| {
         if command.starts_with("p=") {
             Ok(output(Some(0), b"/srv/file\n", b""))
         } else {
@@ -374,7 +375,7 @@ async fn unknown_and_hostile_arguments_are_rejected_without_echoing_values() {
             let reason = failure(run(tool, &runner, arguments).await);
             assert_eq!(reason, "the arguments are not valid", "{}", tool.name());
         }
-        assert_eq!(runner.calls(), 0, "{}", tool.name());
+        assert_eq!(runner.calls().len(), 0, "{}", tool.name());
         assert!(tool.preview(&valid).is_ok());
     }
 }
@@ -406,7 +407,7 @@ async fn read_file_rejects_a_path_with_a_trailing_slash_without_running_anything
         assert_eq!(ReadFile.preview(&arguments).unwrap_err(), ArgumentError::Invalid("path".to_string()), "{path}");
         assert_eq!(failure(run(&ReadFile, &runner, arguments).await), "the arguments are not valid", "{path}");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[cfg(unix)]
@@ -468,16 +469,22 @@ async fn a_max_bytes_cut_through_a_token_never_leaves_part_of_it_in_the_result()
 async fn the_owner_gets_the_same_cut_at_max_bytes() {
     let runner = resolving("/srv/a.txt", "a\u{e9}\u{e9}".as_bytes(), &[]);
 
-    let result =
-        through_broker(Actor::User, &*runner, "read_file", json!({"path": "a.txt", "max_bytes": 2})).await.unwrap();
+    let result = through_broker(
+        Subject::user("you").with_roles([OWNER_ROLE]),
+        &*runner,
+        "read_file",
+        json!({"path": "a.txt", "max_bytes": 2}),
+    )
+    .await
+    .unwrap();
 
     assert_eq!((result.text.as_str(), result.truncated, result.redactions), ("a", true, 0));
 }
 
 #[tokio::test]
 async fn comparing_never_reads_a_file_that_holds_secrets() {
-    let runner = porthmos_vfs::testing::FakeRunner::new();
-    let rules = porthmos_redact::PathRules::new(&[]);
+    let runner = porthmos_exec::FakeExec::new();
+    let rules = porthmos_redact::PathRules::default();
     let context = ToolContext { runner: runner.as_ref(), rules: &rules, desk: None };
     let arguments = serde_json::json!({"first": "/etc/hosts", "second": "/root/.ssh/id_ed25519"});
 

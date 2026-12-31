@@ -7,12 +7,13 @@ use porthmos_agent::{Approval, CancelToken, FailureKind, ToolFailure, ToolHost, 
 use porthmos_broker::{
     ApprovedBy, Broker, BrokerError, Call, Consent, ConsentAnswer, ConsentRequest, Desk, Mode, Tier,
 };
+use porthmos_exec::Exec;
 use porthmos_provider::ToolDef;
 use porthmos_redact::PathRules;
-use porthmos_vfs::{CommandRunner, async_trait};
+use porthmos_vfs::async_trait;
 use tokio::sync::oneshot;
 
-use super::record::agent;
+use super::record::agent_subject;
 
 pub(crate) mod sudo;
 
@@ -21,7 +22,7 @@ pub(crate) struct CoreToolHost {
     connection: String,
     tier: Option<Tier>,
     mode: Mode,
-    runner: Arc<dyn CommandRunner>,
+    runner: Arc<dyn Exec>,
     rules: PathRules,
     consent: Arc<dyn Consent>,
     desk: Option<Arc<dyn Desk>>,
@@ -30,7 +31,7 @@ pub(crate) struct CoreToolHost {
 
 impl CoreToolHost {
     pub(crate) fn new(
-        broker: Arc<Broker>, connection: String, tier: Option<Tier>, mode: Mode, runner: Arc<dyn CommandRunner>,
+        broker: Arc<Broker>, connection: String, tier: Option<Tier>, mode: Mode, runner: Arc<dyn Exec>,
         rules: PathRules, consent: Arc<dyn Consent>,
     ) -> Self {
         Self { broker, connection, tier, mode, runner, rules, consent, desk: None, decline_note: Arc::default() }
@@ -102,7 +103,7 @@ impl ToolHost for CoreToolHost {
 
     fn tools(&self) -> Vec<ToolDef> {
         self.broker
-            .describe(&agent(), Some(self.mode))
+            .describe(&agent_subject(), Some(self.mode))
             .into_iter()
             .filter_map(|info| match serde_json::from_str(info.schema) {
                 Ok(schema) => {
@@ -121,7 +122,7 @@ impl ToolHost for CoreToolHost {
     ) -> Result<ToolText, ToolFailure> {
         let (stop, stopped) = oneshot::channel();
         let call = Call {
-            actor: agent(),
+            subject: agent_subject(),
             connection: &self.connection,
             tier: self.tier,
             tool: name,

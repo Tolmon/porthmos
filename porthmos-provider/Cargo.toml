@@ -4,12 +4,14 @@ description = "Model provider trait, message types and secret handling for Porth
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 repository.workspace = true
 
 [features]
 testing = []
 
 [dependencies]
+porthmos-error.workspace = true
 async-trait.workspace = true
 base64 = "0.22"
 futures-util.workspace = true
@@ -17,8 +19,9 @@ getrandom = "0.3"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
 serde.workspace = true
 serde_json.workspace = true
+copilot-sdk = { version = "=2.0.12", default-features = false }
 sha2 = "0.10"
-tokio = { workspace = true, features = ["net", "io-util"] }
+tokio = { workspace = true, features = ["net", "io-util", "process"] }
 zeroize.workspace = true
 
 [dev-dependencies]
@@ -26,4 +29,4 @@ bytes = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-tokio = { workspace = true, features = ["net"] }
+tokio = { workspace = true, features = ["net", "test-util"] }

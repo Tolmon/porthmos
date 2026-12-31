@@ -45,7 +45,10 @@ fn closing_the_window_marks_the_app_as_closing() {
 }
 
 fn entry(folder: &VfsPath, name: &str) -> porthmos_core::Entry {
-    porthmos_core::Entry { name: name.to_string(), path: folder.join(name), ..Default::default() }
+    let mut entry =
+        porthmos_core::Entry::new(folder.join(name), porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0));
+    entry.name = name.to_string();
+    entry
 }
 
 fn connect(harness: &mut Harness, session: u64, name: &str) {
@@ -487,7 +490,9 @@ fn type_text(harness: &mut Harness, text: &str) {
 }
 
 fn folder_entry(folder: &VfsPath, name: &str) -> porthmos_core::Entry {
-    porthmos_core::Entry { is_dir: true, ..entry(folder, name) }
+    let mut entry = entry(folder, name);
+    entry.metadata.kind = porthmos_core::FileKind::Dir;
+    entry
 }
 
 fn fill_local_with(harness: &mut Harness, entries: Vec<porthmos_core::Entry>) {
@@ -4012,7 +4017,11 @@ fn going_back_to_an_ancestor_puts_the_cursor_on_the_folder_toward_where_you_were
 fn going_into_a_folder_does_not_move_the_cursor_anywhere_special() {
     let mut harness = Harness::new();
     let folder = harness.start_folder();
-    let sub = porthmos_core::Entry { is_dir: true, ..entry(&folder, "sub") };
+    let sub = {
+        let mut entry = entry(&folder, "sub");
+        entry.metadata.kind = porthmos_core::FileKind::Dir;
+        entry
+    };
     fill_local_with(&mut harness, vec![entry(&folder, "a"), sub]);
 
     harness.press(Message::PanelDoubleClicked(PanelSide::Local, 2));
@@ -4322,7 +4331,9 @@ fn two_prompts_in_a_row_use_different_request_ids() {
 }
 
 fn entry_with_mode(folder: &VfsPath, name: &str, mode: u32) -> porthmos_core::Entry {
-    porthmos_core::Entry { permissions: Some(mode), ..entry(folder, name) }
+    let mut entry = entry(folder, name);
+    entry.metadata.permissions = Some(mode);
+    entry
 }
 
 fn shift_p(harness: &mut Harness) {
@@ -4511,7 +4522,11 @@ fn the_apply_inside_folders_box_is_off_until_ticked_and_then_sent() {
     let folder = harness.start_folder();
     fill_local_with(
         &mut harness,
-        vec![porthmos_core::Entry { is_dir: true, ..entry_with_mode(&folder, "proj", 0o040755) }],
+        vec![{
+            let mut entry = entry_with_mode(&folder, "proj", 0o040755);
+            entry.metadata.kind = porthmos_core::FileKind::Dir;
+            entry
+        }],
     );
     plain(&mut harness, Named::ArrowDown);
     shift_p(&mut harness);
@@ -4539,7 +4554,11 @@ fn ticking_apply_inside_folders_again_turns_it_off() {
     let folder = harness.start_folder();
     fill_local_with(
         &mut harness,
-        vec![porthmos_core::Entry { is_dir: true, ..entry_with_mode(&folder, "proj", 0o040755) }],
+        vec![{
+            let mut entry = entry_with_mode(&folder, "proj", 0o040755);
+            entry.metadata.kind = porthmos_core::FileKind::Dir;
+            entry
+        }],
     );
     plain(&mut harness, Named::ArrowDown);
     shift_p(&mut harness);
@@ -4649,7 +4668,7 @@ fn a_transfer_that_finishes_while_the_transfers_page_is_open_refreshes_the_histo
     use porthmos_core::transfer::rows::{RowKind, RowState};
 
     let mut harness = Harness::new();
-    harness.press(Message::RailChosen(crate::view::rail::Rail::Activity));
+    harness.press(Message::RailChosen(crate::view::rail::Rail::Transfers));
     feed_rows(&mut harness, vec![queue_row(RowKind::Batch(1), RowState::Running)]);
     harness.sent();
 

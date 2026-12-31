@@ -13,7 +13,15 @@ fn state() -> SearchState {
 fn hit(path: &str) -> Entry {
     let path = VfsPath::new(path);
     let name = path.file_name().unwrap().to_string_lossy().to_string();
-    Entry { name, path, ..Entry::default() }
+    {
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.path = path;
+        entry.name = name;
+        entry
+    }
 }
 
 fn searching() -> SearchState {
@@ -132,7 +140,14 @@ fn a_truncated_search_asks_to_narrow_it() {
 #[test]
 fn result_parent_falls_back_to_the_entry_path() {
     assert_eq!(result_parent(&hit("/data/x/a.txt")), VfsPath::new("/data/x"));
-    let rootless = Entry { path: VfsPath::default(), ..Entry::default() };
+    let rootless = {
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.path = VfsPath::default();
+        entry
+    };
     assert_eq!(result_parent(&rootless), VfsPath::default());
 }
 
@@ -200,7 +215,9 @@ fn previewing() -> SearchState {
 }
 
 fn folder_hit(path: &str) -> Entry {
-    Entry { is_dir: true, ..hit(path) }
+    let mut entry = hit(path);
+    entry.metadata.kind = porthmos_core::FileKind::Dir;
+    entry
 }
 
 #[test]

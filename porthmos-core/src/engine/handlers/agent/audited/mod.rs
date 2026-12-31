@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use futures_util::{StreamExt, stream};
-use porthmos_audit::{Entry, Outcome};
-use porthmos_broker::{AuditSink, SinkError};
+use porthmos_audit::Outcome;
+use porthmos_broker::{AuditSink, Details, SinkError};
 use porthmos_provider::{
     ErrorKind, Locality, ModelInfo, Provider, ProviderError, ProviderId, ProviderKind, TurnEvent, TurnRequest,
     TurnStream, Usage,
@@ -48,17 +48,14 @@ struct Trail {
 
 impl Trail {
     fn write(&self, outcome: Outcome, summary: String) -> Result<(), SinkError> {
-        self.sink.append(Entry {
-            actor: agent(),
-            action: ACTION.to_string(),
-            connection: self.connection.clone(),
-            environment: self.environment.clone(),
-            outcome,
-            summary,
+        let details = Details {
+            connection: &self.connection,
+            environment: &self.environment,
+            summary: &summary,
             duration_ms: u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            output_bytes: 0,
-            redactions: 0,
-        })
+            ..Details::default()
+        };
+        self.sink.append(details.entry(agent(), ACTION, outcome))
     }
 
     fn request(&mut self) -> Result<(), ProviderError> {

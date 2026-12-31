@@ -5,14 +5,11 @@ use crate::shortcuts::Action;
 use crate::testing::Harness;
 
 fn dated(dir: &VfsPath, name: &str, modified: u64) -> Entry {
-    Entry {
-        name: name.to_string(),
-        path: dir.join(name),
-        is_dir: false,
-        size: 1,
-        modified: Some(modified),
-        ..Default::default()
-    }
+    let mut entry =
+        porthmos_core::Entry::new(dir.join(name), porthmos_core::Metadata::new(porthmos_core::FileKind::File, 1));
+    entry.name = name.to_string();
+    entry.metadata.modified = porthmos_core::times::from_unix_seconds(modified);
+    entry
 }
 
 fn both_sides() -> Harness {

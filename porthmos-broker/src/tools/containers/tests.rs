@@ -1,4 +1,5 @@
-use porthmos_audit::Actor;
+use porthmos_ops::{OWNER_ROLE, Subject};
+use porthmos_protocol::testing::Recorded;
 use serde_json::json;
 
 use super::*;
@@ -88,7 +89,7 @@ async fn a_bad_container_name_or_line_count_runs_nothing() {
         assert_eq!(failure(run(&ReadContainerLogs, &runner, refused).await), "the arguments are not valid");
     }
     assert_eq!(failure(run(&ListContainers, &runner, json!({"status": "up"})).await), "the arguments are not valid");
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -102,7 +103,7 @@ async fn no_access_says_docker_needs_sudo() {
 
     let runner = answering_bytes(Some(1), denied.as_bytes(), b"");
     assert_eq!(failure(run(&ReadContainerLogs, &runner, json!({"container": "web"})).await), NEEDS_SUDO);
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[tokio::test]
@@ -131,7 +132,7 @@ async fn secrets_in_container_logs_are_redacted_through_the_broker() {
     let runner = answering(format!("starting with token {token}\n"));
 
     let result = through_broker(
-        Actor::Agent("claude".into()),
+        Subject::agent("claude").with_roles([OWNER_ROLE]),
         runner.as_ref(),
         "read_container_logs",
         json!({"container": "web"}),
@@ -161,7 +162,7 @@ async fn the_log_script_runs_in_a_real_shell_and_reports_errors_from_docker() {
     std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:/usr/bin:/bin", folder.path().display());
     let shell = LocalShell { cwd: None, path: Some(path) };
-    let rules = porthmos_redact::PathRules::new(&[]);
+    let rules = porthmos_redact::PathRules::default();
     let context = ToolContext { runner: &shell, rules: &rules, desk: None };
 
     let output = ReadContainerLogs.call(&context, &json!({"container": "web"})).await.unwrap();

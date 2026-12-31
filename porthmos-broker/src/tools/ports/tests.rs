@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::Recorded;
 use serde_json::json;
 
 use super::*;
@@ -42,7 +43,7 @@ async fn a_port_filter_never_reaches_the_remote_command_and_bad_filters_are_refu
         assert!(GetListeningPorts.preview(&refused).is_err(), "{refused}");
         assert_eq!(failure(run(&GetListeningPorts, &runner, refused).await), "the arguments are not valid");
     }
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[tokio::test]

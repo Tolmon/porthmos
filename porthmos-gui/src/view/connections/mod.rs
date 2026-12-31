@@ -24,6 +24,15 @@ const HEADER_BUTTON: f32 = 24.0;
 const LIST_WIDTH: f32 = 236.0;
 const FORM_PAGE_WIDTH: f32 = 560.0;
 const REVIEW_PAGE_WIDTH: f32 = 860.0;
+/// The narrowest page that stands beside the list without cutting its text.
+const DETAILS_MIN_WIDTH: f32 = 300.0;
+const LIST_PORTION: u16 = 2;
+const PAGE_PORTION: u16 = 3;
+
+/// Whether the list stands above the page instead of beside it.
+pub fn stacks(workspace_width: f32) -> bool {
+    workspace_width < LIST_WIDTH + DETAILS_MIN_WIDTH
+}
 
 pub fn group_text(name: &str, count: usize) -> String {
     format!("{name} ({count})")
@@ -160,7 +169,13 @@ fn side(app: &App) -> Element<'_, Message> {
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
-    let list = container(side(app)).width(Length::Fixed(LIST_WIDTH)).height(Length::Fill).clip(true);
+    let list = container(side(app)).clip(true);
+    if stacks(app.frame().workspace.width) {
+        let list = list.width(Length::Fill).height(Length::FillPortion(LIST_PORTION));
+        let page = container(page(app)).height(Length::FillPortion(PAGE_PORTION));
+        return column![list, hairline_across(app.palette()), page].into();
+    }
+    let list = list.width(Length::Fixed(LIST_WIDTH)).height(Length::Fill);
     row![list, super::hairline_down(app.palette()), page(app)].into()
 }
 

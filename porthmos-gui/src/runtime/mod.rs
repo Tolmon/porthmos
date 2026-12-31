@@ -8,7 +8,7 @@ use anyhow::Result;
 use iced::Subscription;
 use iced::futures::StreamExt;
 use iced::futures::stream::unfold;
-use porthmos_core::{Core, CoreHandle, Environment, Event, Paths, UpdateMode, VfsPath, config, from_os_path};
+use porthmos_core::{Core, CoreHandle, Environment, Event, Paths, UpdateMode, VfsPath, from_os_path};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::settings_view::{GuiSettings, StartFolder, interface_from_frontend};
@@ -50,7 +50,7 @@ pub struct Started {
 }
 
 pub fn update_mode_on_exit(paths: &Paths, started_with: UpdateMode) -> UpdateMode {
-    match config::load(paths) {
+    match porthmos_feature_settings::config::load(paths) {
         Ok((settings, warnings)) if warnings.is_empty() => settings.update.mode,
         _ => started_with,
     }
@@ -71,14 +71,14 @@ pub fn local_start(
 
 pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     paths.migrate_legacy_config();
-    let (settings, config_warnings) = config::load(&paths)?;
+    let (settings, config_warnings) = porthmos_feature_settings::config::load(&paths)?;
     porthmos_core::i18n::use_language(settings.language.as_deref());
     let (theme, mut theme_warnings) = ThemeSettings::from_frontend(&settings.frontend);
-    let (scheme, scheme_warnings) = porthmos_core::theme::file::load(&paths, theme.accent);
+    let (scheme, scheme_warnings) = porthmos_feature_settings::theme::file::load(&paths, theme.accent);
     theme_warnings.extend(scheme_warnings);
     let config_accent = theme.accent;
     let theme = theme.with_scheme(scheme);
-    let (shortcuts, key_warnings) = Shortcuts::from_frontend(&settings.frontend);
+    let (shortcuts, key_warnings) = Shortcuts::from_frontend(&settings.frontend, &crate::features::Features::actions());
     let (text_size, row_density, mut interface_warnings) = interface_from_frontend(&settings.frontend);
     let (date_format, date_warning) = crate::settings_view::date_format_from_frontend(&settings.frontend);
     let (start_folder, start_warning) = crate::settings_view::start_folder_from_frontend(&settings.frontend);
@@ -106,9 +106,10 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
         search_max_results: settings.search.max_results,
         reopen: settings.startup.reopen,
         reconnect: settings.connection.reconnect,
+        lock: settings.lock,
         refresh: settings.refresh,
         logs: settings.logs,
-        theme_base: porthmos_core::theme::file::read_base(&paths.theme_file()),
+        theme_base: porthmos_feature_settings::theme::file::read_base(&paths.theme_file()),
         language: settings.language.clone(),
         agent_provider: settings.agent.provider.clone(),
         agent_model: settings.agent.model.clone(),
@@ -122,7 +123,15 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     warnings.extend(theme_warnings);
     warnings.extend(key_warnings);
     warnings.extend(interface_warnings);
+    let (tunnels, tunnel_warnings) = porthmos_feature_tunnels::TunnelsFeature::load(&paths)?;
+    warnings.extend(tunnel_warnings.into_iter().map(|warning| warning.0));
+    let authority = porthmos_feature_ca::CaFeature::new(&paths);
     let (core, receiver) = Core::builder()
+        .feature(Box::new(authority))
+        .feature(Box::<porthmos_feature_plans::PlansFeature>::default())
+        .feature(Box::<porthmos_feature_resources::ResourcesFeature>::default())
+        .feature(Box::new(tunnels))
+        .feature(Box::new(porthmos_feature_terminal::TerminalFeature))
         .paths(paths)
         .environment(env)
         .settings(settings)

@@ -1,11 +1,12 @@
+use porthmos_exec::FakeExec;
+use porthmos_protocol::testing::{Recorded, exec_error};
 use porthmos_redact::PathRules;
-use porthmos_vfs::testing::FakeRunner;
 
 use super::*;
 use crate::tools::testing::{answering_bytes, failing, output, resolving};
 
-async fn resolve(runner: &FakeRunner, path: &str) -> Result<Resolved, ToolError> {
-    let rules = PathRules::new(&[]);
+async fn resolve(runner: &FakeExec, path: &str) -> Result<Resolved, ToolError> {
+    let rules = PathRules::default();
     let context = ToolContext { runner, rules: &rules, desk: None };
     read_resolved(&context, path, |quoted| format!("cat -- {quoted}")).await
 }
@@ -53,7 +54,7 @@ async fn a_given_path_that_matches_a_rule_runs_nothing() {
 
     assert_eq!(resolve(&runner, "/home/u/.env").await.err(), Some(ToolError::Withheld));
 
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -62,7 +63,7 @@ async fn a_resolved_path_that_matches_a_rule_stops_before_phase_two() {
 
     assert_eq!(resolve(&runner, "notes.txt").await.err(), Some(ToolError::Withheld));
 
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[tokio::test]
@@ -81,7 +82,7 @@ async fn phase_one_failures_are_fixed_reasons() {
         let reason = reason(resolve(&runner, "x").await);
 
         assert_eq!(reason, "the path could not be resolved", "{status:?} {stdout:?}");
-        assert_eq!(runner.calls(), 1);
+        assert_eq!(runner.calls().len(), 1);
     }
 }
 
@@ -91,7 +92,7 @@ async fn non_text_phase_one_output_is_withheld() {
         let runner = answering_bytes(Some(0), stdout, b"");
 
         assert_eq!(resolve(&runner, "x").await.err(), Some(ToolError::Withheld));
-        assert_eq!(runner.calls(), 1);
+        assert_eq!(runner.calls().len(), 1);
     }
 }
 
@@ -99,15 +100,12 @@ async fn non_text_phase_one_output_is_withheld() {
 async fn a_runner_error_in_either_phase_is_a_fixed_reason() {
     assert_eq!(reason(resolve(&failing(), "x").await), "the command could not be run");
 
-    let runner = FakeRunner::new();
-    runner.respond_with(|command| {
+    let runner = FakeExec::new();
+    runner.respond_to_text(|command| {
         if command.starts_with("p=") {
             Ok(output(Some(0), b"/srv/x\n", b""))
         } else {
-            Err(porthmos_vfs::ProtocolError::new(
-                porthmos_vfs::ErrorKind::Other,
-                anyhow::anyhow!("connection reset by peer"),
-            ))
+            Err(exec_error("connection reset by peer"))
         }
     });
     let failure = reason(resolve(&runner, "x").await);
@@ -121,7 +119,7 @@ async fn a_hanging_phase_one_times_out() {
     runner.hang();
 
     assert_eq!(reason(resolve(&runner, "x").await), "the command timed out");
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[test]
@@ -139,7 +137,7 @@ mod real_shell {
     use std::os::unix::fs::symlink;
     use std::path::Path;
 
-    use porthmos_vfs::CommandRunner;
+    use porthmos_exec::Exec;
 
     use super::*;
     use crate::tools::testing::{LocalShell, with_shims, without_readlink};
@@ -158,7 +156,7 @@ mod real_shell {
 
     #[tokio::test]
     async fn the_real_phase_one_script_never_yields_a_symlink_or_an_unwithheld_secret() {
-        let rules = PathRules::new(&[]);
+        let rules = PathRules::default();
         for fallback_only in [false, true] {
             let directory = tempfile::tempdir().unwrap();
             let root = directory.path().canonicalize().unwrap();
@@ -185,7 +183,10 @@ mod real_shell {
                 "./-dash",
             ];
             for given in given_paths {
-                let found = shell.run_with_input("sh -s", resolve_script(given).as_bytes()).await.unwrap();
+                let found = shell
+                    .run_with_input(&porthmos_exec::Command::shell("sh -s"), resolve_script(given).as_bytes())
+                    .await
+                    .unwrap();
                 let label = format!("{given:?} fallback_only={fallback_only}");
                 assert!(!String::from_utf8_lossy(&found.stdout).contains(SECRET), "{label}");
                 if found.status != Some(0) {
@@ -201,7 +202,10 @@ mod real_shell {
                 }
             }
             for (given, name) in [("nl\nname", "nl\nname"), ("-dash", "-dash"), ("./-dash", "-dash"), ("sub", "sub")] {
-                let found = shell.run_with_input("sh -s", resolve_script(given).as_bytes()).await.unwrap();
+                let found = shell
+                    .run_with_input(&porthmos_exec::Command::shell("sh -s"), resolve_script(given).as_bytes())
+                    .await
+                    .unwrap();
                 assert_eq!(found.status, Some(0), "{given:?} fallback_only={fallback_only}");
                 let expected = format!("{}/{name}\n", root.display());
                 assert_eq!(
@@ -219,7 +223,10 @@ mod real_shell {
         symlink("missing", root.join("dangling")).unwrap();
         let path = with_shims(&root, shims);
         let shell = LocalShell { cwd: Some(root), path: Some(path) };
-        let found = shell.run_with_input("sh -s", resolve_script("dangling").as_bytes()).await.unwrap();
+        let found = shell
+            .run_with_input(&porthmos_exec::Command::shell("sh -s"), resolve_script("dangling").as_bytes())
+            .await
+            .unwrap();
         (found.status, String::from_utf8(found.stdout).unwrap())
     }
 
@@ -252,7 +259,7 @@ mod real_shell {
         let shell = LocalShell { cwd: None, path: None };
 
         for given in ["link", "link/", "link//"] {
-            let rules = PathRules::new(&[]);
+            let rules = PathRules::default();
             let context = ToolContext { runner: &shell, rules: &rules, desk: None };
             let path = format!("{}/{given}", root.display());
             let result = read_resolved(&context, &path, |quoted| format!("cat -- {quoted}")).await;

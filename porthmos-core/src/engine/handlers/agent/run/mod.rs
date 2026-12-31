@@ -7,18 +7,19 @@ use std::{
 
 use porthmos_agent::{Agent, AgentConfig, AgentEvent, FinishReason, RunHandle};
 use porthmos_broker::{ConsentAnswer, Desk, Mode, Tier};
+use porthmos_exec::Exec;
 use porthmos_provider::{
     ChatGptAccount, ChatGptEndpoints, Endpoint, ErrorKind, Locality, ProviderError, ProviderId, ProviderKind,
     Registration, RegistrationStore, SignInError,
 };
 use porthmos_redact::{PathRules, redact_prose, redact_text};
-use porthmos_vfs::CommandRunner;
 use tokio::sync::{
     mpsc::{self, UnboundedSender},
     oneshot,
 };
 
 use super::approval::{Approver, Body, CARD_EXPIRY, Cards, Question};
+use super::copilot::CopilotRun;
 use super::providers::{
     KeyedProvider, LocalityOf, Prepared, ProviderMaker, account, fit_to_context, key_for, missing_key, no_address,
     prepare, read_key, real_locality, real_provider,
@@ -33,7 +34,7 @@ use crate::{
     Location, Message, Severity,
     config::MIN_CONTEXT_WINDOW,
     conversations::Destination,
-    engine::{AgentId, CardAnswer, CardId, Engine, Event, Internal, SessionId, SignInUrl, report::Reporter},
+    engine::{AgentId, CardAnswer, CardId, Engine, Event, Internal, Reporter, SessionId, SignInUrl},
     i18n,
     secrets::Secrets,
     tasks::Scope,
@@ -74,11 +75,19 @@ pub(crate) struct AgentRun {
     pub(super) locality: LocalityOf,
     pub(super) make: ProviderMaker,
     pub(super) chatgpt: Option<Arc<ChatGptAccount>>,
+    pub(in crate::engine::handlers::agent) copilot: CopilotRun,
     signing_in: Option<oneshot::Sender<()>>,
 }
 
 impl AgentRun {
-    pub(crate) fn new(secrets: Secrets, reporter: Reporter) -> Self {
+    pub(crate) fn forget_transcripts(&self) -> impl Future<Output = ()> + use<> {
+        let hub = self.copilot.hub.clone();
+        async move { hub.forget_transcripts().await }
+    }
+
+    pub(crate) fn new(secrets: Secrets, reporter: Reporter, state_dir: &std::path::Path) -> Self {
+        let copilot = CopilotRun::new(state_dir);
+        let hub = copilot.hub.clone();
         let chatgpt = chatgpt_account(ChatGptEndpoints::default(), KeyringSignIn { secrets, reporter });
         let tokens = chatgpt.clone();
         Self {
@@ -87,7 +96,11 @@ impl AgentRun {
             provider_epoch: 0,
             last_card: 0,
             locality: Arc::new(real_locality),
-            make: Arc::new(move |kind, endpoint, key| real_provider(kind, endpoint, key, tokens.clone())),
+            make: Arc::new(move |kind, endpoint, key| match kind {
+                ProviderKind::Copilot => hub.provider(key),
+                _ => real_provider(kind, endpoint, key, tokens.clone()),
+            }),
+            copilot,
             chatgpt,
             signing_in: None,
         }
@@ -165,7 +178,7 @@ struct Plan {
     connection: String,
     tier: Option<Tier>,
     mode: Mode,
-    runner: Arc<dyn CommandRunner>,
+    runner: Arc<dyn Exec>,
     rules: PathRules,
     config: AgentConfig,
     local_only: bool,
@@ -237,6 +250,10 @@ pub(super) fn failure_text(provider: ProviderKind, error: &ProviderError) -> Str
         ErrorKind::Auth if provider == ProviderKind::ChatGpt => {
             i18n::text_with("agent.chatgpt_auth_failed", &[("reason", &reason)])
         }
+        ErrorKind::Auth if provider == ProviderKind::Copilot => {
+            i18n::text_with("agent.copilot_auth_failed", &[("reason", &reason)])
+        }
+        ErrorKind::UsageLimit if provider == ProviderKind::Copilot => i18n::text("agent.copilot_usage_limit"),
         ErrorKind::Auth => i18n::text_with("agent.auth_failed", &[("reason", &reason)]),
         ErrorKind::RateLimited { .. } => i18n::text("agent.rate_limited"),
         ErrorKind::UsageLimit => i18n::text("agent.usage_limit"),
@@ -328,7 +345,7 @@ impl Engine {
             }
         }
         let live = self.book.sessions.get(&session).ok_or_else(|| refused("agent.not_connected"))?;
-        let runner = live.fs.runner().ok_or_else(|| refused("agent.no_runner"))?;
+        let runner = live.exec.clone().ok_or_else(|| refused("agent.no_runner"))?;
         let connection = live.name.clone();
         let local_only = self.local_model_only(&connection);
         let (provider, chosen_model) = match model {
@@ -577,6 +594,8 @@ impl Engine {
         if ended {
             bound.settle();
         }
+        let rejected = matches!(&event, AgentEvent::Failed(error) if error.kind == ErrorKind::Auth)
+            && bound.provider.kind() == ProviderKind::Copilot;
         let event = match event {
             AgentEvent::Failed(error) => {
                 Event::AgentFailed { agent, message: failure_text(bound.provider.kind(), &error).into() }
@@ -587,6 +606,9 @@ impl Engine {
             self.keep_agent(agent);
         }
         self.emit(event);
+        if rejected {
+            self.copilot_sign_out(false);
+        }
         if let Some(session) = relist {
             self.emit(Event::LocationChanged { location: Location::Session(session) });
         }
@@ -714,7 +736,10 @@ impl Engine {
             *bound.decline_note.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason);
         }
         // Placed before the answer goes out, because the command may start the moment it does.
-        let given = sudo_password.filter(|password| answer != CardAnswer::Decline && !password.as_str().is_empty());
+        let given = sudo_password
+            .filter(|password| answer != CardAnswer::Decline && !password.as_str().is_empty())
+            .zip(bound.cards.command(card))
+            .map(|(password, command)| super::host::sudo::Approved { command, password });
         let place = |value| *bound.sudo_password.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = value;
         place(given);
         let Some(remember) = bound.cards.answer(card, answer) else {

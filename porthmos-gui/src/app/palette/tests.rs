@@ -53,11 +53,19 @@ fn profile(name: &str) -> ConnectionEntry {
 }
 
 fn file(folder: &VfsPath, name: &str) -> Entry {
-    Entry { name: name.to_string(), path: folder.join(name), ..Entry::default() }
+    let mut entry = porthmos_core::Entry::new(
+        porthmos_core::VfsPath::default(),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.path = folder.join(name);
+    entry.name = name.to_string();
+    entry
 }
 
 fn folder(parent: &VfsPath, name: &str) -> Entry {
-    Entry { is_dir: true, ..file(parent, name) }
+    let mut entry = file(parent, name);
+    entry.metadata.kind = porthmos_core::FileKind::Dir;
+    entry
 }
 
 fn list_local(harness: &mut Harness, entries: Vec<Entry>) {
@@ -606,9 +614,9 @@ fn the_palette_lists_show_ports() {
     let mut harness = Harness::new();
     open(&mut harness);
 
-    typed(&mut harness, "show ports");
+    typed(&mut harness, "go to ports");
 
-    assert_eq!(labels(&harness).first().map(String::as_str), Some("Show ports"));
+    assert_eq!(labels(&harness).first().map(String::as_str), Some("Go to Ports"));
 }
 
 #[test]
@@ -616,9 +624,9 @@ fn the_palette_lists_show_logs() {
     let mut harness = Harness::new();
     open(&mut harness);
 
-    typed(&mut harness, "show logs");
+    typed(&mut harness, "go to logs");
 
-    assert_eq!(labels(&harness).first().map(String::as_str), Some("Show logs"));
+    assert_eq!(labels(&harness).first().map(String::as_str), Some("Go to Logs"));
 }
 
 #[test]
@@ -674,8 +682,8 @@ fn outside_files_the_palette_offers_no_file_command_and_a_file_result_goes_to_fi
 
     open(&mut harness);
     let offered = labels(&harness);
-    assert!(!offered.contains(&Action::Refresh.title()), "{offered:?}");
-    assert!(offered.contains(&Action::Search.title()), "{offered:?}");
+    assert!(!offered.contains(&Action::Refresh.title(&crate::features::Features::actions())), "{offered:?}");
+    assert!(offered.contains(&Action::Search.title(&crate::features::Features::actions())), "{offered:?}");
 
     typed(&mut harness, "#notes");
     named(&mut harness, Named::Enter);

@@ -1,0 +1,26 @@
+[package]
+name = "porthmos-server-tools"
+description = "The UI-free logic behind Porthmos's server tools: monitor, ports, services, checks, containers and logs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+porthmos-exec.workspace = true
+porthmos-i18n.workspace = true
+porthmos-kernel.workspace = true
+porthmos-monitor.workspace = true
+porthmos-protocol.workspace = true
+porthmos-vfs.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+porthmos-error.workspace = true
+tempfile.workspace = true
+porthmos-kernel = { workspace = true, features = ["testing"] }
+porthmos-protocol = { workspace = true, features = ["testing"] }
+porthmos-vfs = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }
+tracing.workspace = true

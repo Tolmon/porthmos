@@ -18,6 +18,34 @@ is the one that asks for the latest version, and it carries just
 A copy owned by a package manager (a system package, Homebrew, `cargo install`)
 is never replaced; the badge then reads `↑ 2026.6.0 available`.
 
+The installers record how they installed Porthmos in a `porthmos-gui.origin`
+file beside the program (`installer`), and Settings > Updates shows it. A package
+ships that file with `package` in it, which makes Porthmos leave updating to the
+package manager wherever the program is. A copy without the file is portable.
+
+### Linux packages
+
+The `.deb` and `.rpm` packages install the program in `/usr/lib/porthmos`, link it
+from `/usr/bin` and add a menu entry. Each release page carries them, with a
+signed `SHA256SUMS` file for
+[verifying a download](#verifying-a-download). There is no package repository yet,
+so a newer version is installed by hand with the same command:
+
+```sh
+sudo apt install ./porthmos-gui_<version>_amd64.deb   # Debian, Ubuntu
+sudo dnf install ./porthmos-gui-<version>-1.x86_64.rpm   # Fedora
+```
+
+They need glibc 2.35 or newer (Debian 12, Ubuntu 22.04, current Fedora). A copy
+that `install.sh` put in your home folder comes first on `PATH` and in the
+applications menu; remove it with `uninstall.sh` when you switch to a package.
+
+To build them from a release build, with `dpkg-deb` and `rpmbuild` installed:
+
+```sh
+scripts/release/linux-packages.sh target/release/porthmos-gui <version> x86_64 dist
+```
+
 Set `mode` in the `[update]` table of `config.toml`: `"auto"` (the default),
 `"notify"` (show the badge, download and install nothing) or `"off"` (never
 check). `interval_hours` sets how often it checks. "Check for updates" in the
@@ -32,6 +60,44 @@ The program is not code-signed, so macOS Gatekeeper and Windows SmartScreen may
 warn the first time you run a downloaded copy, and for the Windows installer.
 The installer is only for the first install: updates download the program
 archive, never the installer, and replace the installed program in place.
+
+## Verifying a download
+
+Each release carries `SHA256SUMS` and its Ed25519 signature `SHA256SUMS.sig`.
+The public key is [`scripts/release/checksums.pub`](../../scripts/release/checksums.pub)
+in the repository; take it from there, not from the place you downloaded from.
+It is not the key the app uses for updates. Releases published before the key
+was added have no signature.
+
+Download your file, `SHA256SUMS`, `SHA256SUMS.sig` and `checksums.pub` into one
+folder, then run (needs OpenSSL 3; the `openssl` that comes with macOS is not
+enough):
+
+```sh
+printf -- '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA%s\n-----END PUBLIC KEY-----\n' "$(cat checksums.pub)" > checksums.pem
+base64 -d SHA256SUMS.sig > SHA256SUMS.sig.bin
+openssl pkeyutl -verify -pubin -inkey checksums.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig.bin &&
+  sha256sum -c --ignore-missing SHA256SUMS
+```
+
+It must print `Signature Verified Successfully` and then `OK` for your file. If
+either is missing, do not install the file.
+
+### Signing the checksums (maintainers)
+
+The release job signs with two secrets of the `Tolmon` organization, and fails,
+publishing nothing, if one is missing or does not match its public key:
+
+| Secret | Signs | Repositories | Public key |
+| --- | --- | --- | --- |
+| `PORTHMOS_SIGNING_KEY` | the update manifest | porthmos, porthmos-node | `TRUSTED_PUBLIC_KEYS` in `porthmos-core` and `porthmos-release` |
+| `PORTHMOS_CHECKSUMS_KEY` | `SHA256SUMS` | porthmos | `scripts/release/checksums.pub` |
+
+To replace a key, run `scripts/release/porthmos-release.sh keygen` on a machine
+you trust, keep an offline backup of the private key, then run
+`gh secret set <name> --org Tolmon --visibility selected --repos <repositories>`
+and commit the public key. Installed apps only update to releases signed with a
+key they already trust.
 
 ## Release channels
 

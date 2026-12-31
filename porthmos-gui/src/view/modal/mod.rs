@@ -1,7 +1,7 @@
 use crate::view::spacing::{LG, MD, SM};
 use porthmos_core::Caution;
-use porthmos_ui::SANS;
 use porthmos_ui::elevation::{Level, floating};
+use porthmos_ui::{SANS, SANS_SEMIBOLD};
 mod conflict;
 mod edit_diff;
 mod health;
@@ -14,15 +14,14 @@ mod services;
 mod snippet_form;
 mod snippet_run;
 mod sync_options;
-mod tunnel_form;
 
 use crate::view::radius;
-use iced::widget::{checkbox, column, container, row, stack, text, text_input};
+use iced::widget::{checkbox, column, container, row, scrollable, stack, text, text_input};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::label as tr;
 
 use super::button::{Look, text_button};
-use super::{bold_label, label, wrapped_label};
+use super::{label, wrapped_label};
 use crate::app::{App, Message};
 use crate::dialogs::{Dialog, Typed};
 use crate::editing::waiting_notice;
@@ -36,9 +35,11 @@ use porthmos_core::permissions::{mode_text, symbolic};
 const DIALOG_WIDTH: f32 = 440.0;
 const CONFLICT_WIDTH: f32 = 720.0;
 const DIFF_WIDTH: f32 = 860.0;
-const TUNNEL_WIDTH: f32 = 560.0;
 const SNIPPET_WIDTH: f32 = 600.0;
 const NAME_CELLS: usize = 60;
+/// The most height a dialog takes besides its body: both paddings, both gaps, a two-line title and two rows of
+/// buttons.
+const DIALOG_CHROME: f32 = 4.0 * LG + 2.0 * MD + 108.0;
 
 pub(super) fn button<'a>(title: &str, message: Message, palette: &Palette) -> Element<'a, Message> {
     text_button(title, Some(message), Look::Normal, palette)
@@ -66,7 +67,12 @@ fn disconnect_text(name: &str, tunnels: usize, terminals: usize, transfers: usiz
 }
 
 pub(super) fn body_text<'a>(content: String, palette: &Palette) -> Element<'a, Message> {
-    text(content).size(porthmos_ui::text::BODY).font(SANS).color(palette.fg).into()
+    text(content)
+        .size(porthmos_ui::text::BODY)
+        .font(SANS)
+        .color(palette.fg)
+        .wrapping(text::Wrapping::WordOrGlyph)
+        .into()
 }
 
 fn mono_box<'a>(content: String, palette: &Palette) -> Element<'a, Message> {
@@ -103,7 +109,7 @@ fn name_input<'a>(value: &str, palette: &Palette) -> Element<'a, Message> {
 fn name_prompt<'a>(value: &str, error: &Option<String>, palette: &Palette) -> Element<'a, Message> {
     let mut content = column![name_input(value, palette)].spacing(SM);
     if let Some(error) = error {
-        content = content.push(label(error.clone(), palette.err));
+        content = content.push(wrapped_label(error.clone(), palette.err));
     }
     content.into()
 }
@@ -178,6 +184,7 @@ fn permissions_grid<'a>(mode: u32, palette: &Palette) -> Element<'a, Message> {
 fn buttons<'a>(accept: &str, decline: &str, palette: &Palette) -> Element<'a, Message> {
     row![primary_button(accept, Message::ModalAccepted, palette), button(decline, Message::ModalDeclined, palette)]
         .spacing(SM)
+        .wrap()
         .into()
 }
 
@@ -187,6 +194,7 @@ fn cautious_buttons<'a>(accept: &str, decline: &str, palette: &Palette) -> Eleme
         primary_button(decline, Message::ModalDeclined, palette)
     ]
     .spacing(SM)
+    .wrap()
     .into()
 }
 
@@ -209,6 +217,7 @@ fn conflict_content<'a>(diff: &DiffPane, palette: &Palette) -> Element<'a, Messa
             body_text(conflict_explanation(), palette),
         ]
         .spacing(SM)
+        .wrap()
         .into(),
         DiffPane::Idle | DiffPane::Comparing => body_text(conflict_explanation(), palette),
     }
@@ -220,16 +229,18 @@ fn conflict_buttons<'a>(diff: &DiffPane, palette: &Palette) -> Element<'a, Messa
     let cancel = button(&tr("Cancel"), Message::EditAnswered(EditChoice::Cancel), palette);
     match diff {
         DiffPane::Ready(_) => {
-            row![overwrite, keep, cancel, button(&tr("Back"), Message::EditDiffBack, palette)].spacing(SM).into()
+            row![overwrite, keep, cancel, button(&tr("Back"), Message::EditDiffBack, palette)].spacing(SM).wrap().into()
         }
         DiffPane::Comparing => {
             row![text_button(&tr("Comparing\u{2026}"), None, Look::Normal, palette), overwrite, keep, cancel]
                 .spacing(SM)
+                .wrap()
                 .into()
         }
         DiffPane::Idle | DiffPane::Failed(_) => {
             row![button(&tr("Show differences"), Message::EditShowDiff, palette), overwrite, keep, cancel]
                 .spacing(SM)
+                .wrap()
                 .into()
         }
     }
@@ -245,6 +256,15 @@ pub fn vertical_place(modal: Option<&Modal>) -> alignment::Vertical {
 pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
     let palette = app.palette();
     let (title, content, buttons) = match app.modal()? {
+        Modal::Feature(inner) => {
+            let content = app.features().modal(inner, palette)?;
+            let buttons = if content.cautious {
+                cautious_buttons(&content.accept, &content.cancel, palette)
+            } else {
+                buttons(&content.accept, &content.cancel, palette)
+            };
+            (content.title, content.body.map(Message::Feature), buttons)
+        }
         Modal::Question(Dialog::Confirm { title, body, fingerprint, .. }) => (
             title.clone(),
             column![body_text(body.clone(), palette), mono_box(fingerprint.clone(), palette)].spacing(SM).into(),
@@ -321,7 +341,7 @@ pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
         ),
         Modal::Permissions { mode, entries, recursive, .. } => (
             permissions_title(entries),
-            permissions_body(*mode, *recursive, entries.iter().any(|entry| entry.is_dir), palette),
+            permissions_body(*mode, *recursive, entries.iter().any(|entry| entry.is_dir()), palette),
             buttons(&tr("Apply"), &tr("Cancel"), palette),
         ),
         Modal::Properties { pane, .. } => {
@@ -346,6 +366,7 @@ pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
                         button(&tr("Discard"), Message::EditAnswered(EditChoice::Cancel), palette),
                     ]
                     .spacing(SM)
+                    .wrap()
                     .into(),
                 ),
                 EditQuestionKind::Conflict => (title, conflict_content(diff, palette), conflict_buttons(diff, palette)),
@@ -385,11 +406,6 @@ pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
         Modal::ConfirmSyncDelete { message, .. } => {
             (tr("Delete"), body_text(message.clone(), palette), cautious_buttons(&tr("Delete"), &tr("Cancel"), palette))
         }
-        Modal::Tunnel { draft, connections, errors } => (
-            tunnel_form::title(draft),
-            tunnel_form::body(draft, connections, errors, palette),
-            buttons(&tunnel_form::accept_title(draft), &tr("Cancel"), palette),
-        ),
         Modal::Snippet { draft, problem } => (
             snippet_form::title(draft),
             snippet_form::body(draft, *problem, palette),
@@ -459,28 +475,6 @@ pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
             ),
             cautious_buttons(&tr("Delete"), &tr("Cancel"), palette),
         ),
-        Modal::ConfirmRestartTunnel { key } => (
-            tr("Restart tunnel?"),
-            body_text(
-                porthmos_core::i18n::text_with(
-                    "gui.tunnels.restart_question",
-                    &[("name", &fit(&printable(&key.name), NAME_CELLS))],
-                ),
-                palette,
-            ),
-            buttons(&tr("Restart now"), &tr("Later"), palette),
-        ),
-        Modal::ConfirmDeleteTunnel { key } => (
-            tr("Delete tunnel"),
-            body_text(
-                porthmos_core::i18n::text_with(
-                    "gui.tunnels.delete_question",
-                    &[("name", &fit(&printable(&key.name), NAME_CELLS))],
-                ),
-                palette,
-            ),
-            cautious_buttons(&tr("Delete"), &tr("Cancel"), palette),
-        ),
         Modal::ConfirmSignal { name, pid, signal, .. } => (
             health::signal_title(*signal),
             body_text(health::signal_question(*signal, name, *pid), palette),
@@ -533,14 +527,29 @@ pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
         Some(Modal::Conflict { .. }) => CONFLICT_WIDTH,
         Some(Modal::EditQuestion { diff, .. }) => question_width(diff),
         Some(Modal::Properties { .. }) => properties::WIDTH,
-        Some(Modal::Tunnel { .. }) => TUNNEL_WIDTH,
-        Some(Modal::Snippet { .. } | Modal::SnippetRun(_) | Modal::KeyGenerate { .. } | Modal::KeyImport { .. }) => {
-            SNIPPET_WIDTH
+        Some(Modal::Feature(inner)) => {
+            app.features().modal(inner, palette).map_or(DIALOG_WIDTH, |content| content.width)
         }
+        // Synchronize: a choice button is one line high, so its longest words need the room.
+        Some(
+            Modal::Snippet { .. }
+            | Modal::SnippetRun(_)
+            | Modal::KeyGenerate { .. }
+            | Modal::KeyImport { .. }
+            | Modal::SyncOptions { .. },
+        ) => SNIPPET_WIDTH,
         _ => DIALOG_WIDTH,
     };
     let frame = floating(Level::Modal, radius::FLOATING, palette);
-    let body = column![bold_label(title, palette.fg_bright), content, buttons].spacing(MD);
+    // A long body scrolls in a low window; the buttons stay below it.
+    let scrolling = scrollable(content)
+        .id(App::dialog_body_id())
+        .width(Length::Fill)
+        .spacing(SM)
+        .style(crate::view::scroll::style(palette));
+    let content = container(scrolling).max_height((app.window_size().height - DIALOG_CHROME).max(0.0));
+    let title = wrapped_label(title, palette.fg_bright).font(SANS_SEMIBOLD);
+    let body = column![title, content, buttons].spacing(MD);
     let boxed = container(body).padding(LG).width(Length::Fill).max_width(width).style(move |_| frame);
     let backdrop = crate::view::scrim(palette);
     let placed = container(boxed)
@@ -563,6 +572,7 @@ pub fn production_paste_question(server: &str, why: Caution, text: &str) -> Stri
         Caution::Overwrites => "gui.terminal.paste_why.overwrites",
         Caution::Sends => "gui.terminal.paste_why.sends",
         Caution::Opens => "gui.terminal.paste_why.opens",
+        _ => "gui.terminal.paste_why.other",
     });
     let preview = crate::drawer::paste::paste_preview(text);
     porthmos_core::i18n::text_with(

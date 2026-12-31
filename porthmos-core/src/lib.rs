@@ -1,44 +1,35 @@
 pub mod agent_policy;
+pub mod app_lock;
 pub mod config;
 mod connection_state;
-pub mod connections_tree;
-mod containerfs;
 pub mod conversations;
-pub mod delete_prompt;
-pub mod diff;
-pub mod edit;
+pub mod copilot_runtime;
 mod engine;
 pub mod error;
 pub mod folder_compare;
 mod handover;
 mod health;
 pub mod history;
-pub mod i18n;
-pub mod import;
-pub mod last_used;
-pub mod listing;
+pub mod local_data;
+pub use porthmos_connections::{import, last_used};
+pub use porthmos_i18n as i18n;
 pub mod logging;
-pub mod message;
 pub mod names;
 pub mod panel_memory;
-mod path_completion;
-mod path_text;
-pub mod paths;
-mod permission_tree;
-pub mod permissions;
-pub mod persist;
+pub use porthmos_storage::paths;
+/// The private-file writer, from `porthmos-storage`.
+pub mod persist {
+    pub use porthmos_storage::persist::{
+        Loaded, next_version, read_or_set_aside, toml_problem, write_atomic, write_versioned, writer,
+    };
+}
 mod port_use;
-pub mod preview;
 pub mod profiles;
-pub mod properties;
 mod protocol_info;
 pub mod reopen;
-pub mod secrets;
-pub mod size_text;
 pub mod state;
 pub mod sync;
-pub mod tasks;
-mod test_connection;
+use porthmos_connections::test_connection;
 pub mod theme;
 pub mod transfer;
 pub mod update;
@@ -47,6 +38,7 @@ use std::{path::PathBuf, sync::Arc};
 
 pub use agent_policy::{AgentPolicies, AgentPolicy, mode_ceiling, policy_name, stricter};
 use anyhow::{Context, Result};
+pub use app_lock::LockSettings;
 pub use config::snippets::{
     MAX_COMMAND_BYTES as SNIPPET_MAX_COMMAND_BYTES, Snippet, SnippetProblem, problem_text as snippet_problem_text,
     runs_commands as snippet_protocol_runs_commands, template as snippet_template,
@@ -58,17 +50,13 @@ pub use config::{
 pub use connection_state::ConnectionState;
 pub use engine::{
     AgentId, ApprovalAsk, ApprovalCard, AuditStatus, CardAnswer, CardId, CardText, Command, ContainersState, Event,
-    Location, LogId, LogState, MonitorState, Passphrase, PortsState, ProviderKey, ProviderStatus, RequestId, RunId,
-    RunsAs, ServicesState, SessionId, SignInUrl, SnippetOutcome, SnippetResult, TerminalId, ToolActor, ToolArguments,
-    ToolListing, ToolReply, TunnelInfo, TunnelStatus,
+    ListedContainers, Location, LogId, LogState, MonitorState, Passphrase, PortsState, ProviderKey, ProviderStatus,
+    RequestId, RunId, RunsAs, ServicesState, SessionId, SignInUrl, SnippetOutcome, SnippetResult, TerminalId,
+    ToolActor, ToolArguments, ToolListing, ToolReply,
 };
-pub use error::{
-    Severity, connect_failure_message, connection_cancelled, failure_report, search_incomplete_note, user_message,
-};
+pub use error::{connect_failure_message, connection_cancelled, failure_report, search_incomplete_note, user_message};
 pub use handover::Handover;
-pub use message::Message;
 pub use panel_memory::PanelKind;
-pub use path_completion::{Completion, CompletionStep, MAX_SHOWN, complete, split_directory};
 pub use paths::{ConfigMigration, Paths};
 pub use port_use::common_use;
 pub use porthmos_agent::{AgentEvent, Approval, FailureKind, FinishReason, ReleasedText, ToolOutcome};
@@ -76,7 +64,13 @@ pub use porthmos_audit::{Actor as AuditActor, Outcome as AuditOutcome, Record as
 pub use porthmos_broker::CommandRules;
 pub use porthmos_broker::{Caution, Mode as AgentMode, caution};
 pub use porthmos_broker::{change_preview, changes_server};
+pub use porthmos_connections::{connections_tree, secrets};
+pub use porthmos_copy::times;
+pub use porthmos_error::Error;
+pub use porthmos_files::path_completion::{Completion, CompletionStep, MAX_SHOWN, complete, split_directory};
+pub use porthmos_files::{delete_prompt, diff, edit, listing, permissions, preview, properties, size_text};
 pub use porthmos_highlight::{Highlighted, Span, TokenKind, lines_of};
+pub use porthmos_kernel::{Envelope, Feature, FeatureId, Forward, Message, Severity, Summary, message, tasks};
 pub use porthmos_keys::name_problem as key_name_problem;
 pub use porthmos_keys::{
     GeneratedKey, KeyKind, NameProblem as KeyNameProblem, PublicInfo as KeyInfo,
@@ -100,24 +94,22 @@ pub use porthmos_monitor::{
     DockerTask, Resource, ResourceDetail, ResourceDetails, ResourceKind, ResourceList, ResourceRef, ResourceVerb,
     compose_file, resource_allows,
 };
-pub use porthmos_provider::{CHATGPT_USAGE_URL, Locality, ModelInfo, ProviderId, ProviderKind, Usage};
-pub use porthmos_tunnel::{
-    Endpoint, Kind as TunnelKind, Listen, SpecError, StatsSnapshot as TunnelStats, TunnelKey, TunnelSpec,
+pub use porthmos_protocol::{
+    Answer, Choice, CommonField, ConnectionForm, OptionField, OptionKind, PortField, Protocol, Question, Target,
 };
+pub use porthmos_provider::{CHATGPT_USAGE_URL, Locality, ModelInfo, ProviderId, ProviderKind, Usage};
 pub use porthmos_vfs::{
-    Answer, Choice, CommonField, ConnectionForm, DirItem, Entry, Environment, ErrorKind, FileKind, FileSystem,
-    Metadata, OptionField, OptionKind, PortField, Protocol, ProtocolError, Question, SearchEvent, SearchQuery,
-    ShellInvocation, ShellSize, ShellStream, Target, VfsPath, glob_match,
+    Entry, Environment, ErrorKind, FileKind, FileSystem, Metadata, NameRules, ProtocolError, SearchEvent, SearchQuery,
+    ShellInvocation, ShellSize, ShellStream, VfsPath, glob_match,
 };
 pub use profiles::{EnvironmentTier, ServerColor};
 pub use protocol_info::ProtocolInfo;
 pub use reopen::offer_summary;
-pub use size_text::size_text;
 pub use test_connection::{NotTrusted, StartFolder, TEST_LIMIT, TestOutcome, TestReport, TestStage};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+pub use update::UpdateState;
 #[cfg(feature = "update")]
-pub use update::{AppIdentity, Product};
-pub use update::{ApplyOutcome, ExitLine, HeadlessUpdate, UpdateState, apply_staged_update, run_update};
+pub use update::{AppIdentity, GUI, Product};
 
 use crate::{
     config::Settings,
@@ -316,6 +308,7 @@ pub struct CoreBuilder {
     protocols: Option<Vec<Arc<dyn Protocol>>>,
     local_home: Option<PathBuf>,
     secrets: Option<secrets::Secrets>,
+    features: Vec<Box<dyn porthmos_kernel::Feature>>,
     #[cfg(feature = "update")]
     updater: Option<Arc<dyn update::Updater>>,
     #[cfg(feature = "update")]
@@ -325,6 +318,12 @@ pub struct CoreBuilder {
 }
 
 impl CoreBuilder {
+    /// Plugs a feature into the engine. Features are asked in the order they were added.
+    pub fn feature(mut self, feature: Box<dyn porthmos_kernel::Feature>) -> Self {
+        self.features.push(feature);
+        self
+    }
+
     pub fn paths(mut self, paths: Paths) -> Self {
         self.paths = Some(paths);
         self
@@ -381,14 +380,13 @@ impl CoreBuilder {
         let (last_used, last_used_warning) = last_used::LastUsed::load(&paths);
         #[cfg(feature = "update")]
         let identity =
-            self.identity.unwrap_or_else(|| update::AppIdentity::new(update::Product::Gui, env!("CARGO_PKG_VERSION")));
+            self.identity.unwrap_or_else(|| update::AppIdentity::new(update::GUI, env!("CARGO_PKG_VERSION")));
         #[cfg(feature = "update")]
         let product_id = identity.product.id();
         #[cfg(not(feature = "update"))]
         let product_id = "gui";
         let (update_record, update_warning) = update::record::UpdateRecord::load(&paths, product_id);
-        let (bookmarks, bookmark_warnings) = config::bookmarks::load(&paths)?;
-        let (tunnels, tunnel_warnings) = config::tunnels::load(&paths)?;
+        let (bookmarks, bookmark_warning) = config::bookmarks::load(&paths.bookmarks_file());
         let (snippets, snippet_warnings) = config::snippets::load(&paths)?;
         #[cfg(feature = "update")]
         let (updater, updater_warning) =
@@ -406,7 +404,7 @@ impl CoreBuilder {
             env: self.env,
             transfers: self.settings.transfers,
             bookmarks,
-            tunnels,
+            features: self.features,
             snippets,
             secrets: self.secrets.unwrap_or_else(secrets::Secrets::native),
             redaction: self.settings.redaction,
@@ -445,15 +443,15 @@ impl CoreBuilder {
         for warning in update_warning.into_iter().chain(updater_warning) {
             engine.report(Severity::Warning, warning);
         }
-        for warning in bookmark_warnings.into_iter().chain(tunnel_warnings).chain(snippet_warnings) {
-            engine.report(Severity::Warning, warning.0);
+        for warning in bookmark_warning.into_iter().chain(snippet_warnings.into_iter().map(|warning| warning.0)) {
+            engine.report(Severity::Warning, warning);
         }
-        engine.publish_bookmarks();
-        engine.publish_tunnels();
+        engine.with_files(|files, _| files.publish_bookmarks());
+        engine.start_features();
         engine.publish_snippets();
         engine.publish_last_used();
         engine.load_ui_state();
-        engine.restore_unfinished_transfers();
+        engine.with_transfers(|t, cx| t.restore_unfinished_transfers(cx));
         engine.offer_reopen();
         let local_folder =
             engine.ui_state.local_folder.as_deref().map(VfsPath::new).filter(|folder| to_os_path(folder).is_dir());

@@ -1,27 +1,24 @@
-use porthmos_core::{AuditActor, AuditOutcome, AuditRecord, AuditStatus, Command, Event};
+use porthmos_core::{AuditOutcome, AuditRecord, AuditStatus, Command, Event};
 
 use super::super::Message;
 use crate::shortcuts::Action;
 use crate::testing::Harness;
 use crate::workspace::Workspace;
 
+// `AuditRecord` cannot be built field by field outside its crate, so it is read like a line of the log.
 pub(crate) fn record(seq: u64, connection: &str) -> AuditRecord {
-    AuditRecord {
-        v: 1,
-        seq,
-        time: Default::default(),
-        actor: AuditActor::Agent("assistant".into()),
-        action: "run_command".into(),
-        connection: connection.into(),
-        environment: String::new(),
-        outcome: AuditOutcome::Ok,
-        summary: "uptime".into(),
-        duration_ms: 1,
-        output_bytes: 2,
-        redactions: 0,
-        prev: String::new(),
-        hash: String::new(),
-    }
+    serde_json::from_value(serde_json::json!({
+        "v": 2,
+        "seq": seq,
+        "time": "1970-01-01T00:00:00Z",
+        "actor": "agent:assistant",
+        "action": "run_command",
+        "outcome": "ok",
+        "payload": { "connection": connection, "environment": "", "summary": "uptime" },
+        "prev": "",
+        "hash": "",
+    }))
+    .expect("a record")
 }
 
 #[test]
@@ -49,7 +46,9 @@ fn the_page_reads_the_log_and_filters_by_connection() {
 fn the_page_filters_by_result_and_copies_what_is_shown() {
     let mut harness = Harness::new();
     harness.press(Message::ActionRequested(Action::ShowAudit));
-    let failed = AuditRecord { outcome: AuditOutcome::Failed, summary: "boom".into(), ..record(2, "web") };
+    let mut failed = record(2, "web");
+    failed.outcome = AuditOutcome::Failed;
+    failed.payload["summary"] = "boom".into();
     harness
         .feed(Event::AuditRead { records: vec![record(1, "web"), failed], status: AuditStatus::Intact { records: 2 } });
 
@@ -58,15 +57,20 @@ fn the_page_filters_by_result_and_copies_what_is_shown() {
     assert_eq!(harness.app.audit().shown().count(), 1);
     let text = harness.app.audit().shown_text();
     assert_eq!(text.lines().count(), 1);
-    assert!(text.contains("boom") && text.contains("run_command"), "{text}");
+    assert!(text.contains("boom") && text.contains("Run command"), "{text}");
 }
 
 #[test]
 fn a_calls_asked_and_approved_rows_fold_into_the_row_that_ends_it() {
     let mut harness = Harness::new();
     harness.press(Message::ActionRequested(Action::ShowAudit));
-    let step = |seq, outcome| AuditRecord { outcome, ..record(seq, "web") };
-    let other = AuditRecord { action: "read_file".into(), ..record(5, "web") };
+    let step = |seq, outcome| {
+        let mut step = record(seq, "web");
+        step.outcome = outcome;
+        step
+    };
+    let mut other = record(5, "web");
+    other.action = "read_file".into();
     harness.feed(Event::AuditRead {
         records: vec![
             step(1, AuditOutcome::Requested),

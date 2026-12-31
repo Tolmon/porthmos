@@ -6,7 +6,8 @@ use std::{
     },
 };
 
-use porthmos_vfs::{Answer, Prompter, Question, async_trait};
+use porthmos_protocol::{Answer, Prompter, Question};
+use porthmos_vfs::async_trait;
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 use zeroize::Zeroizing;
 

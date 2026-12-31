@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::Recorded;
 use serde_json::json;
 
 use super::*;
@@ -18,7 +19,7 @@ async fn get_server_info_reports_host_name_and_os() {
         "hostname: web-01\nos: Debian GNU/Linux 12 (bookworm)\nkernel: 6.1.0-18-amd64\nuptime_seconds: 351735\ncpu_cores: 2\n"
     );
     assert_eq!((output.status, output.truncated, output.stderr.as_str()), (Some(0), false, ""));
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
     assert_eq!(runner.shells(), ["sh -s"]);
 }
 
@@ -40,7 +41,7 @@ async fn get_system_metrics_reports_memory_load_and_disks() {
     );
     assert_eq!(lines.len(), 7, "{}", output.text);
     assert!(output.text.contains("mount=/boot/efi"));
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[tokio::test]
@@ -69,7 +70,7 @@ async fn list_processes_honours_limit_and_never_exceeds_200() {
             "the arguments are not valid"
         );
     }
-    assert_eq!(runner.calls(), 3);
+    assert_eq!(runner.calls().len(), 3);
 }
 
 #[tokio::test]

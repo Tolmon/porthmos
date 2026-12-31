@@ -6,7 +6,8 @@ default-members = ["porthmos-gui"]
 [workspace.package]
 version = "2026.5.0-dev.4"
 edition = "2024"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
 repository = "https://github.com/Tolmon/porthmos"
 
 [workspace.dependencies]
@@ -15,7 +16,7 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock", "s
 async-trait = "0.1"
 similar = { version = "2", default-features = false, features = ["text"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
-russh = "0.63.3"
+russh = "0.67.1"
 russh-sftp = "3.0.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
@@ -34,6 +35,7 @@ keyring-core = "1.0"
 libc = "0.2"
 embed-manifest = "1.5.1"
 iced = "0.14"
+iced_runtime = "0.14"
 rfd = "0.17"
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
 two-face = { version = "0.5.2", default-features = false, features = ["syntect-fancy"] }
@@ -45,23 +47,29 @@ x11rb = "0.13"
 x11-dl = "2"
 drag = "2.1.1"
 winresource = "0.1"
-zip = { version = "8", default-features = false, features = ["deflate"] }
 windows-sys = "0.61"
 alacritty_terminal = "=0.26.0"
 portable-pty = "0.9"
-porthmos-vfs = { path = "porthmos-vfs" }
-porthmos-lfs = { path = "porthmos-lfs" }
-porthmos-ssh = { path = "porthmos-ssh" }
+porthmos-vfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.4.0" }
+porthmos-lfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.4.0" }
+porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.14.0" }
 porthmos-tls = { path = "porthmos-tls" }
-porthmos-term = { path = "porthmos-term" }
-porthmos-ui = { path = "porthmos-ui" }
-porthmos-monitor = { path = "porthmos-monitor" }
+porthmos-term = { git = "https://github.com/Tolmon/porthmos-term", tag = "v0.1.0" }
+porthmos-ui = { git = "https://github.com/Tolmon/porthmos-ui", tag = "v0.2.0" }
+porthmos-monitor = { git = "https://github.com/Tolmon/porthmos-monitor", tag = "v0.7.0" }
 porthmos-highlight = { path = "porthmos-highlight" }
-porthmos-keys = { path = "porthmos-keys" }
-porthmos-tunnel = { path = "porthmos-tunnel" }
-porthmos-update = { path = "porthmos-update" }
-porthmos-audit = { path = "porthmos-audit" }
-porthmos-redact = { path = "porthmos-redact" }
+porthmos-keys = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.14.0" }
+porthmos-tunnel = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.14.0" }
+porthmos-update = { git = "https://github.com/Tolmon/porthmos-update", tag = "v0.3.1" }
+porthmos-audit = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
+porthmos-redact = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
+porthmos-ops = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
+porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
+porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
+porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
+porthmos-manifest = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
+porthmos-ca = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
+porthmos-protocol = { path = "porthmos-protocol" }
 porthmos-broker = { path = "porthmos-broker" }
 porthmos-provider = { path = "porthmos-provider" }
 porthmos-agent = { path = "porthmos-agent" }
@@ -70,6 +78,20 @@ porthmos-ftp = { path = "protocols/ftp" }
 porthmos-webdav = { path = "protocols/webdav" }
 porthmos-s3 = { path = "protocols/s3" }
 porthmos-scp = { path = "protocols/scp" }
+porthmos-kernel = { path = "porthmos-kernel" }
+porthmos-copy = { path = "porthmos-copy" }
+porthmos-i18n = { path = "porthmos-i18n" }
+porthmos-transfers = { path = "porthmos-transfers" }
+porthmos-connections = { path = "porthmos-connections", default-features = false }
+porthmos-files = { path = "porthmos-files" }
+porthmos-server-tools = { path = "porthmos-server-tools" }
+porthmos-storage = { path = "porthmos-storage" }
+porthmos-feature-ca = { path = "porthmos-feature-ca" }
+porthmos-feature-plans = { path = "porthmos-feature-plans" }
+porthmos-feature-resources = { path = "porthmos-feature-resources" }
+porthmos-feature-tunnels = { path = "porthmos-feature-tunnels" }
+porthmos-feature-terminal = { path = "porthmos-feature-terminal" }
+porthmos-feature-settings = { path = "porthmos-feature-settings" }
 porthmos-core = { path = "porthmos-core" }
 
 [profile.release]

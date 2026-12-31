@@ -7,7 +7,7 @@ use std::{
 use porthmos_ssh::{ExecChannel, Output, Session, exec, open_exec};
 use porthmos_vfs::posix::{self as listing, Line};
 use porthmos_vfs::{
-    DirItem, Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, VfsPath, Writer, async_trait,
+    Entry, ErrorKind, FileSystem, Metadata, ProtocolError, Reader, Shell, VfsPath, Writer, async_trait,
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -38,15 +38,15 @@ fn other(err: io::Error) -> ProtocolError {
     match err.into_inner() {
         Some(inner) => match inner.downcast::<ProtocolError>() {
             Ok(protocol) => *protocol,
-            Err(inner) => ProtocolError::new(ErrorKind::Other, anyhow::anyhow!(inner.to_string())),
+            Err(inner) => ProtocolError::new(ErrorKind::Other, inner.to_string()),
         },
-        None => ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("the transfer failed")),
+        None => ProtocolError::new(ErrorKind::Other, "the transfer failed"),
     }
 }
 
 fn as_protocol(err: io::Error) -> ProtocolError {
     if err.kind() == io::ErrorKind::TimedOut {
-        return ProtocolError::new(ErrorKind::Other, anyhow::anyhow!(err.to_string()));
+        return ProtocolError::new(ErrorKind::Other, err.to_string());
     }
     other(err)
 }
@@ -75,7 +75,7 @@ impl ScpFs {
         let _permit = Self::permit(&self.commands).await;
         match tokio::time::timeout(self.final_wait(), exec(&self.session, command)).await {
             Ok(result) => result,
-            Err(_) => Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!(crate::streams::NO_RESPONSE))),
+            Err(_) => Err(ProtocolError::new(ErrorKind::Other, crate::streams::NO_RESPONSE)),
         }
     }
 
@@ -100,7 +100,7 @@ impl ScpFs {
         let permit = Self::permit(&self.transfers).await;
         let channel = match tokio::time::timeout(self.timeout, open_exec(&self.session, command)).await {
             Ok(opened) => opened?,
-            Err(_) => return Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!(crate::streams::NO_RESPONSE))),
+            Err(_) => return Err(ProtocolError::new(ErrorKind::Other, crate::streams::NO_RESPONSE)),
         };
         Ok((channel, permit))
     }
@@ -188,27 +188,7 @@ impl ScpFs {
 }
 
 #[async_trait]
-impl FileSystem for ScpFs {
-    fn server_info(&self) -> Option<String> {
-        self.session.server_version()
-    }
-
-    fn can_open_shell(&self) -> bool {
-        true
-    }
-
-    fn can_forward(&self) -> bool {
-        true
-    }
-
-    fn forwarder(&self) -> Option<Arc<dyn porthmos_vfs::PortForwarder>> {
-        Some(Arc::new(porthmos_ssh::SshForwarder::new(self.session.clone())))
-    }
-
-    fn runner(&self) -> Option<Arc<dyn porthmos_vfs::CommandRunner>> {
-        Some(Arc::new(porthmos_ssh::SshRunner::new(self.session.clone())))
-    }
-
+impl Shell for ScpFs {
     async fn open_shell(
         &self, term: &str, size: porthmos_vfs::ShellSize, env: &[(&str, &str)],
     ) -> Result<porthmos_vfs::ShellStream, ProtocolError> {
@@ -220,6 +200,21 @@ impl FileSystem for ScpFs {
     ) -> Result<porthmos_vfs::ShellStream, ProtocolError> {
         porthmos_ssh::open_command_stream(&self.session, command, term, size).await
     }
+}
+
+#[async_trait]
+impl FileSystem for ScpFs {
+    fn server_info(&self) -> Option<String> {
+        self.session.server_version()
+    }
+
+    fn shell(&self) -> Option<&dyn Shell> {
+        Some(self)
+    }
+
+    fn forwarder(&self) -> Option<Arc<dyn porthmos_vfs::PortForwarder>> {
+        Some(Arc::new(porthmos_ssh::SshForwarder::new(self.session.clone())))
+    }
 
     async fn connection_alive(&self) -> Option<bool> {
         Some(!self.session.is_closed())
@@ -229,17 +224,12 @@ impl FileSystem for ScpFs {
         let lines = self.lines(&commands::list(dir), dir).await?;
         Ok(lines
             .into_iter()
-            .map(|line| Entry {
-                is_dir: line.metadata.is_dir(),
-                size: line.metadata.size,
-                permissions: line.metadata.permissions,
-                modified: line.metadata.modified,
-                path: dir.join(&line.name),
-                name: line.name,
-                owner: Some(line.owner),
-                group: Some(line.group),
-                link_target: None,
-                hidden: false,
+            .map(|line| {
+                let mut entry = Entry::new(dir.join(&line.name), line.metadata);
+                entry.name = line.name;
+                entry.owner = Some(line.owner);
+                entry.group = Some(line.group);
+                entry
             })
             .collect())
     }
@@ -252,11 +242,15 @@ impl FileSystem for ScpFs {
         Ok(listing::parse_free_space(&String::from_utf8_lossy(&output.stdout)))
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         let lines = self.lines(&commands::list(dir), dir).await?;
         Ok(lines
             .into_iter()
-            .map(|line| DirItem { path: dir.join(&line.name), name: line.name, metadata: line.metadata })
+            .map(|line| {
+                let mut entry = Entry::new(dir.join(&line.name), line.metadata);
+                entry.name = line.name;
+                entry
+            })
             .collect())
     }
 
@@ -266,15 +260,15 @@ impl FileSystem for ScpFs {
             .into_iter()
             .next()
             .map(|line| line.metadata)
-            .ok_or_else(|| ProtocolError::new(ErrorKind::NotFound, anyhow::anyhow!("{} not found", path)))
+            .ok_or_else(|| ProtocolError::new(ErrorKind::NotFound, format!("{} not found", path)))
     }
 
-    async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {
-        let output = self.run(&commands::touch(path, seconds)).await?;
+    async fn set_modified(&self, path: &VfsPath, modified: SystemTime) -> Result<(), ProtocolError> {
+        let output = self.run(&commands::touch(path, modified)).await?;
         match output.status {
             Some(0) => Ok(()),
             Some(1) if output.stderr.is_empty() => {
-                Err(ProtocolError::new(ErrorKind::NotFound, anyhow::anyhow!("{} not found", path)))
+                Err(ProtocolError::new(ErrorKind::NotFound, format!("{} not found", path)))
             }
             status => Err(failure(&output.stderr, status, path, "touch")),
         }
@@ -296,8 +290,8 @@ impl FileSystem for ScpFs {
         true
     }
 
-    fn time_resolution(&self) -> u64 {
-        60
+    fn time_resolution(&self) -> Duration {
+        Duration::from_secs(60)
     }
 
     async fn create_dir(&self, path: &VfsPath) -> Result<(), ProtocolError> {
@@ -307,7 +301,7 @@ impl FileSystem for ScpFs {
     async fn rename(&self, from: &VfsPath, to: &VfsPath) -> Result<(), ProtocolError> {
         match self.stat(to).await {
             Ok(metadata) if metadata.is_dir() => {
-                return Err(ProtocolError::new(ErrorKind::Other, anyhow::anyhow!("{} already exists", to)));
+                return Err(ProtocolError::new(ErrorKind::Other, format!("{} already exists", to)));
             }
             Ok(_) => {}
             Err(err) if err.kind() == ErrorKind::NotFound => {}
@@ -315,7 +309,7 @@ impl FileSystem for ScpFs {
         }
         match self.run_ok(&commands::rename(from, to), from).await {
             Err(err) if err.kind() == ErrorKind::NotFound && self.stat(from).await.is_ok() => {
-                Err(ProtocolError::new(ErrorKind::NotFound, anyhow::anyhow!("{} not found", to)))
+                Err(ProtocolError::new(ErrorKind::NotFound, format!("{} not found", to)))
             }
             result => result.map(|_| ()),
         }

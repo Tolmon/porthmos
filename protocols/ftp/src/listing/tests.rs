@@ -10,14 +10,14 @@ fn mlsd_reads_type_size_and_modify_time() {
 
     assert_eq!(item.name, "report 2024.pdf");
     assert_eq!((item.metadata.kind, item.metadata.size), (FileKind::File, 1024));
-    assert_eq!(item.metadata.modified, Some(1_709_296_496));
+    assert_eq!(item.metadata.modified, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_709_296_496)));
 }
 
 #[test]
 fn mlsd_fractional_seconds_are_ignored() {
     let item = parse_mlsd_line("type=file;size=1;modify=20240301123456.789; a").unwrap();
 
-    assert_eq!(item.metadata.modified, Some(1_709_296_496));
+    assert_eq!(item.metadata.modified, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_709_296_496)));
 }
 
 #[test]
@@ -39,12 +39,12 @@ fn unix_list_lines_with_time_or_year_are_parsed() {
         (recent.name.as_str(), recent.metadata.size, recent.metadata.kind),
         ("notes 2.txt", 4096, FileKind::File)
     );
-    assert_eq!(recent.metadata.modified, Some(1_772_368_440));
+    assert_eq!(recent.metadata.modified, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_772_368_440)));
     assert_eq!(recent.metadata.permissions, Some(0o644));
 
     let old = parse_list_line("drwxr-xr-x    2 ftp      ftp             0 Jan 15  2019 2019", NOW).unwrap();
     assert_eq!((old.name.as_str(), old.metadata.kind), ("2019", FileKind::Dir));
-    assert_eq!(old.metadata.modified, Some(1_547_510_400));
+    assert_eq!(old.metadata.modified, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_547_510_400)));
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn unix_list_symlinks_keep_their_target() {
 fn windows_list_lines_are_parsed() {
     let dir = parse_list_line("03-01-24  12:34PM       <DIR>          Backups", NOW).unwrap();
     assert_eq!((dir.name.as_str(), dir.metadata.kind), ("Backups", FileKind::Dir));
-    assert_eq!(dir.metadata.modified, Some(1_709_296_440));
+    assert_eq!(dir.metadata.modified, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_709_296_440)));
 
     let file = parse_list_line("03-01-24  09:05AM                 2048 ñandú fish.bin", NOW).unwrap();
     assert_eq!((file.name.as_str(), file.metadata.size, file.metadata.kind), ("ñandú fish.bin", 2048, FileKind::File));
@@ -83,7 +83,10 @@ fn a_name_that_starts_with_digits_or_spaces_is_kept_exactly() {
 fn mlst_facts_give_metadata() {
     let metadata = parse_mlst_facts(" type=file;size=5;modify=19700101000010; /a.txt").unwrap();
 
-    assert_eq!((metadata.size, metadata.modified, metadata.kind), (5, Some(10), FileKind::File));
+    assert_eq!(
+        (metadata.size, metadata.modified, metadata.kind),
+        (5, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(10)), FileKind::File)
+    );
 }
 
 #[test]
@@ -100,7 +103,7 @@ fn a_date_without_a_year_that_would_be_in_the_future_belongs_to_last_year() {
 
     let item = parse_list_line("-rw-r--r-- 1 u g 1 Dec 31 23:00 late.txt", january_second_2026).unwrap();
 
-    assert_eq!(item.metadata.modified, Some(1_767_222_000));
+    assert_eq!(item.metadata.modified, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_767_222_000)));
 }
 
 #[test]
@@ -108,7 +111,7 @@ fn windows_lines_with_four_digit_years_and_24_hour_times_are_parsed() {
     let file = parse_list_line("03-01-2024  14:34                 2048 report.pdf", NOW).unwrap();
 
     assert_eq!((file.name.as_str(), file.metadata.size), ("report.pdf", 2048));
-    assert_eq!(file.metadata.modified, Some(1_709_303_640));
+    assert_eq!(file.metadata.modified, Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_709_303_640)));
 }
 
 #[test]

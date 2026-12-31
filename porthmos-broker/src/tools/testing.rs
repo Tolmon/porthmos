@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::{Recorded, exec_error};
 use std::sync::Arc;
 #[cfg(unix)]
 use std::{
@@ -8,21 +9,23 @@ use std::{
 
 use std::time::Duration;
 
-use anyhow::anyhow;
-use porthmos_audit::{Actor, Entry};
-use porthmos_redact::PathRules;
-use porthmos_vfs::testing::FakeRunner;
-use porthmos_vfs::{CommandOutput, ErrorKind, ProtocolError};
+use porthmos_audit::Entry;
+use porthmos_exec::CommandOutput;
 #[cfg(unix)]
-use porthmos_vfs::{CommandRunner, async_trait};
+use porthmos_exec::Exec;
+use porthmos_exec::FakeExec;
+use porthmos_ops::Subject;
+use porthmos_redact::PathRules;
+#[cfg(unix)]
+use porthmos_vfs::async_trait;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
 use crate::broker::{Broker, BrokerError, Call, Consent, ConsentAnswer, ConsentRequest, ToolResult};
-use crate::policy::Policy;
 use crate::registry::Registry;
 use crate::sink::{AuditSink, SinkError};
 use crate::tool::{Tool, ToolContext, ToolError, ToolOutput};
+use porthmos_ops::Policy;
 
 pub(crate) const PROBE: &str = include_str!("fixtures/debian.txt");
 pub(crate) const SERVICES: &str = include_str!("fixtures/services_debian.txt");
@@ -38,10 +41,10 @@ pub(crate) fn output(status: Option<u32>, stdout: &[u8], stderr: &[u8]) -> Comma
     CommandOutput { stdout: stdout.to_vec(), stderr: stderr.to_vec(), status }
 }
 
-pub(crate) fn answering(template: impl Into<String>) -> Arc<FakeRunner> {
+pub(crate) fn answering(template: impl Into<String>) -> Arc<FakeExec> {
     let template = template.into();
-    let runner = FakeRunner::new();
-    runner.respond_with(move |command| {
+    let runner = FakeExec::new();
+    runner.respond_to_text(move |command| {
         let token = token_in(command).unwrap_or_else(|| "T".to_string());
         let filled = template.replace("@@T:", &format!("@@{token}:"));
         Ok(output(Some(0), filled.as_bytes(), b""))
@@ -49,17 +52,17 @@ pub(crate) fn answering(template: impl Into<String>) -> Arc<FakeRunner> {
     runner
 }
 
-pub(crate) fn answering_bytes(status: Option<u32>, stdout: &[u8], stderr: &[u8]) -> Arc<FakeRunner> {
-    let runner = FakeRunner::new();
+pub(crate) fn answering_bytes(status: Option<u32>, stdout: &[u8], stderr: &[u8]) -> Arc<FakeExec> {
+    let runner = FakeExec::new();
     runner.push(Ok(output(status, stdout, stderr)));
     runner
 }
 
-pub(crate) fn resolving(resolved: &str, read: &[u8], forbidden_in_reads: &'static [&'static str]) -> Arc<FakeRunner> {
+pub(crate) fn resolving(resolved: &str, read: &[u8], forbidden_in_reads: &'static [&'static str]) -> Arc<FakeExec> {
     let resolved = format!("{resolved}\n");
     let read = read.to_vec();
-    let runner = FakeRunner::new();
-    runner.respond_with(move |command| {
+    let runner = FakeExec::new();
+    runner.respond_to_text(move |command| {
         if command.starts_with("p=") {
             return Ok(output(Some(0), resolved.as_bytes(), b""));
         }
@@ -71,9 +74,9 @@ pub(crate) fn resolving(resolved: &str, read: &[u8], forbidden_in_reads: &'stati
     runner
 }
 
-pub(crate) fn failing() -> Arc<FakeRunner> {
-    let runner = FakeRunner::new();
-    runner.push(Err(ProtocolError::new(ErrorKind::Other, anyhow!("connection reset by peer"))));
+pub(crate) fn failing() -> Arc<FakeExec> {
+    let runner = FakeExec::new();
+    runner.push(Err(exec_error("connection reset by peer")));
     runner
 }
 
@@ -99,8 +102,8 @@ pub(crate) fn with_processes(count: u32) -> String {
     text
 }
 
-pub(crate) async fn run(tool: &dyn Tool, runner: &FakeRunner, arguments: Value) -> Result<ToolOutput, ToolError> {
-    let rules = PathRules::new(&[]);
+pub(crate) async fn run(tool: &dyn Tool, runner: &FakeExec, arguments: Value) -> Result<ToolOutput, ToolError> {
+    let rules = PathRules::default();
     let context = ToolContext { runner, rules: &rules, desk: None };
     tool.call(&context, &arguments).await
 }
@@ -127,7 +130,7 @@ impl Consent for RefusedConsent {
 }
 
 pub(crate) async fn through_broker(
-    actor: Actor, runner: &dyn porthmos_vfs::CommandRunner, tool: &str, arguments: Value,
+    actor: Subject, runner: &dyn porthmos_exec::Exec, tool: &str, arguments: Value,
 ) -> Result<ToolResult, BrokerError> {
     let broker = Broker::new(
         Registry::standard(),
@@ -136,11 +139,11 @@ pub(crate) async fn through_broker(
         Arc::new(RefusedConsent),
         Duration::from_secs(1),
     );
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let (_keep_open, cancel) = oneshot::channel();
     broker
         .run(Call {
-            actor,
+            subject: actor,
             connection: "box",
             tier: None,
             tool,
@@ -171,8 +174,14 @@ pub(crate) struct LocalShell {
 
 #[cfg(unix)]
 #[async_trait]
-impl CommandRunner for LocalShell {
-    async fn run_with_input(&self, command: &str, input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for LocalShell {
+    async fn run_with_input(
+        &self, command: &porthmos_exec::Command, input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
+        let command = match &command.invocation {
+            porthmos_exec::Invocation::Shell(line) => line,
+            other => panic!("only shell lines are expected, got {other:?}"),
+        };
         let mut process = Command::new("sh");
         if input.is_empty() {
             process.arg("-c").arg(command).stdin(Stdio::null());
@@ -186,11 +195,11 @@ impl CommandRunner for LocalShell {
         if let Some(path) = &self.path {
             process.env("PATH", path);
         }
-        let mut child = process.spawn().map_err(|error| ProtocolError::new(ErrorKind::Other, error))?;
+        let mut child = process.spawn().map_err(|error| exec_error(&error.to_string()))?;
         if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(input).map_err(|error| ProtocolError::new(ErrorKind::Other, error))?;
+            stdin.write_all(input).map_err(|error| exec_error(&error.to_string()))?;
         }
-        let finished = child.wait_with_output().map_err(|error| ProtocolError::new(ErrorKind::Other, error))?;
+        let finished = child.wait_with_output().map_err(|error| exec_error(&error.to_string()))?;
         Ok(CommandOutput {
             stdout: finished.stdout,
             stderr: finished.stderr,
@@ -201,9 +210,9 @@ impl CommandRunner for LocalShell {
 
 #[cfg(unix)]
 pub(crate) async fn run_on(
-    tool: &dyn Tool, runner: &dyn porthmos_vfs::CommandRunner, arguments: Value,
+    tool: &dyn Tool, runner: &dyn porthmos_exec::Exec, arguments: Value,
 ) -> Result<ToolOutput, ToolError> {
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let context = ToolContext { runner, rules: &rules, desk: None };
     tool.call(&context, &arguments).await
 }

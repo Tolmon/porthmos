@@ -2,8 +2,8 @@ mod keyring;
 
 use crate::i18n;
 use keyring::SecretChanges;
-pub(crate) use keyring::{KeyringDone, KeyringState, SecretOwner, profile_account, ssh_account};
-use porthmos_vfs::{ConnectionForm, OptionKind};
+pub(crate) use keyring::{KeyringDone, KeyringState, SecretOwner, profile_account};
+use porthmos_protocol::{ConnectionForm, OptionKind};
 
 use super::super::{Engine, Event};
 use crate::{
@@ -96,7 +96,7 @@ impl Engine {
 
         let renamed_from = original.filter(|old| *old != profile.name);
         if let Some(old) = &renamed_from {
-            self.tunnels_connection_renamed(old, &profile.name);
+            self.connection_renamed(old, &profile.name);
             self.conversations_renamed(old, &profile.name);
             self.redaction_renamed(old, &profile.name);
         }
@@ -209,7 +209,7 @@ impl Engine {
             return self.list_profiles();
         }
         self.forget_last_used(name);
-        self.tunnels_connection_deleted(name);
+        self.connection_deleted(name);
         self.conversations_forgotten(name);
         self.book.resume_folders.remove(name);
         self.list_profiles();

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use porthmos_vfs::testing::{FakeFs, FakeProtocol};
+use porthmos_protocol::testing::FakeProtocol;
+use porthmos_vfs::testing::FakeFs;
 
 use crate::{
     config::ReopenMode,

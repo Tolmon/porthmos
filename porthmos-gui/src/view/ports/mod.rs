@@ -44,6 +44,7 @@ const ADDRESS_CELLS: usize = 28;
 const NAME_CELLS: usize = 14;
 const OWNER_CELLS: usize = 80;
 const ADDRESSES_CELLS: usize = 120;
+const STRIPS_SHOWN: usize = 2;
 
 pub fn shows_session_picker(app: &App) -> bool {
     app.health_session_names().len() >= 2
@@ -68,6 +69,24 @@ pub fn hidden_owner_banner(app: &App, snapshot: &PortsSnapshot) -> Option<String
         Some(user) => i18n::text_with("gui.ports.hidden_banner", &[("user", &user)]),
         None => i18n::text("gui.ports.hidden_banner_anon"),
     })
+}
+
+/// How many of the page's strips stay out of view: all past the first two, until the notices line is opened.
+pub fn hidden_strips(total: usize, open: bool) -> usize {
+    if open { 0 } else { total.saturating_sub(STRIPS_SHOWN) }
+}
+
+/// The page's strips, most urgent first, with the ones past the limit behind a line that opens them.
+fn stacked<'a>(mut strips: Vec<Element<'a, Message>>, open: bool, palette: &Palette) -> Vec<Element<'a, Message>> {
+    let extra = strips.len().saturating_sub(STRIPS_SHOWN);
+    strips.truncate(strips.len() - hidden_strips(strips.len(), open));
+    if extra > 0 {
+        let look = if open { Look::Chosen } else { Look::Normal };
+        let count = i18n::plural("gui.ports.notices", extra);
+        let line = text_button(&count, Some(Message::PortsNotices), look, palette);
+        strips.push(container(line).padding([XS, MD]).into());
+    }
+    strips
 }
 
 pub fn shown_listening<'a>(state: &PortsState, snapshot: &'a PortsSnapshot) -> Vec<&'a Socket> {
@@ -256,7 +275,7 @@ fn listening_row<'a>(
 
 fn tunnel_for(app: &App, port: u16) -> Option<u16> {
     let connection = app.health_target().and_then(|id| app.sessions().by_id(id)).map(|session| session.name.clone())?;
-    tunnelled_to(&app.tunnels().rows, &connection, port)
+    tunnelled_to(&app.features().summary(crate::features::TUNNELS).forwards, &connection, port)
 }
 
 fn group_row<'a>(title: String, note: String, palette: &Palette) -> Element<'a, Message> {
@@ -341,18 +360,19 @@ fn banner<'a>(text: String, palette: &Palette) -> Element<'a, Message> {
 fn snapshot_page<'a>(
     app: &App, state: &PortsState, snapshot: &PortsSnapshot, failure: Option<String>, palette: &Palette,
 ) -> Element<'a, Message> {
-    let mut page = column![];
+    let mut strips = Vec::new();
     if let Some(message) = failure {
-        page = page.push(failing_bar(message, palette));
+        strips.push(failing_bar(message, palette));
     }
     if let Some(partial) = partial(snapshot, palette) {
-        page = page.push(partial);
+        strips.push(partial);
     }
     if state.pane != PortsPane::Interfaces
         && let Some(text) = hidden_owner_banner(app, snapshot)
     {
-        page = page.push(banner(text, palette));
+        strips.push(banner(text, palette));
     }
+    let mut page = column(stacked(strips, state.notices_open, palette));
     page = page.push(container(tables(app, state, snapshot, state.failing(), palette)).height(Length::Fill));
     if state.pane == PortsPane::Listening {
         page = page.push(container(wrapped_label(i18n::text("gui.ports.footer"), palette.fg_dim)).padding([SM, LG]));
@@ -424,18 +444,11 @@ fn body<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
     }
     match &state.state {
         None => centered(label(i18n::text("gui.ports.loading"), palette.fg_dim)),
-        Some(PortsEvent::Unavailable(message)) => centered(label(message.to_string(), palette.fg_dim)),
+        Some(PortsEvent::Unavailable(message)) => super::error_state(message.to_string(), None, palette),
         Some(PortsEvent::Snapshot(snapshot)) => snapshot_page(app, state, snapshot, None, palette),
         Some(PortsEvent::Failing(message)) => match state.snapshot() {
             Some(snapshot) => snapshot_page(app, state, snapshot, Some(message.to_string()), palette),
-            None => centered(
-                column![
-                    label(message.to_string(), palette.err),
-                    text_button(&tr("Retry"), Some(Message::PortsRetry), Look::Primary, palette),
-                ]
-                .spacing(MD)
-                .align_x(Alignment::Center),
-            ),
+            None => super::error_state(message.to_string(), Some(Message::PortsRetry), palette),
         },
     }
 }
@@ -527,7 +540,7 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     if app.health_target().is_none() {
-        return centered(label(tr("Connect to a server first"), palette.fg_dim));
+        return super::connect_first(palette);
     }
     column![
         header(app, palette),

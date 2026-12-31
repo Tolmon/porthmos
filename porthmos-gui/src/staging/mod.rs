@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use porthmos_core::transfer::TransferSnapshot;
 use porthmos_core::transfer::rows::{QueueRow, RowKind, RowState, percent_of};
-use porthmos_core::{Entry, SessionId, VfsPath, from_os_path};
+use porthmos_core::{Entry, NameRules, SessionId, VfsPath, from_os_path};
 
 pub const PREFIX: &str = "porthmos-drag-";
 pub const STALE_AFTER: Duration = Duration::from_secs(24 * 3600);
@@ -34,7 +34,9 @@ impl Staging {
     }
 
     pub fn expecting(mut self, names: Vec<String>) -> Staging {
-        self.expected = names;
+        // As the download writes them, so a name like `C:x` cannot point the drag at a file outside the folder.
+        let rules = if cfg!(windows) { NameRules::Windows } else { NameRules::Permissive };
+        self.expected = names.iter().map(|name| rules.sanitize(name)).collect();
         self
     }
 
@@ -126,7 +128,7 @@ impl Job {
             started: Instant::now(),
             slow: false,
             count: entries.len(),
-            only_files: entries.iter().all(|entry| !entry.is_dir),
+            only_files: entries.iter().all(|entry| !entry.is_dir()),
         }
     }
 

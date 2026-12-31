@@ -1,3 +1,4 @@
+use crate::features::terminal::{TerminalCommand, TerminalReply, replied, requested};
 use porthmos_core::profiles::{ConnectionEntry, ConnectionSource};
 use porthmos_core::{
     Command, ConnectionState, Event, Handover, Location, Severity, Snippet, SnippetOutcome, SnippetResult, VfsPath,
@@ -347,13 +348,13 @@ async fn send_to_terminal_types_the_command_without_a_newline_after_the_terminal
     assert!(runs(&sent).is_empty());
     let id = sent
         .iter()
-        .find_map(|command| match command {
-            Command::OpenTerminal { id, .. } => Some(*id),
+        .find_map(|command| match requested(command) {
+            Some(TerminalCommand::Open { id, .. }) => Some(id),
             _ => None,
         })
         .expect("an OpenTerminal command");
     let (stream, mut end) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id, session: 3, stream: Handover::new(stream) }));
     let expected = format!("cd -- {} && clear\rdf -h", porthmos_ssh::shell_quote("/srv"));
     let mut bytes = vec![0u8; expected.len()];
     tokio::time::timeout(std::time::Duration::from_secs(2), end.from_client.read_exact(&mut bytes))
@@ -387,13 +388,13 @@ async fn send_to_terminal_writes_straight_into_an_open_terminal_of_that_connecti
     let id = harness
         .sent()
         .into_iter()
-        .find_map(|command| match command {
-            Command::OpenTerminal { id, .. } => Some(id),
+        .find_map(|command| match requested(&command) {
+            Some(TerminalCommand::Open { id, .. }) => Some(id),
             _ => None,
         })
         .expect("an OpenTerminal command");
     let (stream, mut end) = shell_pipe();
-    harness.feed(Event::TerminalOpened { id, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id, session: 3, stream: Handover::new(stream) }));
     let cd = format!("cd -- {} && clear\r", porthmos_ssh::shell_quote("/srv"));
     let mut bytes = vec![0u8; cd.len()];
     end.from_client.read_exact(&mut bytes).await.unwrap();
@@ -409,7 +410,7 @@ async fn send_to_terminal_writes_straight_into_an_open_terminal_of_that_connecti
         .unwrap();
     assert_eq!(typed, b"df -h");
     assert_eq!(harness.app.drawer().view, DrawerView::Terminals);
-    assert!(harness.sent().iter().all(|command| !matches!(command, Command::OpenTerminal { .. })));
+    assert!(harness.sent().iter().all(|command| !matches!(requested(command), Some(TerminalCommand::Open { .. }))));
 }
 
 #[tokio::test]

@@ -1,0 +1,32 @@
+//! The transfer commands driven through the whole engine.
+
+mod moves {
+    mod tests;
+}
+mod pause {
+    mod tests;
+}
+mod saved_transfers {
+    mod tests;
+}
+mod sync {
+    mod tests;
+}
+mod transfer {
+    mod tests;
+}
+
+/// The names the transfer tests use.
+pub(crate) mod prelude {
+
+    pub(crate) use porthmos_transfers::feature::{MoveBatch, TransferEvent, UNFINISHED_PROGRESS_SAVE};
+    pub(crate) use porthmos_vfs::Entry;
+
+    pub(crate) use crate::{
+        Severity,
+        engine::{Event, Internal, Location, PlanningScan},
+        sync::{SyncAction, SyncOptions, SyncPlan},
+        tasks::Scope,
+        transfer::{Direction, JobStatus, TransferOutcome, rows::RowKind},
+    };
+}

@@ -14,7 +14,7 @@ failures=0
 unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME PORTHMOS_INSTALL_DIR PORTHMOS_BIN_DIR
 
 release_tool() {
-  (cd "$ROOT" && cargo run -q -p porthmos-release -- "$@")
+  "$ROOT/scripts/release/porthmos-release.sh" "$@"
 }
 
 make_release() {
@@ -505,12 +505,23 @@ test_uninstall_removes_the_program_and_its_link_and_the_empty_folder() {
   [ -d "$home/.local/bin" ]
 }
 
+test_install_records_that_the_installer_put_the_program_there() {
+  local home
+  home=$(fresh_home origin)
+  make_release "$WORK/rel-origin" one
+  run_install "$home" "file://$WORK/rel-origin/dist" > /dev/null 2>&1
+  [ "$(cat "$home/.local/share/porthmos/porthmos-gui.origin")" = installer ]
+  run_uninstall "$home" > /dev/null 2>&1
+  [ ! -e "$home/.local/share/porthmos" ]
+}
+
 test_uninstall_removes_files_left_by_an_interrupted_update() {
   local home
   home=$(fresh_home un-leftovers)
   fake_install "$home"
   : > "$home/.local/share/porthmos/.porthmos.update.old.123"
   : > "$home/.local/share/porthmos/.porthmos.new.456"
+  : > "$home/.local/share/porthmos/.porthmos-gui.update.789"
   run_uninstall "$home" > /dev/null 2>&1
   [ ! -e "$home/.local/share/porthmos" ]
 }
@@ -638,6 +649,17 @@ test_uninstall_without_purge_keeps_settings_when_removing_the_gui() {
   fake_data "$home"
   run_uninstall "$home" > "$WORK/out-un-gui-keep" 2>&1
   [ -f "$home/.config/porthmos/connections.toml" ]
+  [ -f "$home/.local/state/porthmos/state.toml" ]
+}
+
+test_uninstall_removes_the_downloaded_copilot_program_but_keeps_settings() {
+  local home
+  home=$(fresh_home un-copilot)
+  fake_install_gui "$home"
+  fake_data "$home"
+  mkdir -p "$home/.local/state/porthmos/copilot/runtime"
+  run_uninstall "$home" > "$WORK/out-un-copilot" 2>&1
+  [ ! -e "$home/.local/state/porthmos/copilot" ]
   [ -f "$home/.local/state/porthmos/state.toml" ]
 }
 

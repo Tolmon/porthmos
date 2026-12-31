@@ -52,6 +52,11 @@ impl Panel {
         self.listing.entries()
     }
 
+    #[cfg(test)]
+    pub fn sort_runs(&self) -> usize {
+        self.listing.sort_runs()
+    }
+
     pub fn sort_spec(&self) -> SortSpec {
         self.listing.sort_spec()
     }
@@ -218,7 +223,7 @@ impl Panel {
     pub fn open_target(&self, row: usize) -> Option<VfsPath> {
         match self.rows().get(row)? {
             Row::Parent => self.listing.path().parent(),
-            Row::Entry(entry) if entry.is_dir => Some(entry.path.clone()),
+            Row::Entry(entry) if entry.is_dir() => Some(entry.path.clone()),
             Row::Entry(_) => None,
         }
     }

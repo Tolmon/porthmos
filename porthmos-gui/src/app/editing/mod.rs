@@ -30,6 +30,7 @@ impl App {
     }
 
     pub fn set_state_dir(&mut self, state_dir: PathBuf) {
+        self.load_lock_attempts(&state_dir);
         self.launcher.set_state_dir(state_dir);
     }
 
@@ -38,7 +39,7 @@ impl App {
             return;
         };
         let file = match panel.target_entries().as_slice() {
-            [entry] if !entry.is_dir => entry.clone(),
+            [entry] if !entry.is_dir() => entry.clone(),
             [] | [_] => return self.push_notice(Severity::Warning, tr("Can't edit a folder")),
             _ => return self.push_notice(Severity::Warning, tr("Select one file to edit")),
         };
@@ -49,12 +50,12 @@ impl App {
 
     fn spawn_edit(
         &mut self, edit_id: u64, spec: CommandSpec, env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
-        cleanup: Vec<PathBuf>, default_app: bool,
+        cleanup: Vec<PathBuf>, default_app: bool, new_console: bool,
     ) {
         let token = self.next_process_token;
         self.next_process_token += 1;
         self.jobs.insert(token, JobRole::Edit { edit_id, default_app });
-        self.launcher.spawn(ProcessJob { token, spec, env, cleanup });
+        self.launcher.spawn(ProcessJob { token, spec, env, cleanup, new_console });
     }
 
     fn finish_edit(&mut self, edit_id: u64, exit: EditorExit) {
@@ -64,19 +65,23 @@ impl App {
     pub(in crate::app) fn edit_ready(&mut self, edit_id: u64, file: PathBuf, editor: EditorCommand) {
         let platform: Platform = self.launcher.platform();
         match classify(&editor, platform) {
-            EditorKind::Window => self.spawn_edit(edit_id, editor_spec(&editor, &file), Vec::new(), Vec::new(), false),
+            EditorKind::Window => {
+                self.spawn_edit(edit_id, editor_spec(&editor, &file), Vec::new(), Vec::new(), false, false);
+            }
             EditorKind::Terminal => match self.launcher.terminal(
                 editor_spec(&editor, &file),
                 Vec::new(),
                 true,
                 self.gui_settings.terminal.as_deref(),
             ) {
-                Ok(launch) => self.spawn_edit(edit_id, launch.spec, launch.env, launch.cleanup, false),
+                Ok(launch) => {
+                    self.spawn_edit(edit_id, launch.spec, launch.env, launch.cleanup, false, launch.new_console);
+                }
                 Err(error) => self.finish_edit(edit_id, EditorExit::LaunchFailed(error.to_string())),
             },
             EditorKind::DefaultApp => {
                 let name = file.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
-                self.spawn_edit(edit_id, default_app_spec(&file, platform), Vec::new(), Vec::new(), true);
+                self.spawn_edit(edit_id, default_app_spec(&file, platform), Vec::new(), Vec::new(), true, false);
                 self.modals.push(Modal::EditWaiting { edit_id, name });
             }
         }

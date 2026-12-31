@@ -19,6 +19,7 @@ use crate::icons::Icon;
 use crate::shortcuts::Action;
 use crate::theme::{Palette, server_color};
 use crate::view::spacing::{MD, SM, XS};
+use crate::workspace::Workspace;
 
 const EDGE_WIDTH: f32 = 2.0;
 pub const RING_WIDTH: f32 = 2.0;
@@ -218,7 +219,9 @@ pub fn tab_strip(app: &App) -> Element<'_, Message> {
         entry.active &= showing;
         tabs = tabs.push(tab_button(entry, focused, palette));
     }
-    tabs = tabs.push(view_entries(app, palette));
+    if app.workspace() != Workspace::Terminals {
+        tabs = tabs.push(view_entries(app, palette));
+    }
     let hidden = scrollable::Scrollbar::new().width(0).scroller_width(0);
     let tabs = scrollable(tabs)
         .id(App::drawer_tabs_id())
@@ -333,23 +336,23 @@ fn header_actions<'a>(app: &'a App) -> Element<'a, Message> {
     };
     let split = app.drawer().view == DrawerView::Terminals && app.drawer().active_tab().is_some();
     let keyed = |title: &str, key: Action| with_keys(app.shortcuts(), tr(title), key);
-    row![
+    let mut actions = row![
         action(Icon::Add, keyed("New terminal tab", Action::TerminalNewTab), Some(Message::TerminalNewTab)),
         action(
             Icon::TwoPanes,
             keyed("Split terminal side by side", Action::TerminalSplitRight),
             split.then_some(Message::ActionRequested(Action::TerminalSplitRight)),
         ),
-        action(
+    ];
+    // The Terminals page is not a panel that can be closed.
+    if app.workspace() != Workspace::Terminals {
+        actions = actions.push(action(
             Icon::Close,
             keyed("Show or hide the bottom panel", Action::TerminalToggle),
-            Some(Message::BottomToggled)
-        ),
-    ]
-    .spacing(XS)
-    .padding([0.0, SM])
-    .align_y(alignment::Vertical::Center)
-    .into()
+            Some(Message::BottomToggled),
+        ));
+    }
+    actions.spacing(XS).padding([0.0, SM]).align_y(alignment::Vertical::Center).into()
 }
 
 fn layout_view<'a>(app: &'a App, tab: &'a TerminalTab, layout: &'a Layout, count: usize) -> Element<'a, Message> {
@@ -446,7 +449,7 @@ pub fn view(app: &App) -> Option<Element<'_, Message>> {
     Some(
         container(page)
             .width(Length::Fill)
-            .height(Length::Fixed(app.drawer_px()))
+            .height(if app.workspace() == Workspace::Terminals { Length::Fill } else { Length::Fixed(app.drawer_px()) })
             .style(filled(palette.terminal))
             .into(),
     )

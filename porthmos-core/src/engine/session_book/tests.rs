@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn ids_are_handed_out_in_order_starting_at_zero() {
-    let mut book = SessionBook::default();
+    let book = SessionBook::default();
 
     assert_eq!((book.allocate_id(), book.allocate_id(), book.allocate_id()), (0, 1, 2));
 }

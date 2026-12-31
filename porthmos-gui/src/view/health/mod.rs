@@ -21,7 +21,7 @@ use crate::health_view::{
     is_kernel_thread, memory_used, percent_text, swap_used, warnings,
 };
 use crate::theme::Palette;
-use crate::tunnels_view::rate_text;
+use crate::view::format::rate_text;
 use crate::workspace::HealthSection;
 
 const SUMMARY_WIDTH: f32 = 420.0;
@@ -422,13 +422,22 @@ fn glance_card<'a>(app: &App, palette: &Palette) -> Element<'a, Message> {
         }
         None => unknown(),
     };
-    let tunnels = label(count_text("gui.health.glance_open", app.running_tunnels()), palette.fg).into();
+    let tunnels = label(
+        count_text("gui.health.glance_open", app.features().summary(crate::features::TUNNELS).active),
+        palette.fg,
+    )
+    .into();
     let lines = column![
         heading_line(tr("At a glance"), None, palette),
         glance_row(tr("Services"), services, Message::HealthSectionChosen(HealthSection::Services), palette),
         glance_row(tr("Ports"), ports, Message::HealthSectionChosen(HealthSection::Ports), palette),
         glance_row(tr("Containers"), containers, Message::HealthSectionChosen(HealthSection::Containers), palette),
-        glance_row(tr("Tunnels"), tunnels, Message::ActionRequested(crate::shortcuts::Action::ShowTunnels), palette),
+        glance_row(
+            tr("Tunnels"),
+            tunnels,
+            Message::ActionRequested(crate::shortcuts::Action::Feature(crate::features::TUNNELS, "show_tunnels")),
+            palette
+        ),
     ]
     .spacing(XS);
     card(lines, palette)
@@ -623,6 +632,7 @@ fn dimmed(palette: &Palette) -> Palette {
         accent: palette.fg_dim,
         err: palette.fg_dim,
         warn: palette.fg_dim,
+        info: palette.fg_dim,
         ok: palette.fg_dim,
         ..*palette
     }
@@ -670,18 +680,11 @@ fn body<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
     let state = app.health();
     match &state.state {
         None => centered(label(i18n::text("gui.health.loading"), palette.fg_dim)),
-        Some(MonitorState::Unavailable(message)) => centered(label(message.to_string(), palette.fg_dim)),
+        Some(MonitorState::Unavailable(message)) => super::error_state(message.to_string(), None, palette),
         Some(MonitorState::Snapshot(snapshot)) => snapshot_page(app, snapshot, None, palette),
         Some(MonitorState::Failing(message)) => match state.snapshot() {
             Some(snapshot) => snapshot_page(app, snapshot, Some(message.to_string()), palette),
-            None => centered(
-                column![
-                    label(message.to_string(), palette.err),
-                    text_button(&tr("Retry"), Some(Message::HealthRetry), Look::Primary, palette),
-                ]
-                .spacing(MD)
-                .align_x(Alignment::Center),
-            ),
+            None => super::error_state(message.to_string(), Some(Message::HealthRetry), palette),
         },
     }
 }
@@ -735,7 +738,7 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
 pub fn view(app: &App) -> Element<'_, Message> {
     let palette = app.palette();
     if app.health_target().is_none() {
-        return centered(label(tr("Connect to a server first"), palette.fg_dim));
+        return super::connect_first(palette);
     }
     column![container(body(app, palette)).width(Length::Fill).height(Length::Fill),].into()
 }

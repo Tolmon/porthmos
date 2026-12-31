@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use porthmos_keys::KeyKind;
 use porthmos_monitor::{ContainerRef, ContainerVerb};
 use porthmos_monitor::{ResourceKind, ResourceRef, ResourceVerb};
-use porthmos_tunnel::{TunnelKey, TunnelSpec};
 
-use porthmos_vfs::{Answer, Entry, ShellSize, VfsPath};
+use porthmos_protocol::Answer;
+use porthmos_vfs::{Entry, VfsPath};
 
 use crate::{
     config::{
@@ -21,10 +21,10 @@ use crate::{
     transfer::{conflicts::Resolution, rows::RowKind},
 };
 
-pub type SessionId = u64;
+pub use porthmos_kernel::SessionId;
 pub type TerminalId = u64;
 pub type RequestId = u64;
-pub type LogId = u64;
+pub use porthmos_server_tools::LogId;
 pub type RunId = u64;
 pub type AgentId = u64;
 pub type CardId = u64;
@@ -141,11 +141,7 @@ pub enum ToolActor {
     Agent(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Location {
-    Local,
-    Session(SessionId),
-}
+pub use porthmos_kernel::Location;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -153,6 +149,8 @@ pub enum Command {
         profile: String,
     },
     ReopenConnections,
+    /// Sets aside the local data nobody can read and starts new files with a new key.
+    StartOverLocalData,
     ActiveConnection {
         session: Option<SessionId>,
     },
@@ -182,17 +180,6 @@ pub enum Command {
     },
     PrepareLocalShell {
         directory: VfsPath,
-    },
-    OpenTerminal {
-        id: TerminalId,
-        session: SessionId,
-        size: ShellSize,
-    },
-    OpenContainerShell {
-        id: TerminalId,
-        session: SessionId,
-        container: ContainerRef,
-        size: ShellSize,
     },
     RememberPanel {
         kind: PanelKind,
@@ -312,6 +299,8 @@ pub enum Command {
     ListProfiles,
     VerifyAudit,
     ReadAudit,
+    /// Every audit entry of a plan, however far back; answered by `Event::PlanAudit`.
+    ReadPlanAudit,
     SetAgentPolicies {
         policies: crate::AgentPolicies,
     },
@@ -432,6 +421,12 @@ pub enum Command {
         connection: String,
         path: Option<String>,
     },
+    /// Sets the identity file and the certificate file of one saved connection.
+    SetConnectionCertificate {
+        connection: String,
+        identity_file: String,
+        certificate_file: String,
+    },
     InstallKey {
         connection: String,
         public_line: String,
@@ -527,6 +522,14 @@ pub enum Command {
     },
     ChatGptSignIn,
     ChatGptSignOut,
+    CopilotSignIn {
+        /// The owner has agreed to download the runtime.
+        download_confirmed: bool,
+    },
+    CopilotCancel,
+    CopilotSignOut {
+        remove_runtime: bool,
+    },
     SetAgentSettings {
         provider: porthmos_provider::ProviderId,
         model: String,
@@ -540,22 +543,8 @@ pub enum Command {
     RemoveProvider {
         provider: porthmos_provider::ProviderId,
     },
-    SaveTunnel {
-        original: Option<TunnelKey>,
-        spec: Box<TunnelSpec>,
-    },
-    DeleteTunnel {
-        key: TunnelKey,
-    },
-    StartTunnel {
-        key: TunnelKey,
-    },
-    StopTunnel {
-        key: TunnelKey,
-    },
-    RestartTunnel {
-        key: TunnelKey,
-    },
+    /// A message for one feature; the engine hands it to the feature the envelope names.
+    Feature(porthmos_kernel::Envelope),
     StartMonitor {
         session: SessionId,
     },

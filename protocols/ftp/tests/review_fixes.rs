@@ -6,7 +6,8 @@ use std::{
 };
 
 use porthmos_ftp::Ftp;
-use porthmos_vfs::{Answer, ErrorKind, FileKind, FileSystem, Protocol, VfsPath};
+use porthmos_protocol::{Answer, Protocol};
+use porthmos_vfs::{ErrorKind, FileKind, FileSystem, VfsPath};
 use support::scripted::{self, Node, Script};
 use tokio::io::AsyncWriteExt;
 
@@ -19,6 +20,7 @@ async fn connect(port: u16) -> Arc<dyn FileSystem> {
         .connect(&support::target(port, support::USER, Some("pw"), "plain"), &mut support::answers(vec![]))
         .await
         .unwrap()
+        .fs
 }
 
 fn is_file(node: Option<Node>) -> bool {
@@ -36,7 +38,7 @@ async fn a_list_only_server_lists_files_and_directories() {
     entries.sort_by(|a, b| a.name.cmp(&b.name));
 
     assert_eq!(
-        entries.iter().map(|e| (e.name.as_str(), e.is_dir, e.size)).collect::<Vec<_>>(),
+        entries.iter().map(|e| (e.name.as_str(), e.is_dir(), e.metadata.size)).collect::<Vec<_>>(),
         [("a.txt", false, 5), ("photos", true, 0)]
     );
 }
@@ -51,7 +53,7 @@ async fn a_symlinked_directory_is_browsable_but_read_dir_reports_it_as_a_link() 
     let listed = fs.list(&VfsPath::new("/")).await.unwrap();
     let items = fs.read_dir(&VfsPath::new("/")).await.unwrap();
 
-    assert!(listed.iter().any(|entry| entry.name == "shared" && entry.is_dir));
+    assert!(listed.iter().any(|entry| entry.name == "shared" && entry.is_dir()));
     assert!(items.iter().any(|item| item.name == "shared" && item.metadata.kind == FileKind::Symlink));
 }
 
@@ -229,10 +231,12 @@ async fn a_server_that_lists_mfmt_can_set_times() {
     server.file("/a.txt", b"12345");
     let fs = connect(server.port).await;
 
-    fs.set_modified(&VfsPath::new("/a.txt"), 1_700_000_000).await.unwrap();
+    fs.set_modified(&VfsPath::new("/a.txt"), std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+        .await
+        .unwrap();
 
     assert!(fs.can_set_modified());
-    assert_eq!(fs.time_resolution(), 60);
+    assert_eq!(fs.time_resolution(), std::time::Duration::from_secs(60));
     assert_eq!(server.mfmt_calls.lock().unwrap().as_slice(), [("20231114221320".to_string(), "/a.txt".to_string())]);
 }
 
@@ -242,7 +246,10 @@ async fn a_server_without_mfmt_cannot_set_times_and_is_never_asked() {
     server.file("/a.txt", b"12345");
     let fs = connect(server.port).await;
 
-    let error = fs.set_modified(&VfsPath::new("/a.txt"), 5).await.unwrap_err();
+    let error = fs
+        .set_modified(&VfsPath::new("/a.txt"), std::time::UNIX_EPOCH + std::time::Duration::from_secs(5))
+        .await
+        .unwrap_err();
 
     assert!(!fs.can_set_modified());
     assert_eq!(error.kind(), ErrorKind::Unsupported);
@@ -254,7 +261,10 @@ async fn mfmt_on_a_missing_file_is_not_found() {
     let server = scripted::start(Script { mfmt: true, ..Script::default() }).await;
     let fs = connect(server.port).await;
 
-    let error = fs.set_modified(&VfsPath::new("/missing"), 5).await.unwrap_err();
+    let error = fs
+        .set_modified(&VfsPath::new("/missing"), std::time::UNIX_EPOCH + std::time::Duration::from_secs(5))
+        .await
+        .unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::NotFound);
 }
@@ -294,11 +304,16 @@ async fn a_time_beyond_year_9999_is_refused_without_asking_the_server() {
     server.file("/a.txt", b"12345");
     let fs = connect(server.port).await;
 
-    for seconds in [253_402_300_800, u64::MAX] {
-        let error = fs.set_modified(&VfsPath::new("/a.txt"), seconds).await.unwrap_err();
+    for seconds in [253_402_300_800] {
+        let error = fs
+            .set_modified(&VfsPath::new("/a.txt"), std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .await
+            .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Other, "{seconds}");
     }
-    fs.set_modified(&VfsPath::new("/a.txt"), 253_402_300_799).await.unwrap();
+    fs.set_modified(&VfsPath::new("/a.txt"), std::time::UNIX_EPOCH + std::time::Duration::from_secs(253_402_300_799))
+        .await
+        .unwrap();
 
     assert_eq!(server.mfmt_calls.lock().unwrap().as_slice(), [("99991231235959".to_string(), "/a.txt".to_string())]);
 }

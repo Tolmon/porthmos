@@ -1,40 +1,52 @@
 //! Lets the owner give a sudo password for one approved command, without the agent ever seeing it.
 //!
-//! The password stays in this process and in the script sent to the server's shell; a `sudo` function at the
-//! top of that script feeds it to `sudo -S`, so it is in no argument list. It is used once and is taken out of
-//! anything the command prints.
+//! The password stays in this process and in the script sent to the server's shell. The script's first line hands
+//! it to `sudo -v` and to nothing else, so the approved command's own input is left alone and the password is in no
+//! argument list. It is used once, for that command only, and is taken out of anything the command prints.
 
+use porthmos_exec::{Command, ExecError};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use porthmos_vfs::{CommandOutput, CommandRunner, ProtocolError, async_trait};
+use porthmos_exec::{CommandOutput, Exec};
+use porthmos_vfs::async_trait;
 
 use crate::Passphrase;
 
 const SHELL: &str = "sh -s";
 const HIDDEN: &str = "[REDACTED]";
 
-pub(crate) type Password = Arc<Mutex<Option<Passphrase>>>;
+/// A password and the command text the owner approved when giving it.
+pub(crate) struct Approved {
+    pub(crate) command: String,
+    pub(crate) password: Passphrase,
+}
+
+pub(crate) type Password = Arc<Mutex<Option<Approved>>>;
 
 pub(crate) struct SudoRunner {
-    inner: Arc<dyn CommandRunner>,
+    inner: Arc<dyn Exec>,
     password: Password,
 }
 
 impl SudoRunner {
-    pub(crate) fn new(inner: Arc<dyn CommandRunner>, password: Password) -> Self {
+    pub(crate) fn new(inner: Arc<dyn Exec>, password: Password) -> Self {
         Self { inner, password }
+    }
+
+    /// The password, if this run is the approved command, given as a command line or as a script for the shell.
+    fn take_for(&self, command: &Command, input: &[u8]) -> Option<Approved> {
+        let mut held = self.password.lock().unwrap_or_else(PoisonError::into_inner);
+        let approved = held.as_ref()?;
+        let line = input.is_empty() && *command == Command::shell(approved.command.as_str());
+        let script = *command == Command::shell(SHELL) && input == approved.command.as_bytes();
+        if line || script { held.take() } else { None }
     }
 }
 
-/// The script with a `sudo` that answers its own password prompt.
-fn with_password(script: &[u8], password: &str) -> Vec<u8> {
+/// The script, after sudo has been told the password; `sudo -n` in it then needs none.
+fn with_password(script: &str, password: &str) -> Vec<u8> {
     let quoted = porthmos_broker::shell_quote(password);
-    let function = format!(
-        "sudo() {{ if [ \"$1\" = -n ]; then shift; fi; printf '%s\\n' {quoted} | command sudo -S -p '' \"$@\"; }}\n"
-    );
-    let mut text = function.into_bytes();
-    text.extend_from_slice(script);
-    text
+    format!("printf '%s\\n' {quoted} | sudo -S -p '' -v || exit 1\n{script}\n").into_bytes()
 }
 
 fn hide(bytes: Vec<u8>, password: &str) -> Vec<u8> {
@@ -45,15 +57,14 @@ fn hide(bytes: Vec<u8>, password: &str) -> Vec<u8> {
 }
 
 #[async_trait]
-impl CommandRunner for SudoRunner {
-    async fn run_with_input(&self, command: &str, input: &[u8]) -> Result<CommandOutput, ProtocolError> {
-        let uses_sudo = command == SHELL && String::from_utf8_lossy(input).contains("sudo");
-        let given = uses_sudo.then(|| self.password.lock().unwrap_or_else(PoisonError::into_inner).take()).flatten();
-        let Some(given) = given else {
+impl Exec for SudoRunner {
+    async fn run_with_input(&self, command: &Command, input: &[u8]) -> Result<CommandOutput, ExecError> {
+        let Some(approved) = self.take_for(command, input) else {
             return self.inner.run_with_input(command, input).await;
         };
-        let password = given.as_str();
-        let mut output = self.inner.run_with_input(command, &with_password(input, password)).await?;
+        let password = approved.password.as_str();
+        let script = with_password(&approved.command, password);
+        let mut output = self.inner.run_with_input(&Command::shell(SHELL), &script).await?;
         output.stdout = hide(output.stdout, password);
         output.stderr = hide(output.stderr, password);
         Ok(output)

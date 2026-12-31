@@ -3,7 +3,8 @@ mod support;
 use std::{sync::Arc, time::Duration};
 
 use porthmos_ftp::Ftp;
-use porthmos_vfs::{ErrorKind, FileKind, FileSystem, Protocol, VfsPath};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::{ErrorKind, FileKind, FileSystem, VfsPath};
 #[cfg(unix)]
 use tokio::io::AsyncWriteExt;
 
@@ -13,6 +14,7 @@ async fn connect_to(server: &support::Server) -> Arc<dyn FileSystem> {
         .connect(&support::target(server.port, support::USER, Some("pw"), "plain"), &mut support::answers(vec![]))
         .await
         .unwrap()
+        .fs
 }
 
 async fn names(fs: &Arc<dyn FileSystem>, dir: &str) -> Vec<String> {
@@ -33,13 +35,14 @@ async fn lists_files_and_directories_with_sizes() {
     entries.sort_by(|a, b| a.name.cmp(&b.name));
 
     assert_eq!(
-        entries.iter().map(|e| (e.name.as_str(), e.is_dir, e.size)).collect::<Vec<_>>(),
-        [("a.txt", false, 5), ("photos", true, entries[1].size)]
+        entries.iter().map(|e| (e.name.as_str(), e.is_dir(), e.metadata.size)).collect::<Vec<_>>(),
+        [("a.txt", false, 5), ("photos", true, entries[1].metadata.size)]
     );
     assert_eq!(entries[0].path, VfsPath::new("/a.txt"));
 }
 
-fn within_a_day_of_now(modified: Option<u64>) -> bool {
+fn within_a_day_of_now(modified: Option<std::time::SystemTime>) -> bool {
+    let modified = modified.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|age| age.as_secs());
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     modified.is_some_and(|seconds| seconds.abs_diff(now) < 86_400)
 }
@@ -52,7 +55,7 @@ async fn list_reports_the_modification_time_of_a_new_file() {
 
     let entries = fs.list(&VfsPath::new("/")).await.unwrap();
 
-    assert!(within_a_day_of_now(entries[0].modified), "{:?}", entries[0].modified);
+    assert!(within_a_day_of_now(entries[0].metadata.modified), "{:?}", entries[0].metadata.modified);
 }
 
 #[tokio::test]

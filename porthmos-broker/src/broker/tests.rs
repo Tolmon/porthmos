@@ -1,3 +1,4 @@
+use porthmos_protocol::testing::Recorded;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -5,20 +6,21 @@ use std::time::Duration;
 use async_trait::async_trait;
 use chrono::{DateTime, TimeZone, Utc};
 use porthmos_audit::{Actor, AuditLog, Entry, Outcome, Verdict, verify};
+use porthmos_exec::FakeExec;
+use porthmos_exec::{CommandOutput, Exec};
+use porthmos_ops::{OWNER_ROLE, Subject, SubjectKind};
 use porthmos_redact::{MAX_INPUT_BYTES, PathRules};
-use porthmos_vfs::testing::FakeRunner;
-use porthmos_vfs::{CommandOutput, CommandRunner, ProtocolError};
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, oneshot};
 use tokio::time::Instant;
 
 use super::*;
 use crate::arguments::{ArgumentError, Arguments};
-use crate::caution::Caution;
-use crate::policy::{DenyReason, Mode, Policy, Risk, Tier};
 use crate::registry::Registry;
 use crate::sink::{AuditSink, SinkError};
 use crate::tool::{Tool, ToolContext, ToolError, ToolOutput};
+use porthmos_ops::Caution;
+use porthmos_ops::{DenyReason, Mode, Policy, Risk, Tier};
 
 const CONSENT_TIMEOUT: Duration = Duration::from_secs(60);
 const SECRET_FILLER: &str = "qqqqqqqq";
@@ -41,8 +43,8 @@ fn hostile_key() -> String {
     format!("evil\nkey {} {}", github_token(), "x".repeat(10_000))
 }
 
-fn agent() -> Actor {
-    Actor::Agent("diagnostics".to_string())
+fn agent() -> Subject {
+    Subject::agent("diagnostics").with_roles([OWNER_ROLE])
 }
 
 fn stdout(text: &[u8]) -> CommandOutput {
@@ -90,7 +92,7 @@ struct ScriptedConsent {
     script: Script,
     requests: Mutex<Vec<ConsentRequest>>,
     dispatched: Mutex<Vec<ApprovedBy>>,
-    runner: Arc<FakeRunner>,
+    runner: Arc<FakeExec>,
     runner_calls_when_asked: Mutex<Vec<usize>>,
     events: Events,
 }
@@ -100,7 +102,7 @@ impl Consent for ScriptedConsent {
     async fn ask(&self, request: &ConsentRequest) -> ConsentAnswer {
         self.events.lock().unwrap().push("consent".to_string());
         self.requests.lock().unwrap().push(request.clone());
-        self.runner_calls_when_asked.lock().unwrap().push(self.runner.calls());
+        self.runner_calls_when_asked.lock().unwrap().push(self.runner.calls().len());
         match self.script {
             Script::Answer(answer) => said(answer),
             Script::After(delay, answer) => {
@@ -125,9 +127,11 @@ fn said(yes: bool) -> ConsentAnswer {
 struct PanicRunner;
 
 #[async_trait]
-impl CommandRunner for PanicRunner {
-    async fn run_with_input(&self, command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
-        panic!("the runner must not be called, got {command}");
+impl Exec for PanicRunner {
+    async fn run_with_input(
+        &self, command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
+        panic!("the runner must not be called, got {command:?}");
     }
 }
 
@@ -137,8 +141,10 @@ struct GateRunner {
 }
 
 #[async_trait]
-impl CommandRunner for GateRunner {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for GateRunner {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         self.started.fetch_add(1, Ordering::SeqCst);
         self.gate.acquire().await.expect("the gate stays open").forget();
         Ok(stdout(b"done"))
@@ -184,6 +190,10 @@ impl Tool for FakeTool {
         r#"{"type":"object"}"#
     }
 
+    fn elevated(&self, _arguments: &Value) -> bool {
+        self.name == "fake_elevated"
+    }
+
     fn preview(&self, arguments: &Value) -> Result<String, ArgumentError> {
         Ok(format!("cat -- {}", path_of(arguments)?))
     }
@@ -196,7 +206,7 @@ impl Tool for FakeTool {
         let command = self.preview(arguments).map_err(|_| ToolError::Failed("bad".to_string()))?;
         let output = context
             .runner
-            .run(&command)
+            .run(&porthmos_exec::Command::shell(command))
             .await
             .map_err(|_| ToolError::Failed("the command could not be run".to_string()))?;
         match self.behaviour {
@@ -218,7 +228,7 @@ struct Harness {
     broker: Broker,
     sink: Arc<RecordingSink>,
     consent: Arc<ScriptedConsent>,
-    runner: Arc<FakeRunner>,
+    runner: Arc<FakeExec>,
     events: Events,
     rules: PathRules,
 }
@@ -238,7 +248,7 @@ impl Default for Setup {
 
 fn harness(setup: Setup) -> Harness {
     let events: Events = Arc::default();
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     let sink = Arc::new(RecordingSink {
         entries: Mutex::default(),
         attempts: AtomicUsize::new(0),
@@ -267,23 +277,23 @@ fn harness(setup: Setup) -> Harness {
         events: events.clone(),
     }));
     let broker = Broker::new(registry, setup.policy, sink.clone(), consent.clone(), CONSENT_TIMEOUT);
-    Harness { broker, sink, consent, runner, events, rules: PathRules::new(&[]) }
+    Harness { broker, sink, consent, runner, events, rules: PathRules::default() }
 }
 
 struct Request<'a> {
-    actor: Actor,
+    actor: Subject,
     connection: &'a str,
     tier: Option<Tier>,
     tool: &'a str,
     arguments: Value,
-    runner: Option<&'a dyn CommandRunner>,
+    runner: Option<&'a dyn Exec>,
     timeout: Option<Duration>,
     output_cap: Option<usize>,
     mode: Option<Mode>,
 }
 
 impl<'a> Request<'a> {
-    fn agent(tool: &'a str, arguments: Value, runner: &'a dyn CommandRunner) -> Request<'a> {
+    fn agent(tool: &'a str, arguments: Value, runner: &'a dyn Exec) -> Request<'a> {
         Request {
             actor: agent(),
             connection: "web-1",
@@ -300,7 +310,7 @@ impl<'a> Request<'a> {
     fn into_call(self, rules: &'a PathRules) -> (Call<'a>, oneshot::Sender<()>) {
         let (sender, cancel) = oneshot::channel();
         let call = Call {
-            actor: self.actor,
+            subject: self.actor,
             connection: self.connection,
             tier: self.tier,
             tool: self.tool,
@@ -339,8 +349,8 @@ async fn agent_success_writes_requested_then_ok_and_returns_redacted_text() {
     assert_eq!(seen(&harness.events), ["audit:requested", "run", "audit:ok"]);
     assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Ok]);
     let last = harness.sink.entries().pop().unwrap();
-    assert_eq!(last.redactions, 1);
-    assert_eq!(last.output_bytes, result.text.len() as u64);
+    assert_eq!(last.payload["redactions"], 1);
+    assert_eq!(last.payload["output_bytes"], result.text.len() as u64);
     assert_eq!(harness.runner.commands(), ["cat -- /var/log/app.log"]);
 }
 
@@ -393,11 +403,11 @@ async fn final_record_repeats_action_connection_environment_and_summary() {
     let entries = harness.sink.entries();
     assert_eq!(entries.len(), 2);
     for entry in &entries {
-        assert_eq!(entry.actor, agent());
+        assert_eq!(entry.actor, Actor::Agent("diagnostics".to_string()));
         assert_eq!(entry.action, "fake_read");
-        assert_eq!(entry.connection, "web-1");
-        assert_eq!(entry.environment, "staging");
-        assert_eq!(entry.summary, "fake_read path: /var/log/app.log");
+        assert_eq!(entry.payload["connection"], "web-1");
+        assert_eq!(entry.payload["environment"], "staging");
+        assert_eq!(entry.payload["summary"], "fake_read path: /var/log/app.log");
     }
 }
 
@@ -448,7 +458,7 @@ async fn prod_call_asks_consent_before_any_command_runs() {
     run(&harness, request).await.unwrap();
     assert_eq!(*harness.consent.runner_calls_when_asked.lock().unwrap(), [0]);
     assert_eq!(seen(&harness.events), ["audit:requested", "consent", "audit:approved", "run", "audit:ok"]);
-    assert_eq!(harness.runner.calls(), 1);
+    assert_eq!(harness.runner.calls().len(), 1);
 }
 
 #[tokio::test]
@@ -538,7 +548,7 @@ async fn approved_prod_call_runs_and_returns_the_result() {
     let result = run(&harness, request).await.unwrap();
     assert_eq!(result.text, "uptime 3 days");
     assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Approved, Outcome::Ok]);
-    assert!(harness.sink.entries().iter().all(|entry| entry.environment == "prod"));
+    assert!(harness.sink.entries().iter().all(|entry| entry.payload["environment"] == "prod"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -558,7 +568,7 @@ async fn cancel_during_run_writes_cancelled() {
     harness.runner.hang();
     let (call, sender) = Request::agent("fake_read", read_path(), &*harness.runner).into_call(&harness.rules);
     let driver = async {
-        while harness.runner.calls() == 0 {
+        while harness.runner.calls().is_empty() {
             tokio::task::yield_now().await;
         }
         sender.send(()).unwrap();
@@ -659,7 +669,7 @@ async fn dropping_the_call_while_it_runs_writes_cancelled() {
     tokio::select! {
         _ = harness.broker.run(call) => panic!("the hanging call cannot finish"),
         () = async {
-            while harness.runner.calls() == 0 {
+            while harness.runner.calls().is_empty() {
                 tokio::task::yield_now().await;
             }
         } => {}
@@ -693,7 +703,7 @@ async fn dropping_a_call_that_never_passed_the_policy_writes_nothing_more() {
 #[tokio::test]
 async fn a_panicking_tool_writes_one_failed_final_record() {
     let harness = Arc::new(harness(Setup { behaviour: Behaviour::Panic, ..Setup::default() }));
-    let rules: &'static PathRules = Box::leak(Box::new(PathRules::new(&[])));
+    let rules: &'static PathRules = Box::leak(Box::new(PathRules::default()));
     let shared = harness.clone();
     let joined = tokio::spawn(async move {
         let (call, _sender) = Request::agent("fake_read", read_path(), &PanicRunner).into_call(rules);
@@ -738,7 +748,7 @@ async fn token_in_output_is_redacted_and_counted_in_the_audit_record() {
     let result = run(&harness, Request::agent("fake_read", read_path(), &*harness.runner)).await.unwrap();
     assert_eq!(result.text, "a [REDACTED:github_token]\nb [REDACTED:aws_key]\n");
     assert_eq!(result.redactions, 2);
-    assert_eq!(harness.sink.entries()[1].redactions, 2);
+    assert_eq!(harness.sink.entries()[1].payload["redactions"], 2);
 }
 
 #[tokio::test]
@@ -753,7 +763,7 @@ async fn secret_straddling_the_output_cap_never_appears() {
     assert!(!result.text.contains("qqqq"));
     assert!(!result.text.contains(&["gh", "p_"].concat()));
     assert!(result.text.starts_with(&"a".repeat(89)));
-    assert_eq!(harness.sink.entries()[1].output_bytes, result.text.len() as u64);
+    assert_eq!(harness.sink.entries()[1].payload["output_bytes"], result.text.len() as u64);
 }
 
 #[tokio::test]
@@ -773,7 +783,7 @@ async fn output_with_a_nul_character_is_withheld() {
     let result = run(&harness, Request::agent("fake_read", read_path(), &*harness.runner)).await;
     assert_eq!(result, Err(BrokerError::Withheld));
     assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Denied]);
-    assert_eq!(harness.sink.entries()[1].output_bytes, 0);
+    assert_eq!(harness.sink.entries()[1].payload["output_bytes"], 0);
 }
 
 #[tokio::test]
@@ -815,7 +825,7 @@ async fn audit_entries_never_contain_output_or_argument_values_that_look_secret(
     let entries = harness.sink.entries();
     assert_eq!(entries.len(), 3);
     for entry in entries {
-        for field in [&entry.action, &entry.connection, &entry.environment, &entry.summary, &format!("{entry:?}")] {
+        for field in [entry.action.as_str(), &entry.payload.to_string(), &format!("{entry:?}")] {
             for secret in [SECRET_FILLER, "hunter-two", &aws_key()] {
                 assert!(!field.contains(secret), "{secret} leaked into {field}");
             }
@@ -828,7 +838,7 @@ async fn summary_names_the_tool_and_records_the_path_that_was_read() {
     let harness = harness(Setup::default());
     harness.runner.push(Ok(stdout(b"fine")));
     run(&harness, Request::agent("fake_read", json!({ "path": "/etc/hosts" }), &*harness.runner)).await.unwrap();
-    assert!(harness.sink.entries().iter().all(|entry| entry.summary == "fake_read path: /etc/hosts"));
+    assert!(harness.sink.entries().iter().all(|entry| entry.payload["summary"] == "fake_read path: /etc/hosts"));
 }
 
 #[tokio::test]
@@ -844,11 +854,11 @@ async fn hostile_argument_key_is_hidden_from_the_error_and_the_audit_record() {
     }
     let entry = harness.sink.entries().pop().unwrap();
     assert_eq!(entry.outcome, Outcome::Denied);
-    assert_eq!(entry.summary, "fake_read (hidden); unknown argument `(hidden)`");
+    assert_eq!(entry.payload["summary"], "fake_read (hidden); unknown argument `(hidden)`");
 }
 
 #[tokio::test]
-async fn user_call_skips_audit_redaction_and_consent_and_uses_its_own_timeout_and_cap() {
+async fn user_call_skips_redaction_and_consent_and_uses_its_own_timeout_and_cap() {
     let harness = harness(Setup { script: Script::Answer(false), ..Setup::default() });
     let raw = format!("raw {} output", github_token());
     harness.runner.push(Ok(CommandOutput {
@@ -857,7 +867,8 @@ async fn user_call_skips_audit_redaction_and_consent_and_uses_its_own_timeout_an
         status: Some(3),
     }));
     let request = Request {
-        actor: Actor::User,
+        actor: Subject::user("you").with_roles([OWNER_ROLE]),
+        mode: Some(Mode::Allow),
         tier: Some(Tier::Prod),
         output_cap: Some(20),
         ..Request::agent("fake_read", read_path(), &*harness.runner)
@@ -868,9 +879,10 @@ async fn user_call_skips_audit_redaction_and_consent_and_uses_its_own_timeout_an
     assert_eq!(result.redactions, 0);
     assert_eq!(result.status, Some(3));
     assert_eq!(result.stderr, "stderr text");
-    assert!(harness.sink.entries().is_empty());
+    assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Ok]);
+    assert!(harness.sink.entries().iter().all(|entry| entry.actor == Actor::User));
     assert!(harness.consent.requests.lock().unwrap().is_empty());
-    assert_eq!(seen(&harness.events), ["run"]);
+    assert_eq!(seen(&harness.events), ["audit:requested", "run", "audit:ok"]);
 }
 
 #[tokio::test]
@@ -878,7 +890,11 @@ async fn user_call_without_a_cap_returns_the_whole_output() {
     let harness = harness(Setup::default());
     let big = "z".repeat(2 * 1024 * 1024);
     harness.runner.push(Ok(stdout(big.as_bytes())));
-    let request = Request { actor: Actor::User, ..Request::agent("fake_read", read_path(), &*harness.runner) };
+    let request = Request {
+        actor: Subject::user("you").with_roles([OWNER_ROLE]),
+        mode: Some(Mode::Allow),
+        ..Request::agent("fake_read", read_path(), &*harness.runner)
+    };
     let result = run(&harness, request).await.unwrap();
     assert_eq!(result.text.len(), big.len());
     assert!(!result.truncated);
@@ -889,44 +905,56 @@ async fn user_call_uses_its_own_timeout_even_beyond_the_agent_maximum() {
     let harness = harness(Setup::default());
     harness.runner.hang();
     let request = Request {
-        actor: Actor::User,
+        actor: Subject::user("you").with_roles([OWNER_ROLE]),
+        mode: Some(Mode::Allow),
         timeout: Some(Duration::from_secs(600)),
         ..Request::agent("fake_read", read_path(), &*harness.runner)
     };
     let started = Instant::now();
     assert_eq!(run(&harness, request).await, Err(BrokerError::TimedOut));
     assert_eq!(started.elapsed(), Duration::from_secs(600));
-    assert!(harness.sink.entries().is_empty());
+    assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Failed]);
+    assert!(harness.sink.entries().iter().all(|entry| entry.actor == Actor::User));
 }
 
 #[tokio::test]
 async fn user_call_can_be_cancelled() {
     let harness = harness(Setup::default());
     harness.runner.hang();
-    let request = Request { actor: Actor::User, ..Request::agent("fake_read", read_path(), &*harness.runner) };
+    let request = Request {
+        actor: Subject::user("you").with_roles([OWNER_ROLE]),
+        mode: Some(Mode::Allow),
+        ..Request::agent("fake_read", read_path(), &*harness.runner)
+    };
     let (call, sender) = request.into_call(&harness.rules);
     let driver = async {
-        while harness.runner.calls() == 0 {
+        while harness.runner.calls().is_empty() {
             tokio::task::yield_now().await;
         }
         sender.send(()).unwrap();
     };
     let (result, ()) = tokio::join!(harness.broker.run(call), driver);
     assert_eq!(result, Err(BrokerError::Cancelled));
-    assert!(harness.sink.entries().is_empty());
+    assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Cancelled]);
+    assert!(harness.sink.entries().iter().all(|entry| entry.actor == Actor::User));
 }
 
 #[tokio::test]
 async fn user_call_may_run_execute_risk_tools() {
     let harness = harness(Setup::default());
     harness.runner.push(Ok(stdout(b"ran")));
-    let request = Request { actor: Actor::User, ..Request::agent("fake_exec", read_path(), &*harness.runner) };
+    let request = Request {
+        actor: Subject::user("you").with_roles([OWNER_ROLE]),
+        mode: Some(Mode::Allow),
+        ..Request::agent("fake_exec", read_path(), &*harness.runner)
+    };
     assert_eq!(run(&harness, request).await.unwrap().text, "ran");
-    assert!(harness.sink.entries().is_empty());
+    assert_eq!(harness.sink.outcomes(), [Outcome::Requested, Outcome::Ok]);
+    assert!(harness.sink.entries().iter().all(|entry| entry.actor == Actor::User));
 }
 
 #[tokio::test]
-async fn user_call_failures_write_no_record_and_never_call_the_runner() {
+async fn user_call_failures_are_audited_as_denied_and_never_call_the_runner() {
     let harness = harness(Setup::default());
     let cases = [
         ("no_such_tool", read_path(), true, BrokerError::UnknownTool),
@@ -934,14 +962,33 @@ async fn user_call_failures_write_no_record_and_never_call_the_runner() {
         ("fake_read", read_path(), false, BrokerError::Unsupported),
     ];
     for (tool, arguments, with_runner, expected) in cases {
-        let mut request = Request { actor: Actor::User, ..Request::agent(tool, arguments, &PanicRunner) };
+        let mut request = Request {
+            actor: Subject::user("you").with_roles([OWNER_ROLE]),
+            mode: Some(Mode::Allow),
+            ..Request::agent(tool, arguments, &PanicRunner)
+        };
         if !with_runner {
             request.runner = None;
         }
         assert_eq!(run(&harness, request).await, Err(expected));
     }
-    assert!(harness.sink.entries().is_empty());
-    assert!(seen(&harness.events).is_empty());
+    assert_eq!(harness.sink.outcomes(), [Outcome::Denied; 3]);
+    assert!(seen(&harness.events).iter().all(|event| event == "audit:denied"));
+}
+
+#[tokio::test]
+async fn a_user_without_a_role_is_read_only_and_the_refusal_is_audited() {
+    let harness = harness(Setup::default());
+    for subject in [Subject::user("you"), Subject::new(SubjectKind::ApiClient, "key1")] {
+        let request = Request {
+            actor: subject,
+            mode: Some(Mode::Allow),
+            ..Request::agent("fake_exec", read_path(), &*harness.runner)
+        };
+        assert_eq!(run(&harness, request).await, Err(BrokerError::Denied(DenyReason::RiskNotPermitted)));
+    }
+    assert_eq!(harness.sink.outcomes(), [Outcome::Denied; 2]);
+    assert_eq!(harness.runner.calls().len(), 0);
 }
 
 #[test]
@@ -953,7 +1000,7 @@ fn describe_for_agent_excludes_run_command() {
         script: Script::Answer(false),
         requests: Mutex::default(),
         dispatched: Mutex::default(),
-        runner: FakeRunner::new(),
+        runner: FakeExec::new(),
         runner_calls_when_asked: Mutex::default(),
         events: Arc::default(),
     });
@@ -961,7 +1008,11 @@ fn describe_for_agent_excludes_run_command() {
     let for_agent: Vec<&str> = broker.describe(&agent(), None).iter().map(|info| info.name).collect();
     assert!(!for_agent.contains(&"run_command"));
     assert_eq!(for_agent.len(), 17);
-    let for_user: Vec<&str> = broker.describe(&Actor::User, None).iter().map(|info| info.name).collect();
+    let for_user: Vec<&str> = broker
+        .describe(&Subject::user("you").with_roles([OWNER_ROLE]), Some(Mode::Allow))
+        .iter()
+        .map(|info| info.name)
+        .collect();
     assert!(for_user.contains(&"run_command"));
 }
 
@@ -1004,7 +1055,7 @@ async fn audit_file_never_contains_secrets_from_arguments_or_output() {
         script: Script::Answer(true),
         requests: Mutex::default(),
         dispatched: Mutex::default(),
-        runner: FakeRunner::new(),
+        runner: FakeExec::new(),
         runner_calls_when_asked: Mutex::default(),
         events: Arc::default(),
     });
@@ -1012,9 +1063,9 @@ async fn audit_file_never_contains_secrets_from_arguments_or_output() {
     let mut registry = Registry::empty();
     registry.register(Arc::new(FakeTool { name: "fake_read", risk: Risk::Read, behaviour: Behaviour::Run, events }));
     let broker = Broker::new(registry, Policy::default(), log, consent, CONSENT_TIMEOUT);
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     runner.push(Ok(stdout(format!("{} password=hunter-two", github_token()).as_bytes())));
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let secret_path = format!("/srv/{}/password=hunter-two", github_token());
     for (arguments, tier) in
         [(json!({ "path": secret_path }), Some(Tier::Prod)), (json!({ hostile_key(): github_token() }), None)]
@@ -1073,7 +1124,7 @@ struct Commands {
     broker: Broker,
     sink: Arc<RecordingSink>,
     consent: Arc<ScriptedConsent>,
-    runner: Arc<FakeRunner>,
+    runner: Arc<FakeExec>,
     events: Events,
     rules: PathRules,
 }
@@ -1110,7 +1161,7 @@ impl Commands {
 
     fn approvals(&self) -> Vec<String> {
         let entries = self.sink.entries().into_iter().filter(|entry| entry.outcome == Outcome::Approved);
-        entries.map(|entry| entry.summary).collect()
+        entries.map(|entry| entry.payload["summary"].as_str().unwrap_or_default().to_string()).collect()
     }
 }
 
@@ -1130,6 +1181,28 @@ async fn a_destructive_command_asks_under_allow() {
 }
 
 #[tokio::test]
+async fn an_elevated_command_asks_even_when_a_rule_or_auto_mode_would_run_it() {
+    let base = harness(Setup { script: Script::Answer(false), ..Setup::default() });
+    let mut registry = Registry::empty();
+    registry.register(Arc::new(FakeTool {
+        name: "fake_elevated",
+        risk: Risk::Execute,
+        behaviour: Behaviour::Run,
+        events: base.events.clone(),
+    }));
+    let broker = Broker::new(registry, Policy::default(), base.sink.clone(), base.consent.clone(), CONSENT_TIMEOUT);
+    broker.set_command_rules(crate::CommandRules { allow: vec!["cat -- *".into()], deny: Vec::new() });
+    let harness = Harness { broker, ..base };
+    let request = Request { mode: Some(Mode::Auto), ..Request::agent("fake_elevated", read_path(), &*harness.runner) };
+
+    let outcome = run(&harness, request).await;
+
+    assert_eq!(outcome, Err(BrokerError::Declined));
+    assert!(harness.consent.requests.lock().unwrap()[0].elevated);
+    assert!(harness.runner.calls().is_empty());
+}
+
+#[tokio::test]
 async fn a_remembered_answer_cannot_pass_a_call_that_may_not_be_remembered() {
     let cases = [
         ("rm -rf /tmp/x", Some(Mode::Allow), None),
@@ -1143,7 +1216,7 @@ async fn a_remembered_answer_cannot_pass_a_call_that_may_not_be_remembered() {
         let outcome = commands.run(command, mode, tier).await;
 
         assert_eq!(outcome, Err(BrokerError::Declined), "{command} {mode:?} {tier:?}");
-        assert_eq!(commands.runner.calls(), 0);
+        assert_eq!(commands.runner.calls().len(), 0);
         assert!(commands.dispatched().is_empty());
         assert_eq!(commands.sink.outcomes(), [Outcome::Requested, Outcome::Declined]);
     }
@@ -1215,7 +1288,7 @@ async fn nothing_runs_when_the_approval_cannot_be_recorded() {
         let outcome = commands.run("ls", Some(mode), None).await;
 
         assert_eq!(outcome, Err(BrokerError::AuditUnavailable), "{mode:?}");
-        assert_eq!(commands.runner.calls(), 0);
+        assert_eq!(commands.runner.calls().len(), 0);
         assert!(commands.dispatched().is_empty());
     }
 }
@@ -1251,8 +1324,10 @@ fn debug_of_a_consent_request_hides_the_command() {
 struct SlowRunner(Duration);
 
 #[async_trait]
-impl CommandRunner for SlowRunner {
-    async fn run_with_input(&self, _command: &str, _input: &[u8]) -> Result<CommandOutput, ProtocolError> {
+impl Exec for SlowRunner {
+    async fn run_with_input(
+        &self, _command: &porthmos_exec::Command, _input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
         tokio::time::sleep(self.0).await;
         Ok(stdout(b"slow"))
     }
@@ -1299,7 +1374,7 @@ async fn a_command_result_carries_status_error_output_and_output() {
 
         assert_eq!(result.text, text);
         assert_eq!(result.status, status);
-        assert_eq!(commands.sink.entries().pop().unwrap().output_bytes, text.len() as u64);
+        assert_eq!(commands.sink.entries().pop().unwrap().payload["output_bytes"], text.len() as u64);
     }
 }
 
@@ -1344,7 +1419,7 @@ async fn huge_output_keeps_the_status_and_error_output() {
 #[tokio::test(start_paused = true)]
 async fn a_command_that_fails_or_times_out_has_an_unknown_outcome() {
     let failing = commands(Script::Answer(false), None);
-    failing.runner.push(Err(ProtocolError::new(porthmos_vfs::ErrorKind::Other, std::io::Error::other("gone"))));
+    failing.runner.push(Err(porthmos_protocol::testing::exec_error("gone")));
     let outcome = failing.run("make", Some(Mode::Allow), None).await;
     assert_eq!(outcome, Err(BrokerError::OutcomeUnknown));
     assert_eq!(failing.sink.outcomes().last(), Some(&Outcome::Failed));
@@ -1369,7 +1444,7 @@ async fn cancelling_a_command_is_unknown_only_once_it_was_sent() {
         };
         let (call, sender) = request.into_call(&commands.rules);
         let driver = async {
-            while sent && commands.runner.calls() == 0 || !sent && commands.asked().is_empty() {
+            while sent && commands.runner.calls().is_empty() || !sent && commands.asked().is_empty() {
                 tokio::task::yield_now().await;
             }
             sender.send(()).unwrap();
@@ -1385,7 +1460,7 @@ async fn cancelling_a_command_is_unknown_only_once_it_was_sent() {
 }
 
 fn last_summary(sink: &RecordingSink) -> String {
-    sink.entries().pop().expect("an audit entry").summary
+    sink.entries().pop().expect("an audit entry").payload["summary"].as_str().unwrap_or_default().to_string()
 }
 
 #[tokio::test]
@@ -1398,7 +1473,7 @@ async fn a_dropped_command_is_recorded_with_an_unknown_outcome() {
     };
     let (call, _sender) = request.into_call(&commands.rules);
     let mut running = Box::pin(commands.broker.run(call));
-    while commands.runner.calls() == 0 {
+    while commands.runner.calls().is_empty() {
         tokio::select! {
             biased;
             outcome = &mut running => panic!("{outcome:?}"),

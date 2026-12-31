@@ -10,7 +10,7 @@ pub fn settings() -> window::Settings {
         exit_on_close_request: false,
         #[cfg(target_os = "linux")]
         platform_specific: window::settings::PlatformSpecific {
-            application_id: porthmos_core::Product::Gui.program().to_string(),
+            application_id: porthmos_core::GUI.program().to_string(),
             ..Default::default()
         },
         ..window::Settings::default()

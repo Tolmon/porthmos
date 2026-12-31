@@ -1,5 +1,6 @@
+use crate::features::terminal::{TerminalCommand, TerminalReply, replied, requested};
 use crate::theme::palette_for;
-use porthmos_core::theme::ColorScheme;
+use porthmos_feature_settings::theme::ColorScheme;
 
 use super::*;
 use crate::testing::Harness;
@@ -113,14 +114,14 @@ fn open_two_tabs() -> (Harness, u64, u64) {
         let id = harness
             .sent()
             .into_iter()
-            .find_map(|command| match command {
-                porthmos_core::Command::OpenTerminal { id, .. } => Some(id),
+            .find_map(|command| match requested(&command) {
+                Some(TerminalCommand::Open { id, .. }) => Some(id),
                 _ => None,
             })
             .unwrap();
         let (stream, end) = crate::testing::shell_pipe();
         std::mem::forget(end);
-        harness.feed(Event::TerminalOpened { id, session: 3, stream: Handover::new(stream) });
+        harness.feed(replied(TerminalReply::Opened { id, session: 3, stream: Handover::new(stream) }));
         ids.push(id);
     }
     (harness, ids[0], ids[1])
@@ -170,7 +171,7 @@ fn an_inactive_tab_uses_the_muted_title_colour() {
 }
 
 fn split_open(harness: &mut Harness, direction: crate::drawer::layout::Direction) -> u64 {
-    use porthmos_core::{Event, Handover};
+    use porthmos_core::Handover;
     let action = match direction {
         crate::drawer::layout::Direction::Right => crate::shortcuts::Action::TerminalSplitRight,
         crate::drawer::layout::Direction::Down => crate::shortcuts::Action::TerminalSplitDown,
@@ -179,14 +180,14 @@ fn split_open(harness: &mut Harness, direction: crate::drawer::layout::Direction
     let id = harness
         .sent()
         .into_iter()
-        .find_map(|command| match command {
-            porthmos_core::Command::OpenTerminal { id, .. } => Some(id),
+        .find_map(|command| match requested(&command) {
+            Some(TerminalCommand::Open { id, .. }) => Some(id),
             _ => None,
         })
         .unwrap();
     let (stream, end) = crate::testing::shell_pipe();
     std::mem::forget(end);
-    harness.feed(Event::TerminalOpened { id, session: 3, stream: Handover::new(stream) });
+    harness.feed(replied(TerminalReply::Opened { id, session: 3, stream: Handover::new(stream) }));
     id
 }
 

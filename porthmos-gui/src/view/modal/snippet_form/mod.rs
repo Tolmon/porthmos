@@ -5,7 +5,7 @@ use porthmos_core::i18n::label as tr;
 use porthmos_core::{SnippetProblem, snippet_problem_text};
 use porthmos_ui::SANS;
 
-use super::super::{label, wrapped_label};
+use super::super::wrapped_label;
 use crate::app::{App, Message};
 use crate::snippet_form::{DraftChange, SnippetDraft};
 use crate::theme::Palette;
@@ -34,7 +34,7 @@ fn input<'a>(
 }
 
 fn line<'a>(name: String, body: Element<'a, Message>, palette: &Palette) -> Element<'a, Message> {
-    row![label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
+    row![wrapped_label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
         .spacing(GAP)
         .align_y(alignment::Vertical::Center)
         .into()
@@ -67,7 +67,7 @@ pub fn body<'a>(draft: &SnippetDraft, problem: Option<SnippetProblem>, palette: 
     }
     form = form.push(wrapped_label(i18n::text("gui.snippets.stored_plainly"), palette.fg_dim));
     if let Some(problem) = problem {
-        form = form.push(label(snippet_problem_text(problem), palette.err));
+        form = form.push(wrapped_label(snippet_problem_text(problem), palette.err));
     }
     form.into()
 }

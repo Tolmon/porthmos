@@ -1,16 +1,20 @@
+use std::sync::LazyLock;
+
 use iced::widget::{button, checkbox, column, container, pick_list, row, scrollable, space, text_input, tooltip};
 use iced::{Alignment, Element, Length};
 use porthmos_core::RefreshTab;
 use porthmos_core::i18n;
 use porthmos_core::i18n::label as tr;
-use porthmos_core::theme::{ACCENT_CHOICES, Rgb};
+use porthmos_core::theme::Rgb;
+use porthmos_core::update::{InstallOrigin, install_origin};
+use porthmos_feature_settings::theme::ACCENT_CHOICES;
 use porthmos_ui::SANS;
 use porthmos_ui::card::{card, heading};
 use porthmos_ui::form_row::form_row;
 
-use super::button::{Look, hinted, nav_item, text_button};
+use super::button::{Look, hinted, text_button};
 use super::spacing::{LG, MD, SM, XS};
-use super::{hairline_across, label, page_title};
+use super::{hairline_across, label, page_title, wrapped_label};
 use crate::app::{App, Message};
 use crate::refresh;
 use crate::settings_view::{
@@ -20,11 +24,14 @@ use crate::settings_view::{
 use crate::shortcuts::{Action, Platform, Shortcuts};
 use crate::theme::Palette;
 use crate::theme::color_of;
+use crate::view::side::Item as ListItem;
 
 mod agent;
 pub use agent::warned_model_label;
 
-pub use agent::{ChatGptState, KeyState};
+#[cfg(test)]
+pub use agent::copilot_state_text;
+pub use agent::{ChatGptState, CopilotState, KeyState};
 
 const TEXT_FIELD_WIDTH: f32 = 280.0;
 const SWATCH: f32 = 22.0;
@@ -99,6 +106,8 @@ struct Item<'a> {
     label: String,
     help: Option<String>,
     control: Element<'a, Message>,
+    /// The control is too wide to leave the text room beside it.
+    below: bool,
 }
 
 struct Group<'a> {
@@ -108,7 +117,7 @@ struct Group<'a> {
 }
 
 fn item<'a>(label: String, help: Option<String>, control: impl Into<Element<'a, Message>>) -> Item<'a> {
-    Item { label, help, control: control.into() }
+    Item { label, help, control: control.into(), below: false }
 }
 
 fn group<'a>(title: String, items: Vec<Item<'a>>) -> Group<'a> {
@@ -219,6 +228,17 @@ fn startup_group<'a>(app: &'a App, state: &'a SettingsState) -> Group<'a> {
     )
 }
 
+fn origin_label() -> String {
+    // Asked once: it touches the disk, and the view is rebuilt on every frame.
+    static ORIGIN: LazyLock<InstallOrigin> = LazyLock::new(install_origin);
+    match *ORIGIN {
+        InstallOrigin::Installer => tr("Installed app"),
+        InstallOrigin::Package => tr("Package"),
+        InstallOrigin::Portable => tr("Portable copy"),
+        InstallOrigin::Managed => tr("Managed outside Porthmos"),
+    }
+}
+
 fn updates_group<'a>(app: &'a App) -> Group<'a> {
     let palette = app.palette();
     let control = choices(
@@ -234,6 +254,7 @@ fn updates_group<'a>(app: &'a App) -> Group<'a> {
         vec![
             item(tr("Check for new versions"), None, control),
             item(tr("Current version"), Some(env!("CARGO_PKG_VERSION").to_string()), now),
+            item(tr("Installed as"), None, label(origin_label(), palette.fg_muted)),
         ],
     );
     shown.note = restart_note();
@@ -408,6 +429,71 @@ fn appearance_groups<'a>(app: &'a App) -> Vec<Group<'a>> {
     ]
 }
 
+fn lock_group<'a>(app: &'a App) -> Group<'a> {
+    let palette = app.palette();
+    let lock = app.gui_settings().lock;
+    let control: Element<'a, Message> = if lock.enabled {
+        text_button(&tr("Turn off"), Some(Message::LockTurnOffPressed), Look::Normal, palette)
+    } else {
+        let secret = field(
+            &tr("New PIN or password"),
+            &app.lock_state().new_secret,
+            TEXT_FIELD_WIDTH,
+            Message::LockNewTyped,
+            Message::LockTurnOnPressed,
+            palette,
+        )
+        .secure(true)
+        .id(App::lock_new_secret_id());
+        // The button goes under the field where the two do not fit on one line.
+        row![secret, text_button(&tr("Turn on"), Some(Message::LockTurnOnPressed), Look::Normal, palette)]
+            .spacing(SM)
+            .wrap()
+            .vertical_spacing(SM)
+            .into()
+    };
+    let minutes = [30, 60, 180, 0].map(|minutes| (minutes, minutes_text(minutes)));
+    let after = choices(minutes, &lock.idle_minutes, Message::LockMinutesChosen, palette);
+    let help = tr(
+        "Asks for a PIN or password when Porthmos starts and after the idle time. Connections and transfers keep running. It needs the system keyring.",
+    );
+    group(
+        tr("App lock"),
+        vec![
+            Item { below: !lock.enabled, ..item(tr("Lock with a PIN or password"), Some(help), control) },
+            item(
+                tr("Lock after"),
+                Some(tr(
+                    "Time without keyboard or mouse input. The whole session never locks when idle, only at start.",
+                )),
+                after,
+            ),
+        ],
+    )
+}
+
+fn local_data_group<'a>(app: &'a App) -> Group<'a> {
+    let palette = app.palette();
+    let control: Element<'a, Message> = if app.local_data_unreadable() {
+        text_button(&tr("Start over"), Some(Message::StartOverLocalDataPressed), Look::Normal, palette)
+    } else {
+        row![].into()
+    };
+    let help = tr(
+        "History, saved conversations and the audit log are encrypted with a key in the system keyring. Without a working keyring they are saved without encryption. If the keyring loses the key, what was encrypted cannot be recovered. Starting over keeps the unreadable files under another name and starts new ones.",
+    );
+    group(tr("Local data"), vec![item(tr("Encryption"), Some(help), control)])
+}
+
+fn minutes_text(minutes: u64) -> String {
+    match minutes {
+        30 => tr("30 minutes"),
+        60 => tr("60 minutes"),
+        180 => tr("3 hours"),
+        _ => tr("The whole session"),
+    }
+}
+
 fn connections_group<'a>(app: &'a App) -> Group<'a> {
     let palette = app.palette();
     let reconnect = toggle(app.gui_settings().reconnect, Message::SettingsReconnectToggled, palette);
@@ -525,7 +611,7 @@ fn shortcut_item<'a>(app: &App, state: &SettingsState, action: Action) -> Item<'
     .spacing(SM)
     .align_y(Alignment::Center);
     let changed = reset_enabled(app.shortcuts(), action).then(|| tr("Changed from the default"));
-    item(action.title().to_string(), changed, control)
+    item(action.title(&crate::features::Features::actions()), changed, control)
 }
 
 pub fn shortcut_group_of(action: Action) -> usize {
@@ -546,7 +632,8 @@ fn shortcut_groups<'a>(app: &'a App, state: &'a SettingsState) -> Vec<Group<'a>>
         Message::SettingsKeysForChosen,
         palette,
     );
-    let modified = Action::all().any(|action| reset_enabled(app.shortcuts(), action));
+    let modified =
+        Action::all(&crate::features::Features::actions()).any(|action| reset_enabled(app.shortcuts(), action));
     let reset = modified.then_some(Message::SettingsResetAllPressed);
     let mut shown = vec![group(
         tr("Keyboard shortcuts"),
@@ -556,7 +643,7 @@ fn shortcut_groups<'a>(app: &'a App, state: &'a SettingsState) -> Vec<Group<'a>>
         ],
     )];
     for (index, title) in [tr("Files"), tr("General"), tr("Terminal")].into_iter().enumerate() {
-        let items = Action::all()
+        let items = Action::all(&crate::features::Features::actions())
             .filter(|action| shortcut_group_of(*action) == index)
             .map(|action| shortcut_item(app, state, action));
         shown.push(group(title, items.collect()));
@@ -567,7 +654,7 @@ fn shortcut_groups<'a>(app: &'a App, state: &'a SettingsState) -> Vec<Group<'a>>
 fn groups<'a>(app: &'a App, state: &'a SettingsState, which: SettingsSection) -> Vec<Group<'a>> {
     match which {
         SettingsSection::Language => vec![language_group(app)],
-        SettingsSection::Startup => vec![startup_group(app, state)],
+        SettingsSection::Startup => vec![startup_group(app, state), lock_group(app), local_data_group(app)],
         SettingsSection::Updates => vec![updates_group(app)],
         SettingsSection::Refresh => vec![refresh_group(app, state)],
         SettingsSection::Logs => vec![logs_group(app, state)],
@@ -589,7 +676,7 @@ fn groups<'a>(app: &'a App, state: &'a SettingsState, which: SettingsSection) ->
 fn group_card<'a>(shown: Group<'a>, stacked: bool, palette: &Palette) -> Element<'a, Message> {
     let mut rows = column![].spacing(MD);
     for item in shown.items {
-        rows = rows.push(form_row(item.label, item.help, item.control, stacked, palette));
+        rows = rows.push(form_row(item.label, item.help, item.control, stacked || item.below, palette));
     }
     if let Some(note) = shown.note {
         rows = rows.push(super::wrapped_label(note, palette.fg_dim));
@@ -633,28 +720,34 @@ fn agent_page<'a>(app: &'a App, state: &'a SettingsState) -> Element<'a, Message
 
 fn message_line<'a>(state: &SettingsState, palette: &Palette) -> Element<'a, Message> {
     let line = match &state.message {
-        Some(SettingsMessage::Error(text)) => label(text.clone(), palette.err),
-        Some(SettingsMessage::Note(text)) => label(text.clone(), palette.fg_dim),
-        None => label(tr("Settings are saved as you change them"), palette.fg_dim),
+        Some(SettingsMessage::Error(text)) => wrapped_label(text.clone(), palette.err),
+        Some(SettingsMessage::Note(text)) => wrapped_label(text.clone(), palette.fg_dim),
+        None => wrapped_label(tr("Settings are saved as you change them"), palette.fg_dim),
     };
     container(line).width(Length::Fill).clip(true).into()
 }
 
-pub fn side(app: &App) -> Option<Element<'_, Message>> {
+pub fn items(app: &App) -> Vec<ListItem> {
+    let Some(state) = app.settings_state() else {
+        return Vec::new();
+    };
+    SettingsCategory::ALL
+        .into_iter()
+        .map(|category| {
+            let selected = state.search.is_empty() && category == state.category;
+            ListItem::new(category.title(), selected, Message::SettingsCategoryChosen(category))
+        })
+        .collect()
+}
+
+pub fn search_box(app: &App) -> Option<Element<'_, Message>> {
     let state = app.settings_state()?;
-    let palette = app.palette();
     let search = text_input(&tr("Search settings"), &state.search)
-        .style(crate::view::input::style(palette))
+        .style(crate::view::input::style(app.palette()))
         .on_input(Message::SettingsSearchTyped)
         .size(porthmos_ui::text::BODY)
         .font(SANS);
-    let mut entries = column![search].spacing(XS);
-    for category in SettingsCategory::ALL {
-        let selected = state.search.is_empty() && category == state.category;
-        let press = Message::SettingsCategoryChosen(category);
-        entries = entries.push(nav_item(&category.title(), selected, press, palette));
-    }
-    Some(scrollable(container(entries).padding(SM)).style(crate::view::scroll::style(palette)).into())
+    Some(search.into())
 }
 
 pub fn page(app: &App) -> Option<Element<'_, Message>> {

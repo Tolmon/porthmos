@@ -420,7 +420,7 @@ fn the_show_logs_action_selects_logs() {
 #[test]
 fn show_logs_is_named_titled_and_has_no_default_chord() {
     assert_eq!(Action::ShowLogs.name(), "show_logs");
-    assert_eq!(Action::ShowLogs.title(), "Show logs");
+    assert_eq!(Action::ShowLogs.title(&crate::features::Features::actions()), "Show logs");
     let shortcuts = crate::shortcuts::Shortcuts::default();
     assert!(shortcuts.label_for(Action::ShowLogs).is_none());
 }
@@ -998,11 +998,18 @@ fn list_remote(harness: &mut Harness, session: u64, entries: Vec<porthmos_core::
 }
 
 fn remote_file(name: &str) -> porthmos_core::Entry {
-    porthmos_core::Entry { name: name.to_string(), path: VfsPath::new("/srv").join(name), ..Default::default() }
+    let mut entry = porthmos_core::Entry::new(
+        VfsPath::new("/srv").join(name),
+        porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+    );
+    entry.name = name.to_string();
+    entry
 }
 
 fn remote_folder(name: &str) -> porthmos_core::Entry {
-    porthmos_core::Entry { is_dir: true, ..remote_file(name) }
+    let mut entry = remote_file(name);
+    entry.metadata.kind = porthmos_core::FileKind::Dir;
+    entry
 }
 
 fn exec_ready(can_exec: bool) -> Harness {
@@ -1069,7 +1076,12 @@ fn the_menu_does_not_offer_it_for_a_folder_the_parent_row_or_two_files() {
 fn the_menu_does_not_offer_it_on_the_local_panel() {
     let mut harness = exec_ready(true);
     let folder = harness.start_folder();
-    let local = porthmos_core::Entry { name: "a".into(), path: folder.join("a"), ..Default::default() };
+    let local = {
+        let mut entry =
+            porthmos_core::Entry::new(folder.join("a"), porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0));
+        entry.name = "a".into();
+        entry
+    };
     harness.feed(Event::Listed { location: Location::Local, path: folder, entries: vec![local] });
 
     harness.press(Message::RowRightPressed(crate::app::PanelSide::Local, 1));

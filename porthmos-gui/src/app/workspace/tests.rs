@@ -1,7 +1,7 @@
 use iced::keyboard::key::Named;
 use iced::keyboard::{Key, Modifiers};
 use iced::{Point, Size};
-use porthmos_core::{Command, Location};
+use porthmos_core::{Command, Event, Location};
 
 use crate::app::tests::drop_ready;
 use crate::app::{Message, PanelSide};
@@ -21,15 +21,14 @@ fn elsewhere(view: Workspace) -> Harness {
 }
 
 #[test]
-fn files_has_no_sub_navigation_and_the_other_places_do() {
+fn tool_pages_have_no_blades_and_server_and_settings_pages_do() {
     let mut harness = Harness::new();
     assert_eq!(harness.app.workspace(), Workspace::Files);
-    assert_eq!(harness.app.frame().side, 0.0);
+    assert_eq!(harness.app.frame().list + harness.app.frame().resource, 0.0);
 
-    for view in [Workspace::Connections, Workspace::Tunnels, Workspace::Logs, Workspace::Transfers, Workspace::Settings]
-    {
+    for view in [Workspace::Connections, Workspace::Logs, Workspace::Keys, Workspace::Settings] {
         harness.app.set_workspace(view);
-        assert!(harness.app.frame().side > 0.0, "{view:?}");
+        assert!(harness.app.frame().list + harness.app.frame().resource > 0.0, "{view:?}");
     }
 }
 
@@ -66,16 +65,19 @@ fn a_desktop_drop_outside_files_uploads_nothing() {
 }
 
 #[test]
-fn escape_returns_to_files() {
+fn escape_goes_back_to_files_a_column_at_a_time() {
     let mut harness = elsewhere(Workspace::Logs);
     let key = Key::Named(Named::Escape);
 
-    harness.press(Message::KeyPressed(KeyPress {
-        key: key.clone(),
-        modified_key: key,
-        modifiers: Modifiers::empty(),
-        text: None,
-    }));
+    for _ in 0..3 {
+        assert_eq!(harness.app.workspace(), Workspace::Logs);
+        harness.press(Message::KeyPressed(KeyPress {
+            key: key.clone(),
+            modified_key: key.clone(),
+            modifiers: Modifiers::empty(),
+            text: None,
+        }));
+    }
 
     assert_eq!(harness.app.workspace(), Workspace::Files);
 }
@@ -83,13 +85,13 @@ fn escape_returns_to_files() {
 #[test]
 fn toggling_the_agent_in_a_narrow_window_says_how_wide_it_must_be() {
     let mut harness = Harness::new();
-    harness.resize(Size::new(800.0, 700.0));
+    harness.resize(Size::new(780.0, 700.0));
 
     harness.press(Message::AgentToggled);
 
     assert!(!harness.app.agent_open());
     let notice = harness.app.notices().last().expect("a notice").message.to_string();
-    assert!(notice.contains("804"), "{notice}");
+    assert!(notice.contains("792"), "{notice}");
 }
 
 #[test]
@@ -104,11 +106,10 @@ fn the_bottom_toggle_opens_and_closes_the_bottom_panel() {
 }
 
 #[test]
-fn every_place_on_the_strip_opens_its_first_page() {
+fn every_menu_entry_opens_its_first_page() {
     for (rail, lands) in [
-        (Rail::Connections, Workspace::Connections),
-        (Rail::Server, Workspace::Health(HealthSection::Overview)),
-        (Rail::Activity, Workspace::Transfers),
+        (Rail::Servers, Workspace::Connections),
+        (Rail::Transfers, Workspace::Transfers),
         (Rail::Settings, Workspace::Settings),
     ] {
         let mut harness = Harness::new();
@@ -187,13 +188,17 @@ fn escape_used_by_a_field_does_not_leave_a_tool_view() {
     harness.press(Message::CapturedEscape(window, escape()));
     assert_eq!(harness.app.workspace(), Workspace::Logs);
 
-    harness.press(Message::WindowKey(window, escape()));
+    for _ in 0..3 {
+        harness.press(Message::WindowKey(window, escape()));
+    }
     assert_eq!(harness.app.workspace(), Workspace::Files);
 
     let mut settings = elsewhere(Workspace::Files);
     settings.app.open_settings().units();
     let window = settings.main_id();
-    settings.press(Message::CapturedEscape(window, escape()));
+    for _ in 0..3 {
+        settings.press(Message::CapturedEscape(window, escape()));
+    }
     assert_eq!(settings.app.workspace(), Workspace::Files);
 }
 
@@ -271,4 +276,35 @@ mod panes {
         let notice = harness.app.notices().last().expect("a notice").message.to_string();
         assert!(notice.starts_with("Copying to "), "{notice}");
     }
+}
+
+#[test]
+fn a_server_chosen_in_the_list_opens_its_pages_and_keeps_the_logs_page() {
+    let mut harness = Harness::new();
+    for (session, name) in [(1, "alpha"), (2, "beta")] {
+        harness.feed(Event::Connected { session, name: name.to_string(), shell_available: false });
+    }
+
+    harness.press(Message::ServerChosen(0));
+    assert_eq!(harness.app.workspace(), Workspace::Health(HealthSection::Overview));
+    assert_eq!(harness.app.health_target(), Some(1));
+
+    harness.app.set_workspace(Workspace::Logs);
+    harness.press(Message::ServerChosen(1));
+    assert_eq!(harness.app.workspace(), Workspace::Logs);
+    assert_eq!(harness.app.health_target(), Some(2));
+}
+
+#[test]
+fn the_server_blades_list_every_page_and_mark_the_shown_one() {
+    let mut harness = Harness::new();
+    harness.feed(Event::Connected { session: 1, name: "alpha".to_string(), shell_available: false });
+    harness.app.set_workspace(Workspace::Keys);
+
+    let pages = crate::view::side::resource_items(&harness.app);
+    let shown: Vec<&str> = pages.iter().filter(|item| item.selected).map(|item| item.title.as_str()).collect();
+
+    assert_eq!(shown, ["SSH keys"]);
+    assert_eq!(pages.len(), 10, "four health pages, logs, tunnels, resources, plans, keys and certificates");
+    assert!(crate::view::side::items(&harness.app).iter().any(|item| item.title == "alpha"));
 }

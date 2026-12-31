@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use porthmos_core::SnippetResult;
-use porthmos_core::theme::ColorScheme;
+use porthmos_feature_settings::theme::ColorScheme;
 
 use super::{elapsed_text, first_line, phase_color, phase_glyph, summary_text};
 use crate::snippets_view::{RunPhase, RunSummary};
@@ -57,4 +57,10 @@ fn the_summary_names_only_the_counts_that_are_not_zero() {
 #[test]
 fn elapsed_time_has_one_decimal() {
     assert_eq!(elapsed_text(&result(Some(0))), "1.5 s");
+}
+
+#[test]
+fn an_empty_page_has_one_primary_button() {
+    assert_eq!(super::new_look(true), super::Look::Normal);
+    assert_eq!(super::new_look(false), super::Look::Primary);
 }

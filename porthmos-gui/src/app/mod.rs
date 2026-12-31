@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use iced::widget::operation::RelativeOffset;
 use iced::widget::{Id, operation};
 use iced::{Point, Rectangle, Size, Subscription, Task, event, keyboard, mouse, window};
 use porthmos_core::delete_prompt::count::Contents;
@@ -33,6 +34,7 @@ use crate::drag::{
 };
 use crate::drawer::DrawerView;
 use crate::entries::entries_from_paths;
+use crate::features::Enter;
 use crate::geometry::{DRAWER_HANDLE, GAP, Hit, drawer_height, hit_test, list_viewport, scroll_to_show};
 use crate::history_view::HistoryState;
 use crate::menus::PanelActions;
@@ -47,17 +49,17 @@ use crate::runtime::{self, EventSource};
 use crate::search::SearchState;
 use crate::sessions::Sessions;
 use crate::settings_view::RuleList;
-use crate::settings_view::{GuiSettings, SettingsState};
+use crate::settings_view::{CopilotSignIn, GuiSettings, SettingsState};
 use crate::shortcuts::{self, Action, KeyPress, Shortcuts};
 use crate::staging::{Job, Stage, Staging};
 use crate::sync_view::SyncView;
 use crate::theme::Palette;
 use crate::tools::Tool;
 use crate::transfers::{QueuePane, RowButton, TransferState, transfer_command};
-use crate::update_view::UpdateView;
 use crate::view::rail::Rail;
 use crate::window_memory::WindowMemory;
 use crate::workspace::{HealthSection, Workspace};
+use porthmos_feature_settings::update::badge::UpdateView;
 
 const PERMISSION_BITS: u32 = 0o7777;
 const UNKNOWN_MODE: u32 = 0o644;
@@ -119,6 +121,8 @@ pub enum Resize {
 #[derive(Debug, Clone)]
 pub enum Message {
     Core(Event),
+    /// A message for the desktop half of a plugged-in feature.
+    Feature(crate::features::FeatureMessage),
     CloseRequested,
     WindowCloseRequested(window::Id),
     WindowKey(window::Id, KeyPress),
@@ -131,11 +135,13 @@ pub enum Message {
     MainWindowOpened,
     ShutdownFinished,
     ModifiersChanged(keyboard::Modifiers),
+    MousePressed,
     PanelClicked(PanelSide, usize),
     ScrollChanged(PanelSide, f32),
     HeaderClicked(PanelSide, SortKey),
     TabClicked(usize),
     RailChosen(Rail),
+    ServerChosen(usize),
     BottomToggled,
     PanelActionPressed(PanelSide, Action),
     TabClosed(usize),
@@ -171,7 +177,9 @@ pub enum Message {
     AgentComposer(iced::widget::text_editor::Action),
     AgentComposerKey(KeyPress),
     AgentComposerEscaped,
-    AgentScrolled { at_end: bool },
+    AgentScrolled {
+        at_end: bool,
+    },
     AgentSendPressed,
     AgentContinuePressed,
     AgentStopPressed,
@@ -201,6 +209,16 @@ pub enum Message {
     ChatGptSignInPressed,
     ChatGptSignOutPressed,
     ChatGptUsagePressed,
+    CopilotSignInPressed,
+    CopilotDownloadConfirmed,
+    CopilotCancelPressed,
+    CopilotCodeCopied,
+    CopilotPagePressed,
+    CopilotSignOutPressed,
+    CopilotRemoveToggled(bool),
+    CopilotUsagePressed,
+    CopilotAppsPressed,
+    CopilotLicensePressed,
     LabelsForgetToggled(bool),
     LabelsLocalModelOnlyToggled(bool),
     LabelsSavePressed,
@@ -460,7 +478,11 @@ pub enum Message {
     LogsSaved(Result<Option<std::path::PathBuf>, String>),
     LogsLevelToggled(porthmos_core::LogLevel),
     LogsRegexToggled,
-    LogsScrolled { offset: f32, viewport: f32, content: f32 },
+    LogsScrolled {
+        offset: f32,
+        viewport: f32,
+        content: f32,
+    },
     ServiceLogsRequested,
     PortsViewChosen(crate::ports_view::PortsPane),
     PortsFilterChanged(String),
@@ -474,12 +496,7 @@ pub enum Message {
     CheckRequested,
     PortsRefresh,
     PortsRetry,
-    TunnelStartRequested(porthmos_core::TunnelKey),
-    TunnelStopRequested(porthmos_core::TunnelKey),
-    TunnelRestartRequested(porthmos_core::TunnelKey),
-    TunnelDeleteRequested(porthmos_core::TunnelKey),
-    TunnelFormRequested(Option<porthmos_core::TunnelKey>),
-    TunnelDraftChanged(crate::tunnel_form::DraftChange),
+    PortsNotices,
     TerminalResized(porthmos_core::TerminalId, porthmos_term::TermSize),
     QueueRowPressed(RowKind, RowButton),
     QueueClearFinished,
@@ -500,6 +517,17 @@ pub enum Message {
     WindowLeft,
     StagingTick(Instant),
     NoticeTick(Instant),
+    LockActivity,
+    LockTick,
+    LockTyped(String),
+    LockSubmitted,
+    LockChecked(lock::Check),
+    LockNewTyped(String),
+    LockTurnOnPressed,
+    LockSaved(Result<(), String>),
+    LockTurnOffPressed,
+    StartOverLocalDataPressed,
+    LockMinutesChosen(u64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -517,8 +545,9 @@ struct Shown {
 }
 
 pub struct App {
+    features: crate::features::Features,
+    feature_tasks: Vec<Task<Message>>,
     drawer: crate::drawer::Drawer,
-    tunnel_feed: tunnels::TunnelFeed,
     snippet_feed: snippets::SnippetFeed,
     audit_state: audit::AuditState,
     key_feed: keys::KeyFeed,
@@ -540,6 +569,7 @@ pub struct App {
     active: PanelSide,
     two_panes: bool,
     modifiers: keyboard::Modifiers,
+    column: columns::Column,
     shortcuts: Shortcuts,
     filtering: Option<PanelSide>,
     filter_text: String,
@@ -558,6 +588,7 @@ pub struct App {
     reveal: Option<String>,
     keyring_available: bool,
     keyring_waiting: bool,
+    local_data_unreadable: bool,
     save_choice: bool,
     next_test_id: u64,
     running_test: Option<u64>,
@@ -613,6 +644,7 @@ pub struct App {
     system_light: bool,
     theme_accent: Option<porthmos_core::theme::Rgb>,
     last_used: std::collections::BTreeMap<String, chrono::DateTime<chrono::Utc>>,
+    lock: LockState,
 }
 
 impl App {
@@ -626,8 +658,9 @@ impl App {
         let (process_sender, processes) = crate::processes::channel();
         let mut app = App {
             core,
+            features: App::plugged(),
+            feature_tasks: Vec::new(),
             drawer: crate::drawer::Drawer::default(),
-            tunnel_feed: tunnels::TunnelFeed::new(),
             snippet_feed: snippets::SnippetFeed::default(),
             audit_state: Default::default(),
             key_feed: keys::KeyFeed::default(),
@@ -648,6 +681,7 @@ impl App {
             active: PanelSide::Local,
             two_panes,
             modifiers: keyboard::Modifiers::empty(),
+            column: columns::Column::Content,
             shortcuts,
             filtering: None,
             filter_text: String::new(),
@@ -666,6 +700,7 @@ impl App {
             reveal: None,
             keyring_available: true,
             keyring_waiting: false,
+            local_data_unreadable: false,
             save_choice: false,
             next_test_id: 1,
             running_test: None,
@@ -721,6 +756,7 @@ impl App {
             system_light: false,
             theme_accent: None,
             last_used: Default::default(),
+            lock: LockState::new(Default::default()),
         };
         app.local.panel.apply(local_panel);
         app.list(Location::Local, Some(local_start));
@@ -790,6 +826,10 @@ impl App {
 
     pub fn dialog_input_id() -> Id {
         Id::new("dialog-input")
+    }
+
+    pub(crate) fn dialog_body_id() -> Id {
+        Id::new("dialog-body")
     }
 
     pub fn context_menu(&self) -> Option<&ContextMenu> {
@@ -871,6 +911,10 @@ impl App {
             local_terminal: self.terminal_possible_on(PanelSide::Local),
             remote_terminal: self.terminal_possible_on(PanelSide::Remote),
         }
+    }
+
+    pub fn features(&self) -> &crate::features::Features {
+        &self.features
     }
 
     pub fn modal(&self) -> Option<&Modal> {
@@ -969,7 +1013,7 @@ impl App {
         let location = self.location_of(hit.side)?;
         let panel = self.panel_of(hit.side)?;
         let folder = match hit.row.and_then(|row| panel.rows().get(row)) {
-            Some(Row::Entry(entry)) if entry.is_dir => entry.path.clone(),
+            Some(Row::Entry(entry)) if entry.is_dir() => entry.path.clone(),
             _ => panel.path().clone(),
         };
         Some(Target { side: hit.side, location, folder })
@@ -1018,7 +1062,7 @@ impl App {
     }
 
     pub fn row_height(&self) -> f32 {
-        self.gui_settings.row_density.row_height()
+        self.gui_settings.row_density.row_height(crate::geometry::ROW_HEIGHT)
     }
 
     pub fn scale_factor(&self) -> f32 {
@@ -1153,8 +1197,6 @@ impl App {
                 self.palette_profiles_changed();
             }
             Event::ShellReady { invocation, .. } => self.shell_ready(invocation),
-            Event::TerminalOpened { id, stream, .. } => self.terminal_opened(id, stream),
-            Event::TerminalOpenFailed { id, message } => self.terminal_open_failed(id, message),
             Event::ConnectFailed { name, message } => {
                 self.connecting = None;
                 self.manager_connection_finished(&name, false);
@@ -1222,8 +1264,10 @@ impl App {
             Event::ProfileSaved => self.profile_saved(),
             Event::RedactionChanged(redaction) => self.redaction_changed(redaction),
             Event::KeyringStatus { available } => self.keyring_available = available,
+            Event::LocalDataUnreadable(unreadable) => self.local_data_unreadable = unreadable,
             Event::AuditVerified(_) => {}
             Event::AuditRead { records, status } => self.audit_arrived(records, status),
+            Event::PlanAudit { records, status } => self.features.plan_audit_arrived(records, status),
             Event::KeyringWaiting { waiting } => self.keyring_waiting = waiting,
             Event::SaveChoice { save } => self.save_choice = save,
             Event::TestFinished { test_id, outcome } => self.test_finished(test_id, outcome),
@@ -1300,9 +1344,17 @@ impl App {
             Event::ProviderKeySaved { provider, session_only } => self.provider_key_saved(provider, session_only),
             Event::ChatGptSignInStarted { url } => self.chatgpt_sign_in_started(url.expose().to_string()),
             Event::ChatGptSignInEnded { error } => self.chatgpt_sign_in_ended(error.as_ref()),
-            Event::Tunnels(rows) => self.tunnels_arrived(rows),
-            Event::TunnelStatus { key, status } => self.tunnel_status_arrived(&key, status),
-            Event::TunnelStats(batch) => self.tunnel_stats_arrived(&batch),
+            Event::CopilotNeedsDownload { bytes } => self.agent.copilot = CopilotSignIn::Confirming { bytes },
+            Event::CopilotDownload { done, total } => {
+                self.agent.copilot = CopilotSignIn::Downloading { done, total };
+            }
+            Event::CopilotSignInStarted { code, url } => {
+                self.agent.copilot = CopilotSignIn::Waiting { code: code.expose().to_string() };
+                self.open_link(url.expose().to_string());
+            }
+            Event::CopilotSignInEnded { error } => self.copilot_sign_in_ended(error.as_ref()),
+            // The task a feature event starts is queued and returned by `update`.
+            Event::Feature(envelope) => self.feature_event(&envelope),
             Event::Monitor { session, state } => self.health_arrived(session, state),
             Event::ProcessEnded { session, pid } => self.health.forget(session, pid),
             Event::Ports { session, state } => self.ports_arrived(session, state),
@@ -1371,7 +1423,7 @@ impl App {
         let count = self.panel_of(side).map_or(0, Panel::selection_count).max(1);
         let file = !parent_row
             && count == 1
-            && self.panel_of(side).and_then(Panel::cursor_entry).is_some_and(|entry| !entry.is_dir);
+            && self.panel_of(side).and_then(Panel::cursor_entry).is_some_and(|entry| !entry.is_dir());
         let follow_log = file
             && side == PanelSide::Remote
             && self.sessions.active().is_some_and(|session| session.can_exec && session.healthy);
@@ -1474,7 +1526,13 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        if matches!(message, Message::LockActivity) {
+            // Input only restarts the idle clock; skip the work every other message triggers.
+            self.lock_activity();
+            return Task::none();
+        }
         let shown_before = self.modals.version();
+        let had_dialog = !self.modals.is_empty();
         let prompt_before = self.prompt_version;
         let workspace_before = self.workspace;
         let tool_before = self.tool_version;
@@ -1482,6 +1540,7 @@ impl App {
         let panes_before = self.shown_side();
         let from_core = matches!(message, Message::Core(_));
         let task = self.handle(message);
+        let task = Task::batch([task, self.take_feature_tasks()]);
         self.report_active_connection();
         self.sync_monitor();
         self.sync_services();
@@ -1526,6 +1585,12 @@ impl App {
             Some(Modal::Question(_)) => Task::batch([task, window::gain_focus(self.main_window)]),
             _ => task,
         };
+        // The scroll position outlives a dialog when the next one in the queue takes its place.
+        let task = if had_dialog && !self.modals.is_empty() {
+            Task::batch([task, operation::snap_to(App::dialog_body_id(), RelativeOffset::START)])
+        } else {
+            task
+        };
         let focus = match self.modals.front() {
             Some(Modal::Question(Dialog::Password { .. }) | Modal::NewFolder { .. }) => {
                 operation::focus(App::dialog_input_id())
@@ -1539,6 +1604,9 @@ impl App {
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
+        if self.lock_blocks(&message) {
+            return Task::none();
+        }
         let before = self.shown();
         match message {
             Message::Core(event) => {
@@ -1555,6 +1623,7 @@ impl App {
                 };
                 return Task::batch([self.reveal_focused(), self.resync_scroll(&before), cursor]);
             }
+            Message::Feature(message) => self.feature_message(message),
             Message::CloseRequested => return self.request_close(),
             Message::WindowCloseRequested(id) => return self.window_close_requested(id),
             Message::WindowKey(id, press) => return self.window_key(id, press),
@@ -1571,7 +1640,7 @@ impl App {
             Message::MainWindowOpened => {
                 self.core.send(Command::ListProfiles);
                 let theme = iced::system::theme().map(Message::SystemThemeChanged);
-                return Task::batch([self.native_task(), theme]);
+                return Task::batch([self.native_task(), theme, self.lock_focus()]);
             }
             Message::SystemThemeChanged(mode) => self.follow_system_theme(mode == iced::theme::Mode::Light),
             Message::ShutdownFinished => {
@@ -1614,6 +1683,7 @@ impl App {
                     self.keep_bottom_panel_on_screen();
                 }
             }
+            Message::ServerChosen(index) => self.server_chosen(index),
             Message::ComputerChosen => {
                 if self.modals.is_empty() && !self.closing {
                     self.set_workspace(Workspace::Files);
@@ -1783,7 +1853,21 @@ impl App {
             | Message::SettingsServerRemoved
             | Message::ChatGptSignInPressed
             | Message::ChatGptSignOutPressed
-            | Message::ChatGptUsagePressed) => return self.settings_message(message),
+            | Message::ChatGptUsagePressed
+            | Message::CopilotSignInPressed
+            | Message::CopilotDownloadConfirmed
+            | Message::CopilotCancelPressed
+            | Message::CopilotPagePressed
+            | Message::CopilotSignOutPressed
+            | Message::CopilotRemoveToggled(_)
+            | Message::CopilotUsagePressed
+            | Message::CopilotAppsPressed
+            | Message::CopilotLicensePressed) => return self.settings_message(message),
+            Message::CopilotCodeCopied => {
+                if let CopilotSignIn::Waiting { code } = &self.agent.copilot {
+                    return iced::clipboard::write(code.clone());
+                }
+            }
             Message::RefreshTick(porthmos_core::RefreshTab::Health) => self.health_tick(),
             Message::RefreshTick(porthmos_core::RefreshTab::Services) => self.services_tick(),
             Message::RefreshTick(porthmos_core::RefreshTab::Ports) => self.ports_tick(),
@@ -1943,6 +2027,17 @@ impl App {
             }
             Message::WindowLeft => self.leave_window(),
             Message::NativePoll => self.poll_native(),
+            Message::LockActivity => self.lock_activity(),
+            Message::LockTick => return self.lock_tick(),
+            Message::LockTyped(text) => self.lock.typed = text,
+            Message::LockSubmitted => return self.lock_submitted(),
+            Message::LockChecked(found) => return self.lock_checked(found),
+            Message::LockNewTyped(text) => self.lock.new_secret = text,
+            Message::LockTurnOnPressed => return self.lock_turn_on(),
+            Message::LockSaved(saved) => self.lock_saved(saved),
+            Message::LockTurnOffPressed => return self.lock_turn_off(),
+            Message::StartOverLocalDataPressed => self.core.send(Command::StartOverLocalData),
+            Message::LockMinutesChosen(minutes) => self.lock_minutes_chosen(minutes),
             Message::NoticeTick(now) => self.notices.retain(|notice| !notice.expired(now)),
             Message::StagingTick(now) => {
                 if let Some(job) = self.staging.as_mut() {
@@ -1979,6 +2074,7 @@ impl App {
                 }
             }
             Message::RailChosen(rail) => return self.rail_chosen(rail),
+            Message::MousePressed => self.column = columns::Column::Content,
             Message::BottomToggled => {
                 if self.modals.is_empty() && !self.closing {
                     self.toggle_terminal();
@@ -2147,12 +2243,7 @@ impl App {
             Message::CheckPortChanged(text) => self.ports.checks.port = text,
             Message::CheckRequested => self.check_requested(),
             Message::PortsRefresh | Message::PortsRetry => self.ports_refresh(),
-            Message::TunnelStartRequested(key) => self.tunnel_command(Command::StartTunnel { key }),
-            Message::TunnelStopRequested(key) => self.tunnel_command(Command::StopTunnel { key }),
-            Message::TunnelRestartRequested(key) => self.tunnel_command(Command::RestartTunnel { key }),
-            Message::TunnelDeleteRequested(key) => self.modals.push(Modal::ConfirmDeleteTunnel { key }),
-            Message::TunnelDraftChanged(change) => self.tunnel_draft_changed(change),
-            Message::TunnelFormRequested(original) => self.tunnel_form_requested(original),
+            Message::PortsNotices => self.ports_toggle_notices(),
             Message::TerminalResized(id, size) => self.terminal_resized(id, size),
         }
         self.resync_scroll(&before)
@@ -2495,7 +2586,7 @@ impl App {
         }
         if accepted
             && (self.sync_options_rejected()
-                || self.tunnel_form_rejected()
+                || self.feature_modal_refused()
                 || self.snippet_form_rejected()
                 || self.snippet_run_rejected()
                 || self.key_generate_rejected()
@@ -2569,7 +2660,7 @@ impl App {
                 self.start_sync(session, SyncOptions { direction, by, subfolders, mirror })
             }
             (true, Modal::ConfirmSyncDelete { sync_id, choices, .. }) => self.send_sync_run(sync_id, choices),
-            (true, Modal::Tunnel { draft, .. }) => self.save_tunnel_draft(&draft),
+            (true, Modal::Feature(modal)) => self.feature_modal_accepted(modal),
             (true, Modal::Snippet { draft, .. }) => self.save_snippet_draft(&draft),
             (true, Modal::SnippetRun(dialog)) => self.start_snippet_run(*dialog),
             (true, Modal::KeyGenerate { draft, .. }) => self.start_key_generation(&draft),
@@ -2580,8 +2671,6 @@ impl App {
                 self.core.send(Command::RemoveAuthorizedKey { connection, fingerprint })
             }
             (true, Modal::ConfirmDeleteSnippet { name }) => self.core.send(Command::DeleteSnippet { name }),
-            (true, Modal::ConfirmRestartTunnel { key }) => self.tunnel_command(Command::RestartTunnel { key }),
-            (true, Modal::ConfirmDeleteTunnel { key }) => self.tunnel_command(Command::DeleteTunnel { key }),
             (true, Modal::ConfirmSignal { session, pid, name, signal }) => {
                 self.core.send(Command::SignalProcess { session, pid, name, signal })
             }
@@ -2609,7 +2698,7 @@ impl App {
 
     fn request_count(&mut self, side: PanelSide, entries: &[porthmos_core::Entry]) -> Option<DeleteCount> {
         let folders: Vec<VfsPath> =
-            entries.iter().filter(|entry| entry.is_dir).map(|entry| entry.path.clone()).collect();
+            entries.iter().filter(|entry| entry.is_dir()).map(|entry| entry.path.clone()).collect();
         let location = self.location_of(side).filter(|_| !folders.is_empty())?;
         self.next_count_id += 1;
         let request_id = self.next_count_id;
@@ -2743,7 +2832,8 @@ impl App {
             return Task::none();
         }
         if press.key == keyboard::Key::Named(keyboard::key::Named::Tab) && self.text_fields_are_shown() {
-            return if press.modifiers.shift() { operation::focus_previous() } else { operation::focus_next() };
+            let focus = if press.modifiers.shift() { operation::focus_previous() } else { operation::focus_next() };
+            return focus.chain(reveal::focused_field(App::dialog_body_id()));
         }
         if let Some(modal) = self.modals.front() {
             let enter_accepts = matches!(
@@ -2753,9 +2843,13 @@ impl App {
                     | Modal::EditWaiting { .. }
                     | Modal::SyncOptions { .. }
                     | Modal::ConfirmPaste { production: None, .. }
-                    | Modal::ConfirmRestartTunnel { .. }
             );
-            let enter_declines = modal.is_risky_to_accept();
+            let feature_enter = match modal {
+                Modal::Feature(inner) => self.features.modal_enter(inner),
+                _ => Enter::Ignored,
+            };
+            let enter_accepts = enter_accepts || feature_enter == Enter::Accepts;
+            let enter_declines = modal.is_risky_to_accept() || feature_enter == Enter::Declines;
             match &press.key {
                 keyboard::Key::Named(keyboard::key::Named::Escape) => self.answer_modal(false),
                 keyboard::Key::Named(keyboard::key::Named::Enter) if enter_accepts => self.answer_modal(true),
@@ -2792,6 +2886,9 @@ impl App {
         if self.tool.is_some() {
             return self.tool_key(&press);
         }
+        if let Some(task) = self.column_key(&press) {
+            return task;
+        }
         if self.connections_has_keys() {
             return self.connections_key(&press);
         }
@@ -2804,9 +2901,8 @@ impl App {
         if self.history_has_keys() {
             return self.history_key(&press);
         }
-        if press.key == keyboard::Key::Named(keyboard::key::Named::Escape) && !self.workspace.shows_files() {
-            self.set_workspace(Workspace::Files);
-            return Task::none();
+        if press.key == keyboard::Key::Named(keyboard::key::Named::Escape) && self.escape_leaves_content() {
+            return self.column_back(&press);
         }
         if let Some(side) = self.filtering {
             self.type_filter(side, &press);
@@ -2953,6 +3049,8 @@ impl App {
                     _ => PanelSide::Local,
                 };
             }
+            Action::ColumnLeft => self.column_left(),
+            Action::ColumnRight => self.column_right(),
             Action::ToggleSelect => {
                 if let Some(pane) = self.side_mut(side) {
                     let row = pane.panel.cursor();
@@ -3014,7 +3112,7 @@ impl App {
                 if !entries.is_empty() {
                     let mode = entries
                         .iter()
-                        .find_map(|entry| entry.permissions)
+                        .find_map(|entry| entry.metadata.permissions)
                         .map_or(UNKNOWN_MODE, |mode| mode & PERMISSION_BITS);
                     self.modals.push(Modal::Permissions { side, entries, mode, recursive: false });
                 }
@@ -3052,8 +3150,9 @@ impl App {
             Action::TerminalFocusRight => self.focus_pane_toward(crate::drawer::layout::Toward::Right),
             Action::TerminalFocusUp => self.focus_pane_toward(crate::drawer::layout::Toward::Up),
             Action::TerminalFocusDown => self.focus_pane_toward(crate::drawer::layout::Toward::Down),
-            Action::ShowTunnels => self.show_tunnels(),
+            Action::Feature(feature, name) => self.feature_action(feature, name),
             Action::ShowSnippets => self.show_snippets(),
+            Action::ShowTerminals => self.show_terminals(),
             Action::ShowAudit => self.show_audit(),
             Action::ShowActivity => self.show_activity(),
             Action::ShowKeys => self.show_keys(),
@@ -3067,7 +3166,6 @@ impl App {
             Action::ShowContainers => self.show_containers(),
             Action::ShowPorts => self.show_ports(),
             Action::ShowLogs => self.show_logs(),
-            Action::NewTunnel => self.tunnel_form_requested(None),
             Action::TerminalOpenDirectory => self.open_terminal_directory(),
             Action::TerminalChangeDirectory => self.change_terminal_directory(),
             Action::Search => return self.open_search(),
@@ -3123,6 +3221,7 @@ impl App {
                 iced::Event::Mouse(mouse::Event::CursorMoved { position }) => Message::CursorMoved(position),
                 iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => Message::MouseReleased,
                 iced::Event::Mouse(mouse::Event::CursorLeft) => Message::WindowLeft,
+                iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => Message::MousePressed,
                 _ => return None,
             };
             Some(Message::FromWindow(window, Box::new(message)))
@@ -3189,10 +3288,12 @@ impl App {
             self.native_subscription(),
             self.staging_subscription(),
             self.notice_subscription(),
+            self.lock_subscription(),
             self.health_subscription(),
             self.services_subscription(),
             self.ports_subscription(),
             self.containers_subscription(),
+            self.features.subscription().map(Message::Feature),
             self.desktop.subscription().map(Message::Desktop),
             self.processes.subscription().map(Message::ProcessFinished),
             self.terminal_subscription(),
@@ -3219,9 +3320,15 @@ impl App {
 mod agent;
 pub use agent::{PanelModel, SavedList};
 mod audit;
+mod columns;
+pub use columns::Column;
+mod lock;
+mod plugged;
 pub use audit::AuditSide;
 #[cfg(test)]
 pub(crate) use audit::AuditState;
+pub(crate) use audit::field as audit_field;
+pub use lock::LockState;
 mod compare;
 mod connections;
 mod containers;
@@ -3238,6 +3345,7 @@ mod properties;
 mod quick_connect;
 mod quit;
 mod reopen;
+pub(crate) mod reveal;
 mod search;
 mod services;
 mod settings;
@@ -3247,7 +3355,6 @@ mod snippets;
 mod sync;
 mod terminal;
 mod tools;
-mod tunnels;
 mod update;
 mod window_events;
 mod workspace;

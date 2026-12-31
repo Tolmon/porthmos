@@ -6,7 +6,7 @@ use super::{
     drawer_contains, drawer_height, drawer_top, frame, hit_test, list_viewport, scroll_to_show, visible_range,
 };
 use crate::app::PanelSide;
-use crate::geometry::{GAP, PANEL_AGENT_MIN_WIDTH, PANEL_AGENT_WIDTH, RAIL_WIDTH, WORKSPACE_MIN_WIDTH};
+use crate::geometry::{Blades, GAP, MENU_WIDTH, PANEL_AGENT_MIN_WIDTH, PANEL_AGENT_WIDTH, WORKSPACE_MIN_WIDTH};
 
 #[test]
 fn visible_range_covers_the_viewport_plus_overscan() {
@@ -76,10 +76,10 @@ fn the_list_viewport_is_the_window_minus_the_fixed_chrome() {
 }
 
 fn wide() -> Frame {
-    frame(Size::new(1280.0, 800.0), false, true, None)
+    frame(Size::new(1280.0, 800.0), Blades::default(), true, None)
 }
 
-const LIST_TOP: f32 = 116.0;
+const LIST_TOP: f32 = 148.0;
 const LEFT: f32 = 300.0;
 const RIGHT: f32 = 700.0;
 
@@ -92,20 +92,20 @@ fn the_chrome_is_the_sum_of_the_fixed_bars() {
     assert_eq!(ROW_HEIGHT, 24.0);
     assert_eq!(LIST_TOP_INNER, TOOLBAR_HEIGHT + 1.0 + PANE_HEADER_HEIGHT + 1.0 + COLUMN_HEADER_HEIGHT + 1.0);
     assert_eq!(LIST_TOP_INNER, 107.0);
-    assert_eq!(CHROME_HEIGHT, 8.0 + 2.0 + LIST_TOP_INNER + 1.0 + STATUS_HEIGHT + STATUS_BAR_HEIGHT);
-    assert_eq!(CHROME_HEIGHT, 170.0);
+    assert_eq!(CHROME_HEIGHT, 40.0 + 2.0 + LIST_TOP_INNER + 1.0 + STATUS_HEIGHT + STATUS_BAR_HEIGHT);
+    assert_eq!(CHROME_HEIGHT, 202.0);
     assert_eq!(wide().workspace.y + LIST_TOP_INNER, LIST_TOP);
 }
 
 #[test]
 fn the_first_row_of_each_panel_is_hit() {
-    assert_eq!(hit(286.0, 116.0), Some(Hit { side: PanelSide::Local, row: Some(0) }));
-    assert_eq!(hit(590.0, 116.0), Some(Hit { side: PanelSide::Remote, row: Some(0) }));
+    assert_eq!(hit(286.0, 148.0), Some(Hit { side: PanelSide::Local, row: Some(0) }));
+    assert_eq!(hit(590.0, 148.0), Some(Hit { side: PanelSide::Remote, row: Some(0) }));
 }
 
 #[test]
 fn the_strip_agent_and_header_are_not_drop_targets() {
-    for (x, y) in [(20.0, 200.0), (48.0, 200.0), (1000.0, 200.0), (300.0, 115.0), (f32::NAN, 200.0), (300.0, f32::NAN)]
+    for (x, y) in [(20.0, 200.0), (48.0, 200.0), (1000.0, 200.0), (300.0, 147.0), (f32::NAN, 200.0), (300.0, f32::NAN)]
     {
         assert_eq!(hit(x, y), None, "{x},{y}");
     }
@@ -196,34 +196,58 @@ fn the_drawer_region_rejects_points_beside_it_and_nonsense() {
 mod frames {
     use iced::{Rectangle, Size};
 
-    use crate::geometry::{agent_needs, frame};
+    use crate::geometry::{Blades, agent_needs, frame};
+
+    const BOTH: Blades = Blades { list: true, resource: true };
 
     #[test]
-    fn a_wide_window_has_sub_navigation_and_agent() {
-        let f = frame(Size::new(1280.0, 800.0), true, true, None);
-        assert_eq!((f.side, f.agent), (208.0, 372.0));
-        assert_eq!(f.workspace, Rectangle { x: 257.0, y: 9.0, width: 634.0, height: 764.0 });
+    fn a_wide_window_has_the_menu_both_blades_and_the_content() {
+        let f = frame(Size::new(1600.0, 800.0), BOTH, false, None);
+        assert_eq!((f.menu, f.list, f.resource), (220.0, 290.0, 250.0));
+        assert_eq!(f.workspace, Rectangle { x: 761.0, y: 41.0, width: 838.0, height: 732.0 });
     }
 
     #[test]
-    fn the_agent_gives_way_before_the_sub_navigation() {
-        let f = frame(Size::new(1000.0, 700.0), true, true, None);
-        assert_eq!((f.side, f.agent, f.workspace.width), (208.0, 0.0, 734.0));
+    fn below_1280_the_list_closes_only_when_a_resource_blade_stands_in() {
+        assert_eq!(frame(Size::new(1279.0, 800.0), BOTH, false, None).list, 0.0);
+        assert_eq!(frame(Size::new(1280.0, 800.0), BOTH, false, None).list, 290.0);
+        let settings = Blades { list: true, resource: false };
+        assert_eq!(frame(Size::new(900.0, 800.0), settings, false, None).list, 290.0);
+    }
+
+    #[test]
+    fn a_narrow_window_narrows_the_blades_so_the_page_keeps_its_text() {
+        assert_eq!(frame(Size::new(640.0, 420.0), BOTH, false, None).resource, 200.0);
+        let settings = Blades { list: true, resource: false };
+        assert_eq!(frame(Size::new(799.0, 700.0), settings, false, None).list, 200.0);
+        assert_eq!(frame(Size::new(800.0, 700.0), settings, false, None).list, 290.0);
+    }
+
+    #[test]
+    fn below_1100_the_menu_shows_icons_only() {
+        assert_eq!(frame(Size::new(1099.0, 700.0), BOTH, false, None).menu, 44.0);
+        assert_eq!(frame(Size::new(1100.0, 700.0), BOTH, false, None).menu, 220.0);
+    }
+
+    #[test]
+    fn the_agent_gives_way_before_the_blades() {
+        let f = frame(Size::new(1100.0, 700.0), BOTH, true, None);
+        assert_eq!((f.resource, f.agent, f.workspace.width), (250.0, 0.0, 628.0));
     }
 
     #[test]
     fn nonsense_sizes_never_go_negative() {
         for size in [Size::new(0.0, 0.0), Size::new(f32::NAN, 600.0), Size::new(100.0, f32::INFINITY)] {
-            let f = frame(size, true, true, None);
+            let f = frame(size, BOTH, true, None);
             assert!(f.workspace.width >= 0.0 && f.workspace.height >= 0.0 && f.agent >= 0.0, "{size:?}");
         }
     }
 
     #[test]
     fn the_agent_needs_this_much() {
-        assert_eq!((agent_needs(208.0), agent_needs(0.0)), (1012.0, 804.0));
-        assert_eq!(frame(Size::new(1012.0, 700.0), true, true, None).agent, 300.0);
-        assert_eq!(frame(Size::new(1011.0, 700.0), true, true, None).agent, 0.0);
+        assert_eq!((agent_needs(470.0), agent_needs(220.0)), (1218.0, 968.0));
+        assert_eq!(frame(Size::new(1218.0, 700.0), BOTH, true, None).agent, 300.0);
+        assert_eq!(frame(Size::new(1217.0, 700.0), BOTH, true, None).agent, 0.0);
     }
 }
 
@@ -242,11 +266,11 @@ fn a_single_pane_takes_the_whole_width() {
 #[test]
 fn a_wanted_agent_width_is_kept_within_its_limits() {
     let window = Size::new(1280.0, 800.0);
-    assert_eq!(frame(window, false, true, Some(500.0)).agent, 500.0);
-    assert_eq!(frame(window, false, true, Some(10.0)).agent, PANEL_AGENT_MIN_WIDTH);
-    let room = 1280.0 - RAIL_WIDTH - WORKSPACE_MIN_WIDTH - 2.0 * GAP;
-    assert_eq!(frame(window, false, true, Some(5000.0)).agent, room);
-    assert_eq!(frame(window, false, true, Some(f32::NAN)).agent, PANEL_AGENT_WIDTH);
+    assert_eq!(frame(window, Blades::default(), true, Some(500.0)).agent, 500.0);
+    assert_eq!(frame(window, Blades::default(), true, Some(10.0)).agent, PANEL_AGENT_MIN_WIDTH);
+    let room = 1280.0 - MENU_WIDTH - WORKSPACE_MIN_WIDTH - GAP;
+    assert_eq!(frame(window, Blades::default(), true, Some(5000.0)).agent, room);
+    assert_eq!(frame(window, Blades::default(), true, Some(f32::NAN)).agent, PANEL_AGENT_WIDTH);
 }
 
 #[test]

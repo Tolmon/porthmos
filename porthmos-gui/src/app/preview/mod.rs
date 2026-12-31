@@ -17,7 +17,7 @@ impl App {
     fn target_file(&self) -> Option<Entry> {
         let panel = self.panel_of(self.active)?;
         match panel.target_entries().as_slice() {
-            [entry] if !entry.is_dir => Some(entry.clone()),
+            [entry] if !entry.is_dir() => Some(entry.clone()),
             _ => None,
         }
     }

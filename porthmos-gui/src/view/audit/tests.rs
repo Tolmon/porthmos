@@ -35,7 +35,7 @@ fn every_outcome_has_words_and_trouble_is_red() {
     assert_eq!(outcome_color(AuditOutcome::Denied, &palette), palette.err);
     let [_, _, place, action] = columns(&audit_record(1, "web"));
     assert!(place.starts_with("web"), "{place}");
-    assert_eq!(action, "run_command");
+    assert_eq!(action, "Run command");
 }
 
 #[test]
@@ -51,4 +51,31 @@ fn the_actor_filter_separates_your_actions_from_the_agents() {
     assert_eq!(state.shown().count(), 1);
     state.actor = Some(AuditSide::Agent);
     assert_eq!(state.shown().count(), 0);
+}
+
+#[test]
+fn ids_and_key_value_notes_are_shown_in_words_and_unknown_ones_are_kept() {
+    let said = |action: &str, summary: &str| {
+        let mut record = audit_record(1, "web");
+        record.action = action.into();
+        record.payload["summary"] = summary.into();
+        (action_name(action), summary_text(&record))
+    };
+
+    let (name, summary) = said("plan.apply", "plan=17 version=2 blueprint=my own plan");
+    assert_eq!((name.as_str(), summary.as_str()), ("Run plan", "my own plan, version 2"));
+    let trust = said("ssh_ca.trust", "account=deploy roles=operator,admin").1;
+    assert_eq!(trust, "Account deploy, roles operator, admin");
+    assert_eq!(said("run_command", "run_command command: df -h").1, "df -h");
+    let turn = said("model_turn", "provider=p model=m messages=3 tools=2 in=10 out=5 cached=0").1;
+    assert!(turn.contains("tokens in: 10") && !turn.contains('='), "{turn}");
+    assert_eq!(said("result_review", "tool=read_file bytes=40").1, "Read file, 40 bytes");
+    assert_eq!(said("from_the_future", "a=b"), ("from_the_future".to_string(), "a=b".to_string()));
+}
+
+#[test]
+fn every_tool_the_agent_can_call_has_a_name() {
+    for id in ["run_command", "write_file", "get_service_status", "plan.revert", "ssh_ca.trust", "chain_break"] {
+        assert_ne!(action_name(id), id);
+    }
 }

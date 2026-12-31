@@ -1,61 +1,25 @@
 use crate::i18n;
+use porthmos_protocol::Connected;
 use std::sync::Arc;
 
-use porthmos_vfs::{ErrorKind, FileSystem, OptionKind, Protocol, ShellInvocation, Target, VfsPath};
+use porthmos_connections::target::{bare_target, profile_account, secret_option_keys, secured_target};
+use porthmos_protocol::{Protocol, Target};
+use porthmos_vfs::{ErrorKind, ShellInvocation, VfsPath};
 
 use super::{
     super::{
         Engine, Event, Internal, LiveSession, SessionId,
         prompter::{EnginePrompter, TypedPassword},
     },
-    profiles::{SecretOwner, profile_account, ssh_account},
+    profiles::SecretOwner,
 };
+pub(crate) use porthmos_connections::target::secret_account;
+
 use crate::{
-    ConnectionState, Message, Severity, connect_failure_message,
-    profiles::{ConnectionEntry, ConnectionSource, PASSWORD_MARKER},
-    secrets::Secrets,
+    ConnectionState, Severity, connect_failure_message,
+    profiles::{ConnectionEntry, ConnectionSource},
     tasks::Scope,
 };
-
-pub(crate) fn secret_account(entry: &ConnectionEntry) -> String {
-    match entry.source {
-        ConnectionSource::SshConfig => ssh_account(&entry.name),
-        _ => profile_account(&entry.name, PASSWORD_MARKER),
-    }
-}
-
-fn secret_option_keys(protocol: &dyn Protocol, entry: &ConnectionEntry) -> Vec<&'static str> {
-    if entry.source == ConnectionSource::SshConfig {
-        return Vec::new();
-    }
-    protocol
-        .connection_form()
-        .options
-        .iter()
-        .filter(|field| field.kind == OptionKind::Secret)
-        .map(|field| field.key)
-        .collect()
-}
-
-fn bare_target(entry: &ConnectionEntry, secret_keys: &[&str]) -> Target {
-    let mut target = entry.target();
-    target.password = None;
-    target.options.retain(|key, _| !secret_keys.contains(&key.as_str()));
-    target
-}
-
-async fn secured_target(entry: &ConnectionEntry, secret_keys: &[&'static str], secrets: &Secrets) -> Target {
-    let mut target = bare_target(entry, secret_keys);
-    target.password =
-        secrets.lookup(&secret_account(entry), entry.saved_password).await.map(|secret| secret.to_string());
-    for key in secret_keys {
-        let saved = entry.in_keyring.iter().any(|marker| marker == key);
-        if let Some(secret) = secrets.lookup(&profile_account(&entry.name, key), saved).await {
-            target.options.insert(key.to_string(), secret.to_string());
-        }
-    }
-    target
-}
 
 impl Engine {
     fn emit_connected(&self, session: u64, name: String, shell_available: bool) {
@@ -68,8 +32,8 @@ impl Engine {
         let Some(live) = self.book.sessions.get(&session) else {
             return;
         };
-        let (preserves_times, embedded_shell) = (live.fs.can_set_modified(), live.fs.can_open_shell());
-        let can_exec = live.fs.runner().is_some();
+        let (preserves_times, embedded_shell) = (live.fs.can_set_modified(), live.fs.shell().is_some());
+        let can_exec = live.exec.is_some();
         self.emit(Event::SessionCapabilities { session, preserves_times, embedded_shell, can_exec });
     }
 
@@ -131,7 +95,12 @@ impl Engine {
         self.tasks.spawn("connect", Scope::Background, move |_| async move {
             let target = secured_target(&entry, &secret_keys, &secrets).await;
             let done = match protocol.connect(&target, &mut prompter).await {
-                Ok(fs) => Internal::Connected { entry, protocol, fs, typed: prompter.typed.take() },
+                Ok(connected) => Internal::Connected {
+                    entry,
+                    protocol,
+                    connected: Box::new(connected),
+                    typed: prompter.typed.take(),
+                },
                 Err(err) => {
                     tracing::debug!("{err:?}");
                     tracing::warn!("connecting to {}: {err}", entry.name);
@@ -146,7 +115,7 @@ impl Engine {
     }
 
     pub(crate) fn finish_connect(
-        &mut self, entry: ConnectionEntry, protocol: Arc<dyn Protocol>, fs: Arc<dyn FileSystem>,
+        &mut self, entry: ConnectionEntry, protocol: Arc<dyn Protocol>, connected: Connected,
         typed: Option<TypedPassword>,
     ) {
         self.book.connecting.remove(&entry.name);
@@ -156,7 +125,16 @@ impl Engine {
         }
         let session = self.book.allocate_id();
         let name = entry.name.clone();
-        self.book.sessions.insert(session, LiveSession { name: name.clone(), entry, protocol, fs });
+        self.book.sessions.insert(
+            session,
+            LiveSession {
+                name: name.clone(),
+                entry,
+                protocol,
+                fs: porthmos_copy::contained(connected.fs),
+                exec: connected.exec,
+            },
+        );
         let shell_available = self.shell_target(session).is_some_and(|target| {
             self.book.sessions[&session].protocol.shell_command(&target, &self.host.env).is_some()
         });
@@ -166,7 +144,7 @@ impl Engine {
         }
         self.open_start_directory(session);
         self.start_health_probe(session);
-        self.tunnels_connected(&name);
+        self.session_connected(session, &name);
         self.remember_open_connections();
         self.reopen_progressed(&self.book.sessions[&session].name.clone());
         self.snippet_connected(&self.book.sessions[&session].name.clone(), session);
@@ -208,28 +186,15 @@ impl Engine {
             return;
         };
         self.stop_health_probe(session);
-        self.stop_monitor(session);
-        self.stop_ports(session);
-        self.stop_checks(session);
-        self.stop_services(session);
-        self.stop_containers(session);
-        self.forget_listed_containers(session);
-        self.lose_logs_of(session);
         self.lose_snippets_of(session);
         self.lose_tools_of(session);
         self.lose_agents_of(session);
-        self.stop_tunnels_of(session);
+        // features still name the session while they hear that it closed
+        self.history.remember_session(session, live.name.clone());
+        let affected = self.session_closed(session);
         let was_lost = self.book.lost_sessions.remove(&session);
         self.keep_folder_for_reconnect(session, &live.name, was_lost);
-        self.history.remember_session(session, live.name.clone());
 
-        let affected =
-            self.transfers.fail_queued_for_session(session, &Message::from(i18n::text("common.session_disconnected")))
-                + self.cancel_session_transfers(session)
-                + self.drop_conflict_reviews(|review| review.session_id == session);
-        self.drop_sync_plans(|plan| plan.session == session);
-        self.stop_properties_of(session);
-        self.finish_move_batches_of(session);
         if affected > 0 {
             self.info(i18n::plural("connection.transfers_cancelled", affected));
         }

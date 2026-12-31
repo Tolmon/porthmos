@@ -10,7 +10,8 @@ use hyper::{
     Request, Response, StatusCode, body::Incoming, header::HeaderValue, server::conn::http1, service::service_fn,
 };
 use hyper_util::rt::TokioIo;
-use porthmos_vfs::{Answer, Prompter, Question, Target, async_trait};
+use porthmos_protocol::{Answer, Prompter, Question, Target};
+use porthmos_vfs::async_trait;
 use s3s::{Body, S3, S3Request, S3Response, S3Result, dto::*, service::S3ServiceBuilder};
 use tokio::net::TcpListener;
 

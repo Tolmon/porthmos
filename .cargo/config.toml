@@ -1,2 +1,6 @@
+# Optional local overrides written by scripts/link-common.sh; never committed.
+# Same for scripts/link-ui.sh, scripts/link-vfs.sh, scripts/link-term.sh, scripts/link-access.sh, scripts/link-update.sh and scripts/link-monitor.sh.
+include = [{ path = "local.toml", optional = true }, { path = "local-ui.toml", optional = true }, { path = "local-vfs.toml", optional = true }, { path = "local-term.toml", optional = true }, { path = "local-access.toml", optional = true }, { path = "local-update.toml", optional = true }, { path = "local-monitor.toml", optional = true }]
+
 [alias]
 gui = "run -p porthmos-gui"

@@ -10,7 +10,15 @@ fn panel() -> Panel {
     let folder = VfsPath::new("/data");
     let entries = ["alpha", "beta", "gamma"]
         .into_iter()
-        .map(|name| Entry { name: name.to_string(), path: folder.join(name), ..Entry::default() })
+        .map(|name| {
+            let mut entry = porthmos_core::Entry::new(
+                porthmos_core::VfsPath::default(),
+                porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+            );
+            entry.path = folder.join(name);
+            entry.name = name.to_string();
+            entry
+        })
         .collect();
     let mut panel = Panel::new(folder.clone(), SortSpec::default(), false);
     panel.replace_listing(folder, entries);
@@ -45,9 +53,27 @@ fn sized_panel() -> Panel {
     let folder = VfsPath::new("/data");
     let mut entries: Vec<Entry> = [("a", 1024u64), ("b", 3072)]
         .into_iter()
-        .map(|(name, size)| Entry { name: name.to_string(), path: folder.join(name), size, ..Entry::default() })
+        .map(|(name, size)| {
+            let mut entry = porthmos_core::Entry::new(
+                porthmos_core::VfsPath::default(),
+                porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+            );
+            entry.metadata.size = size;
+            entry.path = folder.join(name);
+            entry.name = name.to_string();
+            entry
+        })
         .collect();
-    entries.push(Entry { name: "dir".to_string(), path: folder.join("dir"), is_dir: true, ..Entry::default() });
+    entries.push({
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.metadata.kind = porthmos_core::FileKind::Dir;
+        entry.path = folder.join("dir");
+        entry.name = "dir".to_string();
+        entry
+    });
     let mut panel = Panel::new(folder.clone(), SortSpec::default(), false);
     panel.replace_listing(folder, entries);
     panel
@@ -102,7 +128,16 @@ fn the_summary_says_when_hidden_entries_are_shown() {
 #[test]
 fn small_selections_show_bytes_with_a_unit() {
     let folder = VfsPath::new("/data");
-    let entry = Entry { name: "tiny".to_string(), path: folder.join("tiny"), size: 3, ..Entry::default() };
+    let entry = {
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.metadata.size = 3;
+        entry.path = folder.join("tiny");
+        entry.name = "tiny".to_string();
+        entry
+    };
     let mut panel = Panel::new(folder.clone(), SortSpec::default(), false);
     panel.replace_listing(folder, vec![entry]);
     panel.click(1, Modifiers::default());
@@ -131,7 +166,15 @@ fn the_summary_uses_the_singular_for_one_item() {
     let mut panel = Panel::new(folder.clone(), SortSpec::default(), false);
     panel.replace_listing(
         folder.clone(),
-        vec![Entry { name: "only".to_string(), path: folder.join("only"), ..Entry::default() }],
+        vec![{
+            let mut entry = porthmos_core::Entry::new(
+                porthmos_core::VfsPath::default(),
+                porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+            );
+            entry.path = folder.join("only");
+            entry.name = "only".to_string();
+            entry
+        }],
     );
 
     assert_eq!(panel_summary(&panel), "1 item");

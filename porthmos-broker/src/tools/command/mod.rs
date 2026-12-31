@@ -1,3 +1,4 @@
+use porthmos_exec::Command;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -5,9 +6,9 @@ use serde_json::Value;
 
 use super::{bad_arguments, failed};
 use crate::arguments::{ArgumentError, Arguments};
-use crate::policy::Risk;
 use crate::registry::Registry;
 use crate::tool::{Tool, ToolContext, ToolError, ToolOutput};
+use porthmos_ops::Risk;
 
 const COMMAND_CHARS: usize = 1_048_576;
 const SCHEMA: &str = r#"{"type":"object","properties":{"command":{"type":"string","maxLength":1048576},"verify":{"type":"string","maxLength":2000,"description":"How you will check that the command worked."},"undo":{"type":"string","maxLength":2000,"description":"How to reverse the change, when that is possible."}},"required":["command"],"additionalProperties":false}"#;
@@ -49,7 +50,8 @@ impl Tool for RunCommand {
 
     async fn call(&self, context: &ToolContext<'_>, arguments: &Value) -> Result<ToolOutput, ToolError> {
         let command = command_argument(arguments).map_err(bad_arguments)?;
-        let output = context.runner.run(command).await.map_err(|_| failed("the command could not be run"))?;
+        let output =
+            context.runner.run(&Command::shell(command)).await.map_err(|_| failed("the command could not be run"))?;
         Ok(ToolOutput {
             text: String::from_utf8_lossy(&output.stdout).into_owned(),
             truncated: false,

@@ -1,4 +1,6 @@
 use crate::i18n;
+pub(crate) use porthmos_connections::target::profile_account;
+use porthmos_connections::target::ssh_account;
 use std::{
     collections::{BTreeMap, HashMap},
     future::Future,
@@ -12,7 +14,7 @@ use super::super::super::{Engine, Internal};
 use crate::{
     Severity,
     profiles::{PASSWORD_MARKER, SecretEdit, store},
-    secrets::{SecretField, SecretKey},
+    secrets::SecretKey,
     tasks::Scope,
 };
 
@@ -58,15 +60,6 @@ impl SecretOwner {
             SecretOwner::Profile(name) | SecretOwner::SshHost(name) => name,
         }
     }
-}
-
-pub(crate) fn profile_account(name: &str, marker: &str) -> String {
-    let field = if marker == PASSWORD_MARKER { SecretField::Password } else { SecretField::Option(marker.to_string()) };
-    SecretKey::Profile { name: name.to_string(), field }.account()
-}
-
-pub(crate) fn ssh_account(alias: &str) -> String {
-    SecretKey::SshHost { alias: alias.to_string() }.account()
 }
 
 pub(crate) fn save_failed(name: &str, err: impl std::fmt::Display) -> String {

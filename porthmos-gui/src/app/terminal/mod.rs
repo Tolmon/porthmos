@@ -5,6 +5,7 @@ use porthmos_core::{Command, Severity, ShellInvocation};
 use super::editing::JobRole;
 use super::{App, PanelSide};
 use crate::drawer::TerminalSource;
+use crate::features::terminal::launch::TerminalLaunch;
 use crate::processes::ProcessJob;
 use porthmos_core::edit::launch::CommandSpec;
 
@@ -62,7 +63,8 @@ impl App {
                 let token = self.next_process_token;
                 self.next_process_token += 1;
                 self.jobs.insert(token, JobRole::Terminal);
-                self.launcher.spawn(ProcessJob { token, spec: launch.spec, env: launch.env, cleanup: launch.cleanup });
+                let TerminalLaunch { spec, env, cleanup, new_console, .. } = launch;
+                self.launcher.spawn(ProcessJob { token, spec, env, cleanup, new_console });
             }
             Err(error) => self.push_notice(Severity::Error, format!("Couldn't open a terminal: {error}")),
         }

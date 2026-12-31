@@ -1,39 +1,8 @@
 use crate::i18n;
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
-
-use porthmos_vfs::FileSystem;
-use tokio::sync::mpsc::UnboundedSender;
+use porthmos_connections::health::watch;
 
 use super::super::{Engine, Event, Internal, SessionId};
-use crate::{
-    ConnectionState, Severity,
-    health::{PROBE_INTERVAL, wait_unless_cancelled},
-    tasks::Scope,
-};
-
-async fn watch(
-    fs: Arc<dyn FileSystem>, session: SessionId, internal: UnboundedSender<Internal>, cancel: Arc<AtomicBool>,
-) {
-    let mut healthy = true;
-    loop {
-        let Some(alive) = fs.connection_alive().await else {
-            return;
-        };
-        if cancel.load(Ordering::Relaxed) {
-            return;
-        }
-        if alive != healthy {
-            healthy = alive;
-            let _ = internal.send(Internal::SessionHealth { session, healthy });
-        }
-        if !wait_unless_cancelled(PROBE_INTERVAL, &cancel).await {
-            return;
-        }
-    }
-}
+use crate::{ConnectionState, Severity, tasks::Scope};
 
 impl Engine {
     pub(crate) fn start_health_probe(&mut self, session: SessionId) {
@@ -41,7 +10,11 @@ impl Engine {
             return;
         };
         let (fs, internal) = (live.fs.clone(), self.internal.clone());
-        self.tasks.spawn("health-probe", Scope::Session(session), move |cancel| watch(fs, session, internal, cancel));
+        self.tasks.spawn("health-probe", Scope::Session(session), move |cancel| {
+            watch(fs, cancel, move |healthy| {
+                let _ = internal.send(Internal::SessionHealth { session, healthy });
+            })
+        });
     }
 
     pub(crate) fn stop_health_probe(&self, session: SessionId) {
@@ -57,16 +30,11 @@ impl Engine {
         if healthy {
             self.book.lost_sessions.remove(&session);
             self.stop_reconnecting(&name);
-            self.tunnels_connected(&name);
+            self.session_connected(session, &name);
             self.info(i18n::text_with("connection.restored", &[("name", &name)]));
         } else {
             self.book.lost_sessions.insert(session);
-            self.stop_tunnels_of(session);
-            self.stop_monitor(session);
-            self.stop_ports(session);
-            self.stop_services(session);
-            self.stop_containers(session);
-            self.lose_logs_of(session);
+            self.session_lost(session);
             self.report(Severity::Warning, i18n::text_with("connection.lost", &[("name", &name)]));
             self.begin_reconnect(name.clone());
         }

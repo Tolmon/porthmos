@@ -1,5 +1,5 @@
 use porthmos_core::Severity;
-use porthmos_core::folder_compare::{FolderMarks, compare_folders, needs_server_message};
+use porthmos_core::folder_compare::{FolderMarks, FolderMarksText, compare_folders, needs_server_message};
 
 use super::App;
 

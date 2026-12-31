@@ -122,8 +122,12 @@ fn key_row<'a>(key: &'a LocalKey, comment: bool, palette: &Palette) -> Element<'
 fn local_list<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
     let state = app.keys();
     if state.keys.is_empty() {
-        let text = if state.loaded { i18n::text("gui.keys.empty") } else { i18n::text("gui.keys.loading") };
-        return centered(text, palette.fg_dim);
+        if !state.loaded {
+            return centered(i18n::text("gui.keys.loading"), palette.fg_dim);
+        }
+        let text = i18n::text("gui.keys.empty");
+        let press = Message::KeyGenerateRequested;
+        return super::empty_state_with(text, tr("Generate key\u{2026}"), press, palette);
     }
     let comment = shows_comment(app.frame().workspace.width);
     let mut rows = column![];
@@ -134,7 +138,8 @@ fn local_list<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
 }
 
 fn centered<'a>(text: String, color: Color) -> Element<'a, Message> {
-    container(label(text, color))
+    container(label(text, color).wrapping(Wrapping::Word).align_x(Alignment::Center))
+        .padding(MD)
         .width(Length::Fill)
         .height(Length::Fill)
         .center_x(Length::Fill)

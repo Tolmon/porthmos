@@ -1,3 +1,4 @@
+use porthmos_exec::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,10 +12,10 @@ use tokio::time::timeout;
 
 use super::{bad_arguments, failed, filter_argument, lines, no_arguments, preview_token, report, run_for_text, word};
 use crate::arguments::{ArgumentError, Arguments};
-use crate::caution::Caution;
-use crate::policy::Risk;
 use crate::registry::Registry;
 use crate::tool::{Tool, ToolContext, ToolError, ToolOutput};
+use porthmos_ops::Caution;
+use porthmos_ops::Risk;
 
 const NO_SCHEMA: &str = r#"{"type":"object","properties":{},"additionalProperties":false}"#;
 const SCHEMA: &str =
@@ -206,7 +207,8 @@ impl Tool for CheckPort {
     async fn call(&self, context: &ToolContext<'_>, arguments: &Value) -> Result<ToolOutput, ToolError> {
         let check = check_arguments(arguments).map_err(bad_arguments)?;
         let script = check_script(&check);
-        let ran = timeout(CHECK_TIME, context.runner.run_with_input(SHELL_COMMAND, script.as_bytes())).await;
+        let ran =
+            timeout(CHECK_TIME, context.runner.run_with_input(&Command::shell(SHELL_COMMAND), script.as_bytes())).await;
         let output = match ran {
             Err(_) => return Err(failed("the check timed out")),
             Ok(Err(_)) => return Err(failed("the check could not be run")),

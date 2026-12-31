@@ -1,0 +1,211 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::{
+    ffi::OsString,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use super::*;
+
+#[cfg(unix)]
+#[test]
+fn xdg_directories_win_over_home() {
+    let paths = Paths::resolve(
+        Some(OsString::from("/xdg/config")),
+        Some(OsString::from("/xdg/state")),
+        Some(Path::new("/home/u")),
+    )
+    .unwrap();
+
+    assert_eq!(paths.config_dir, PathBuf::from("/xdg/config/porthmos"));
+    assert_eq!(paths.state_dir, PathBuf::from("/xdg/state/porthmos"));
+}
+
+#[test]
+fn home_is_used_when_xdg_is_unset() {
+    let paths = Paths::resolve(None, None, Some(Path::new("/home/u"))).unwrap();
+
+    assert_eq!(paths.config_dir, PathBuf::from("/home/u/.config/porthmos"));
+    assert_eq!(paths.state_dir, PathBuf::from("/home/u/.local/state/porthmos"));
+}
+
+#[test]
+fn without_home_or_xdg_resolution_fails_with_the_home_message() {
+    let error = Paths::resolve(None, None, None).unwrap_err();
+
+    assert_eq!(error.to_string(), "HOME environment variable is not set");
+}
+
+#[test]
+fn files_live_in_their_directories() {
+    let paths = Paths::in_dir(Path::new("/tmp/t"));
+
+    assert_eq!(paths.config_file(), PathBuf::from("/tmp/t/config/config.toml"));
+    assert_eq!(paths.connections_file(), PathBuf::from("/tmp/t/config/connections.toml"));
+    assert_eq!(paths.bookmarks_file(), PathBuf::from("/tmp/t/config/bookmarks.toml"));
+    assert_eq!(paths.tunnels_file(), PathBuf::from("/tmp/t/config/tunnels.toml"));
+    assert_eq!(paths.snippets_file(), PathBuf::from("/tmp/t/config/snippets.toml"));
+    assert_eq!(paths.theme_file(), PathBuf::from("/tmp/t/config/theme.toml"));
+    assert_eq!(paths.known_certificates_file(), PathBuf::from("/tmp/t/config/known_certificates.toml"));
+    assert_eq!(paths.log_file(), PathBuf::from("/tmp/t/state/porthmos.log"));
+    assert_eq!(paths.history_file(), PathBuf::from("/tmp/t/state/history.toml"));
+    assert_eq!(paths.audit_file(), PathBuf::from("/tmp/t/state/audit.jsonl"));
+    assert_eq!(paths.edit_dir(), PathBuf::from("/tmp/t/state/edit"));
+}
+
+fn paths_with_config_home(config_home: &Path) -> Paths {
+    Paths::resolve(Some(config_home.as_os_str().to_owned()), Some(config_home.join("state").into_os_string()), None)
+        .unwrap()
+}
+
+#[cfg(unix)]
+fn saved_connections(dir: &Path) -> PathBuf {
+    fs::create_dir_all(dir).unwrap();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let file = dir.join("connections.toml");
+    fs::write(&file, "[[connections]]\nname = \"work\"\n").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    file
+}
+
+#[cfg(unix)]
+fn mode_of(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[cfg(unix)]
+#[test]
+fn the_old_config_folder_moves_to_the_new_one_with_its_permissions() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = paths_with_config_home(home.path());
+    let old = home.path().join("termconnect");
+    saved_connections(&old);
+
+    let outcome = paths.migrate_legacy_config();
+
+    assert_eq!(outcome, ConfigMigration::Moved { from: old.clone(), to: paths.config_dir.clone() });
+    assert!(!old.exists());
+    assert_eq!(fs::read_to_string(paths.connections_file()).unwrap(), "[[connections]]\nname = \"work\"\n");
+    assert_eq!(mode_of(&paths.connections_file()), 0o600);
+    assert_eq!(mode_of(&paths.config_dir), 0o700);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_old_folder_is_found_under_home_when_xdg_is_unset() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = Paths::resolve(None, None, Some(home.path())).unwrap();
+    let old = home.path().join(".config").join("termconnect");
+    saved_connections(&old);
+
+    let outcome = paths.migrate_legacy_config();
+
+    assert_eq!(outcome, ConfigMigration::Moved { from: old, to: home.path().join(".config").join("porthmos") });
+    assert!(paths.connections_file().exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn when_both_folders_exist_both_are_left_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = paths_with_config_home(home.path());
+    let old = home.path().join("termconnect");
+    let old_file = saved_connections(&old);
+    fs::create_dir_all(&paths.config_dir).unwrap();
+    fs::write(paths.connections_file(), "new").unwrap();
+
+    let outcome = paths.migrate_legacy_config();
+
+    assert_eq!(outcome, ConfigMigration::KeptBoth { legacy: old });
+    assert!(old_file.exists());
+    assert_eq!(fs::read_to_string(paths.connections_file()).unwrap(), "new");
+}
+
+#[test]
+fn without_an_old_folder_nothing_happens() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = paths_with_config_home(home.path());
+
+    assert_eq!(paths.migrate_legacy_config(), ConfigMigration::NothingToMigrate);
+    assert!(!paths.config_dir.exists());
+
+    fs::create_dir_all(&paths.config_dir).unwrap();
+    assert_eq!(paths.migrate_legacy_config(), ConfigMigration::NothingToMigrate);
+}
+
+#[test]
+fn the_state_file_lives_in_the_state_folder() {
+    let root = Path::new("/r");
+    assert_eq!(Paths::in_dir(root).state_file(), root.join("state").join("state.toml"));
+}
+
+#[test]
+fn the_update_paths_sit_in_the_state_folder() {
+    let root = Path::new("/r");
+    let paths = Paths::in_dir(root);
+
+    assert_eq!(paths.update_state_file("gui"), root.join("state").join("update-gui.toml"));
+    assert_eq!(paths.update_state_file("gui"), root.join("state").join("update-gui.toml"));
+    assert_eq!(paths.update_dir(), root.join("state").join("update"));
+}
+
+#[test]
+fn windows_paths_use_app_data_for_config_and_local_app_data_for_state() {
+    let app_data = OsString::from(r"C:\Users\me\AppData\Roaming");
+    let local_app_data = OsString::from(r"C:\Users\me\AppData\Local");
+
+    let paths = Paths::resolve_windows(Some(app_data.clone()), Some(local_app_data.clone())).unwrap();
+
+    assert_eq!(paths.config_dir, PathBuf::from(app_data).join("porthmos"));
+    assert_eq!(paths.state_dir, PathBuf::from(local_app_data).join("porthmos"));
+}
+
+#[test]
+fn windows_paths_without_app_data_fail_naming_the_variable() {
+    let error = Paths::resolve_windows(None, Some(OsString::from(r"C:\Local"))).unwrap_err();
+
+    assert_eq!(error.to_string(), "APPDATA environment variable is not set");
+}
+
+#[test]
+fn windows_paths_without_local_app_data_fail_naming_the_variable() {
+    let error = Paths::resolve_windows(Some(OsString::from(r"C:\Roaming")), None).unwrap_err();
+
+    assert_eq!(error.to_string(), "LOCALAPPDATA environment variable is not set");
+}
+
+#[test]
+fn windows_paths_with_an_empty_app_data_fail_naming_the_variable() {
+    let error = Paths::resolve_windows(Some(OsString::new()), Some(OsString::from(r"C:\Local"))).unwrap_err();
+
+    assert_eq!(error.to_string(), "APPDATA environment variable is not set");
+}
+
+#[test]
+fn empty_xdg_values_count_as_unset() {
+    let paths = Paths::resolve(Some(OsString::new()), Some(OsString::new()), Some(Path::new("/home/u"))).unwrap();
+
+    assert_eq!(paths.config_dir, PathBuf::from("/home/u/.config/porthmos"));
+    assert_eq!(paths.state_dir, PathBuf::from("/home/u/.local/state/porthmos"));
+}
+
+#[test]
+fn relative_xdg_values_are_ignored() {
+    let paths = Paths::resolve(
+        Some(OsString::from("relative/config")),
+        Some(OsString::from("state")),
+        Some(Path::new("/home/u")),
+    )
+    .unwrap();
+
+    assert_eq!(paths.config_dir, PathBuf::from("/home/u/.config/porthmos"));
+    assert_eq!(paths.state_dir, PathBuf::from("/home/u/.local/state/porthmos"));
+}
+
+#[test]
+fn an_empty_xdg_value_without_home_is_an_error_not_a_relative_path() {
+    let error = Paths::resolve(Some(OsString::new()), Some(OsString::new()), None).unwrap_err();
+
+    assert!(error.to_string().contains("HOME"), "{error}");
+}

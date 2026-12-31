@@ -1,4 +1,4 @@
-use porthmos_vfs::Target;
+use porthmos_protocol::Target;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct WebDavSettings {

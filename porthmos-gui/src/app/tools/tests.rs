@@ -30,7 +30,15 @@ fn ctrl(harness: &mut Harness, character: &str) {
 fn hit(path: &str) -> Entry {
     let path = VfsPath::new(path);
     let name = path.file_name().unwrap().to_string_lossy().to_string();
-    Entry { name, path, ..Entry::default() }
+    {
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.path = path;
+        entry.name = name;
+        entry
+    }
 }
 
 fn remote_harness() -> Harness {
@@ -657,7 +665,7 @@ fn the_transfers_page_asks_for_history_and_its_rows_take_the_arrow_keys() {
     let mut harness = Harness::new();
     harness.sent();
 
-    harness.press(Message::RailChosen(Rail::Activity));
+    harness.press(Message::RailChosen(Rail::Transfers));
 
     assert!(harness.sent().contains(&Command::ListHistory));
     assert!(harness.app.history().is_some());

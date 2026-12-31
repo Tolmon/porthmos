@@ -1,26 +1,10 @@
 use crate::i18n;
-use std::{fmt::Display, time::Duration};
+use std::fmt::Display;
 
+use porthmos_error::Error;
 use porthmos_vfs::{ErrorKind, ProtocolError};
 
-use crate::Message;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Severity {
-    Info,
-    Warning,
-    Error,
-}
-
-impl Severity {
-    pub fn lifetime(self) -> Duration {
-        match self {
-            Severity::Info => Duration::from_secs(4),
-            Severity::Warning => Duration::from_secs(8),
-            Severity::Error => Duration::from_secs(15),
-        }
-    }
-}
+use crate::{Message, config::snippets::SnippetsError};
 
 pub fn user_message(context: impl AsRef<str>, err: &dyn Display) -> String {
     Message::with_cause(context.as_ref(), err).to_string()
@@ -53,6 +37,33 @@ pub fn connect_failure_message(error: &ProtocolError, name: &str, protocol_displ
                 Some(key) => failure_report(unable, &i18n::text(key)),
                 None => failure_report(unable, error),
             }
+        }
+    }
+}
+
+pub fn protocol_error(error: &ProtocolError) -> Error {
+    let code = match error.kind() {
+        ErrorKind::AuthRejected => return Error::new("connection.auth_failed"),
+        ErrorKind::Connect => network_failure(error).unwrap_or("connection.unable"),
+        ErrorKind::Auth => "connection.auth_error",
+        ErrorKind::SessionStart => "connection.session_start",
+        ErrorKind::Cancelled => "connection.cancelled",
+        ErrorKind::NotFound => "file.not_found",
+        ErrorKind::PermissionDenied => "file.permission_denied",
+        ErrorKind::Unsupported => "operation.unsupported",
+        // Other, and the kinds that have no code of their own.
+        _ => network_failure(error).unwrap_or("operation.failed"),
+    };
+    Error::new(code).cause(error)
+}
+
+impl From<SnippetsError> for Error {
+    fn from(error: SnippetsError) -> Self {
+        match error {
+            SnippetsError::Invalid(problem) => Error::new("snippets.invalid").cause(format!("{problem:?}")),
+            SnippetsError::Duplicate => Error::new("snippets.duplicate"),
+            SnippetsError::Full => Error::new("snippets.full"),
+            SnippetsError::Protected => Error::new("snippets.protected"),
         }
     }
 }

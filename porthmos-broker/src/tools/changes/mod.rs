@@ -1,18 +1,19 @@
+use porthmos_exec::Command;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use porthmos_exec::CommandOutput;
 use porthmos_monitor::{ContainerRef, Privilege, SHELL_COMMAND, ServiceVerb, service_line};
-use porthmos_vfs::CommandOutput;
 use serde_json::Value;
 
 use super::services::named_service;
 use super::{PATH_CHARS, bad_arguments, failed};
 use crate::arguments::{ArgumentError, Arguments};
-use crate::caution::{Caution, caution};
-use crate::policy::Risk;
 use crate::quote::shell_quote;
 use crate::registry::Registry;
 use crate::tool::{Tool, ToolContext, ToolError, ToolOutput};
+use porthmos_ops::Risk;
+use porthmos_ops::{Caution, caution};
 
 const CONTAINER_CHARS: usize = 255;
 const EXEC_CHARS: usize = 16 * 1024;
@@ -67,7 +68,7 @@ fn ran(output: CommandOutput) -> ToolOutput {
 }
 
 async fn execute(context: &ToolContext<'_>, command: &str) -> Result<ToolOutput, ToolError> {
-    context.runner.run(command).await.map(ran).map_err(|_| failed("the command could not be run"))
+    context.runner.run(&Command::shell(command)).await.map(ran).map_err(|_| failed("the command could not be run"))
 }
 
 pub(crate) struct ServiceChange {
@@ -293,7 +294,7 @@ impl Tool for WriteFile {
         if resolved != write.path {
             return Err(failed("the path goes through a link; give the real path instead"));
         }
-        let output = context.runner.run_with_input(SHELL_COMMAND, write.script().as_bytes()).await;
+        let output = context.runner.run_with_input(&Command::shell(SHELL_COMMAND), write.script().as_bytes()).await;
         output.map(ran).map_err(|_| failed("the file could not be written"))
     }
 }

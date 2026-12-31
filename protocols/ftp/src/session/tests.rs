@@ -3,7 +3,7 @@ use porthmos_vfs::ErrorKind;
 use super::*;
 
 fn error() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Connect, anyhow!("tls handshake eof"))
+    ProtocolError::new(ErrorKind::Connect, "tls handshake eof")
 }
 
 #[test]
@@ -35,7 +35,7 @@ async fn a_trust_problem_from_an_earlier_handshake_does_not_label_a_later_networ
     let store = porthmos_tls::KnownCertificates::new(dir.path().join("k.toml"));
     let (tls, problem) = porthmos_tls::client_config("127.0.0.1", 1, store);
     *problem.lock().unwrap() = Some(TrustProblem::Changed);
-    let settings = crate::settings::FtpSettings::from_target(&porthmos_vfs::Target {
+    let settings = crate::settings::FtpSettings::from_target(&porthmos_protocol::Target {
         name: "n".into(),
         host: "127.0.0.1".into(),
         port: 1,

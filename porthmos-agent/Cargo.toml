@@ -4,12 +4,14 @@ description = "UI-independent agent runtime for Porthmos: the model and tool loo
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 repository.workspace = true
 
 [features]
 testing = ["porthmos-provider/testing"]
 
 [dependencies]
+porthmos-error.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 porthmos-provider.workspace = true

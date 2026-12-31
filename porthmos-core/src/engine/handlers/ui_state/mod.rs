@@ -26,9 +26,8 @@ impl Engine {
         self.ui_state = loaded.state;
         self.ui_state.speed_limit = self.ui_state.speed_limit.filter(|rate| *rate > 0);
         self.emit(Event::SaveChoice { save });
-        if self.ui_state.speed_limit.is_some() {
-            self.work.speed_limit.set(self.ui_state.speed_limit);
-            self.publish_transfers();
+        if let Some(limit) = self.ui_state.speed_limit {
+            self.with_transfers(|t, cx| t.set_speed_limit(cx, Some(limit)));
         }
     }
 

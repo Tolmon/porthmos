@@ -120,11 +120,12 @@
   connections"; with `"auto"`, the connections open when the app starts, and
   the tab that was active comes back active. See
   [Configuration](configuration.md#reopening-connections).
-- **One window** — a strip of icons on the left switches between Files,
-  Connections, Server, Activity and Settings, and a menu beside it lists the
-  pages of the one you chose: Saved connections, Tunnels and Keys; Overview,
-  Services, Ports, Containers, Logs and Snippets; Transfers and Audit. Under
-  the icons are "This computer" and one button for each open connection. The
+- **One window** — a search bar on top opens the command palette. The main menu
+  on the left has New, Servers, the tools (Files, Transfers, Terminals, Snippets) and
+  Settings. Beside it, Servers shows a list of your connections and a column
+  with the pages of the chosen one (Overview, Services, Ports, Containers,
+  Logs, Plans), plus Tunnels, SSH keys and Certificates for all servers. A narrow window hides the
+  list first, then shrinks the menu to icons. The
   terminal opens in a bottom panel (`Ctrl+J`) and the agent in a panel on the
   right (`Ctrl+Shift+A`). Drag the edge of either to resize it; the sizes are
   remembered. The bottom panel and the agent can each be hidden. The window comes
@@ -211,7 +212,7 @@ not supported yet.
 - **Containers** — Docker containers with live CPU and memory use. Start, stop,
   restart or remove them, read their output, open a shell inside, or browse and
   change their files in a normal file panel. Images, volumes, networks and
-  Compose projects are listed under Containers in the side panel: pull an image,
+  Compose projects are listed under Containers in the server column: pull an image,
   remove unused images, volumes or networks, bring a project up (also from a
   Compose file on the server) or take it down.
 - **Logs** — follow a file or the systemd journal, pause it, and filter by text
@@ -230,15 +231,69 @@ not supported yet.
 - **SSH keys** — generate Ed25519 or RSA keys, import OpenSSH and PuTTY `.ppk`
   keys, install a public key on a server, choose the key a connection uses, and
   view or remove the keys a server accepts.
+- **Resources** — the Resources page lists the Docker containers of a connected
+  server and who owns each: installed by Porthmos (said by its `io.porthmos.*`
+  labels), discovered, managed by someone else (Compose, Swarm, Kubernetes,
+  Podman units) or unknown. Choose a checked-out manifest folder, an environment
+  and the manifest's name for the server to see which apps are missing, stopped,
+  on another image or no longer listed. The page only reads; ports, routes,
+  certificates, blueprints and a history of changes are not covered yet.
+- **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
+  blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent), or a TOML file of your own. Every
+  command is shown before anything runs. You first allow the checks, then
+  approve the changes. Output appears as it arrives, each step is verified, and
+  a failure says what was changed and what was not. Steps that can be undone
+  are rolled back only after you approve the commands. Steps that need root
+  need root or sudo without a password. The page's Activity list shows past
+  plans with who approved them and how they ended, and opens the audit log
+  entries of each. It is read from the audit log, so it goes back as far as
+  that log does.
+- **Manifest** — the Plans page also opens a local manifest repository (it needs
+  `git` and no server). It shows the plan of the last commit, and adds a route as
+  a commit of its own, so a clone of that commit shows the same plan. It refuses
+  to commit over uncommitted manifest changes, never pushes and runs no git
+  hooks. Nothing on a server changes.
+- **SSH certificates** — the Certificates page makes your own certificate
+  authority, kept encrypted on this computer, and issues certificates that
+  expire after 8 hours (24 at most). "Trust on a server" sets up a Debian 13 or
+  Ubuntu 26.04 server to accept them next to ordinary keys, tests a login and
+  undoes the change if it fails. If the connection or the app is lost first,
+  the server undoes it by itself after 5 minutes (after a reboot in between,
+  at the next attempt to trust it). It needs root or sudo without a password, and
+  an offline recovery key already in root's `authorized_keys`. To log in,
+  "Use for connection…" on that page sets the "Identity file" and "Certificate
+  file" of a saved SFTP or SCP connection. There is no revocation: a certificate
+  works until it expires. Issued serials are listed in `ca/issued.log` next to the settings.
 
 ## Agent
 
 The agent panel (`Ctrl+Shift+A`) lets an AI model look into the server you are
 connected to. You choose the model service and bring your own key or account:
-Claude, OpenAI, a ChatGPT account, or a server of your own (Ollama, LM Studio,
+Claude, OpenAI, a ChatGPT account, GitHub Copilot, or a server of your own (Ollama, LM Studio,
 llama.cpp or any OpenAI-compatible address). Your messages and the results of
 its tools are redacted, then sent to that service. Redaction is pattern based,
 so it can miss a secret.
+
+### GitHub Copilot
+
+In Settings, under Agent, choose GitHub Copilot and **Sign in with GitHub**. The
+first time, Porthmos asks before it downloads GitHub's Copilot program (about
+140 MB, under [GitHub's license](https://github.com/github/copilot-cli/blob/main/LICENSE.md)),
+checks it against a checksum built into Porthmos, then shows a code to enter on
+GitHub. The sign-in is kept in the system keyring.
+
+Your redacted messages and tool results go to GitHub, which passes them to the
+model it picks (`auto`) or the one you choose; the panel names the model that
+answered. The program can use only Porthmos's tools, under the same approval
+rules as every other service. What the program itself reports to GitHub is
+covered by GitHub's terms, not by Porthmos.
+
+Each request counts against your Copilot plan. The Free plan has a small monthly
+allowance; **Manage usage** shows what is left.
+
+**Sign out** forgets the sign-in, and can also remove the downloaded program. To
+withdraw access on GitHub's side, use **Authorized apps**. Uninstalling Porthmos
+removes the program.
 
 Its tools are of three kinds:
 
@@ -334,7 +389,8 @@ Settings under Agent > Privacy, for all connections or for one; see
 ## Audit log
 
 The Audit view lists, in columns, what the agent did and what you changed on
-servers. It can be filtered by connection, by who did it and by result, copied
+servers, with actions named in words (in a narrow window each entry's parts
+stand under each other). It can be filtered by connection, by who did it and by result, copied
 as text, and by default shows each call once, on the row that says how it
 ended; "Show every step" lists the asked and approved rows too. It records
 snippet runs, process, service, container and Docker actions, SSH key changes,

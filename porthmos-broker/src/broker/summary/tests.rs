@@ -85,7 +85,7 @@ fn summary_with_hostile_keys_is_bounded_single_line_and_secret_free() {
         fields.insert(format!("field_{index}"), json!(index));
     }
     let text = summary(&hostile_key(), &Value::Object(fields), None);
-    assert!(text.chars().count() <= MAX_SUMMARY_CHARS);
+    assert!(text.chars().count() <= MAX_TEXT_CHARS);
     assert!(!text.chars().any(char::is_control));
     assert!(!text.contains("qqqqqqqq"));
     assert!(text.starts_with(HIDDEN_LABEL));

@@ -1,12 +1,13 @@
-use porthmos_audit::Actor;
+use porthmos_ops::{OWNER_ROLE, Subject};
+use porthmos_protocol::testing::Recorded;
 use serde_json::{Value, json};
 
 use super::*;
 use crate::quote::shell_quote;
 use crate::tools::testing::{answering_bytes, failure, github_token, output, resolving, run, through_broker};
 
-fn agent() -> Actor {
-    Actor::Agent("diagnostics".to_string())
+fn agent() -> Subject {
+    Subject::agent("diagnostics").with_roles([OWNER_ROLE])
 }
 
 fn follows(command: &str) -> bool {
@@ -66,7 +67,7 @@ async fn read_logs_requires_exactly_one_of_unit_or_path() {
         assert!(ReadLogs.preview(&arguments).is_err(), "{arguments}");
         assert_eq!(failure(run(&ReadLogs, &runner, arguments).await), "the arguments are not valid");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
     assert_eq!(ReadLogs.preview(&json!({})).unwrap_err(), ArgumentError::Missing("unit or path".to_string()));
     assert_eq!(
         ReadLogs.preview(&json!({"unit": "a.service", "path": "/a"})).unwrap_err(),
@@ -80,13 +81,13 @@ async fn read_logs_requires_exactly_one_of_unit_or_path() {
 async fn read_logs_path_goes_through_the_same_resolve_and_rules() {
     let runner = resolving("/srv/app/.env", b"SECRET=1\n", &["tail"]);
     assert_eq!(run(&ReadLogs, &runner, json!({"path": "app.log"})).await, Err(ToolError::Withheld));
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
     assert!(runner.commands()[0].starts_with("p='app.log'; if r=$(readlink -f"));
 
     let runner = resolving("/var/log/syslog", b"SECRET=1\n", &["tail"]);
     assert_eq!(run(&ReadLogs, &runner, json!({"path": "/home/u/.env"})).await, Err(ToolError::Withheld));
     assert_eq!(run(&SearchLogs, &runner, json!({"path": "../x.log", "pattern": "e"})).await, Err(ToolError::Withheld));
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 
     let runner = resolving("/var/log/real.log", b"ok\n", &[]);
     run(&ReadLogs, &runner, json!({"path": "link.log"})).await.unwrap();
@@ -94,7 +95,7 @@ async fn read_logs_path_goes_through_the_same_resolve_and_rules() {
 
     let runner = resolving("/home/u/.env", b"SECRET=1\n", &["tail", "grep"]);
     assert_eq!(run(&SearchLogs, &runner, json!({"path": "app.log", "pattern": "e"})).await, Err(ToolError::Withheld));
-    assert_eq!(runner.calls(), 1);
+    assert_eq!(runner.calls().len(), 1);
 }
 
 #[tokio::test]
@@ -117,7 +118,14 @@ async fn read_logs_returns_lines_and_marks_a_cut_line() {
 
     let multi = format!("{}\n", "\u{e9}".repeat(3000));
     let runner = resolving("/var/log/a.log", multi.as_bytes(), &[]);
-    let result = through_broker(Actor::User, &*runner, "read_logs", json!({"path": "/var/log/a.log"})).await.unwrap();
+    let result = through_broker(
+        Subject::user("you").with_roles([OWNER_ROLE]),
+        &*runner,
+        "read_logs",
+        json!({"path": "/var/log/a.log"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(result.text, format!("{}\n", "\u{e9}".repeat(2048)));
     assert!(result.truncated);
 }
@@ -148,8 +156,8 @@ async fn read_logs_withholds_non_text_and_reports_fixed_failures() {
     assert_eq!(reason, "the command exited with an error");
     assert!(!reason.contains(&secret));
 
-    let runner = porthmos_vfs::testing::FakeRunner::new();
-    runner.respond_with(|command| {
+    let runner = porthmos_exec::FakeExec::new();
+    runner.respond_to_text(|command| {
         if command.starts_with("p=") { Ok(output(Some(0), b"/var/log\n", b"")) } else { Ok(output(Some(1), b"", b"")) }
     });
     assert_eq!(failure(run(&ReadLogs, &runner, json!({"path": "/var/log"})).await), "the command exited with an error");
@@ -178,7 +186,7 @@ async fn read_logs_line_and_unit_limits() {
             "{unit:.20}"
         );
     }
-    assert_eq!(runner.calls(), 3);
+    assert_eq!(runner.calls().len(), 3);
 }
 
 #[tokio::test]
@@ -230,7 +238,7 @@ async fn search_logs_rejects_a_directory_style_path() {
         let reason = failure(run(&ReadLogs, &runner, json!({"path": path})).await);
         assert_eq!(reason, "the arguments are not valid");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 
     run(&SearchLogs, &runner, json!({"path": "/var/log", "pattern": "e"})).await.unwrap();
     let read = &runner.commands()[1];
@@ -260,7 +268,7 @@ async fn search_logs_requires_a_pattern_and_exactly_one_source() {
         assert!(SearchLogs.preview(&arguments).is_err(), "{arguments:.60}");
         assert_eq!(failure(run(&SearchLogs, &runner, arguments).await), "the arguments are not valid");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
     assert!(SearchLogs.preview(&json!({"unit": "a.service", "pattern": "p".repeat(200)})).is_ok());
     assert_eq!(
         ReadLogs.preview(&json!({"unit": "a.service", "pattern": "e"})).unwrap_err(),
@@ -321,7 +329,7 @@ async fn unknown_and_hostile_arguments_are_rejected_without_echoing_values() {
             let reason = failure(run(tool, &runner, arguments).await);
             assert_eq!(reason, "the arguments are not valid", "{}", tool.name());
         }
-        assert_eq!(runner.calls(), 0, "{}", tool.name());
+        assert_eq!(runner.calls().len(), 0, "{}", tool.name());
     }
 }
 
@@ -368,8 +376,8 @@ async fn a_long_log_line_is_cut_only_after_its_token_was_redacted() {
 
 #[tokio::test]
 async fn a_file_search_says_when_the_file_was_larger_than_the_searched_window() {
-    let runner = porthmos_vfs::testing::FakeRunner::new();
-    runner.respond_with(|command| {
+    let runner = porthmos_exec::FakeExec::new();
+    runner.respond_to_text(|command| {
         if command.starts_with("p=") {
             Ok(output(Some(0), b"/var/log/a.log\n", b""))
         } else {
@@ -421,8 +429,8 @@ async fn following_a_log_is_bounded_in_time_and_withholds_secret_files() {
     assert!(FollowLogs.preview(&serde_json::json!({"unit": "nginx.service", "seconds": 600})).is_err());
     assert!(FollowLogs.preview(&serde_json::json!({"unit": "a.service", "path": "/var/log/a"})).is_err());
 
-    let runner = porthmos_vfs::testing::FakeRunner::new();
-    let rules = porthmos_redact::PathRules::new(&[]);
+    let runner = porthmos_exec::FakeExec::new();
+    let rules = porthmos_redact::PathRules::default();
     let context = ToolContext { runner: runner.as_ref(), rules: &rules, desk: None };
     let secret = serde_json::json!({"path": "/srv/app/.env"});
     assert_eq!(FollowLogs.call(&context, &secret).await.unwrap_err(), ToolError::Withheld);

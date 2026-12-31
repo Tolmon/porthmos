@@ -2,7 +2,8 @@ mod support;
 
 use std::sync::Arc;
 
-use porthmos_vfs::{ErrorKind, FileSystem, Protocol, VfsPath};
+use porthmos_protocol::Protocol;
+use porthmos_vfs::{ErrorKind, FileSystem, VfsPath};
 use porthmos_webdav::WebDav;
 use support::{Options, Server};
 
@@ -10,7 +11,7 @@ async fn open(options: Options) -> (Server, Arc<dyn FileSystem>, tempfile::TempD
     let server = support::start(options).await;
     let dir = tempfile::tempdir().unwrap();
     let target = support::target(server.port, "", None);
-    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap();
+    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap().fs;
     (server, fs, dir)
 }
 
@@ -33,7 +34,8 @@ async fn read_dir_reports_kinds_sizes_and_times_without_the_directory_itself() {
     assert_eq!(entries.len(), 2);
 }
 
-fn within_a_day_of_now(modified: Option<u64>) -> bool {
+fn within_a_day_of_now(modified: Option<std::time::SystemTime>) -> bool {
+    let modified = modified.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|age| age.as_secs());
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     modified.is_some_and(|seconds| seconds.abs_diff(now) < 86_400)
 }
@@ -45,7 +47,7 @@ async fn list_reports_the_modification_time_of_a_new_file() {
 
     let entries = fs.list(&VfsPath::new("/")).await.unwrap();
 
-    assert!(within_a_day_of_now(entries[0].modified), "{:?}", entries[0].modified);
+    assert!(within_a_day_of_now(entries[0].metadata.modified), "{:?}", entries[0].metadata.modified);
 }
 
 #[tokio::test]
@@ -143,7 +145,7 @@ async fn a_root_typed_without_slashes_lists_the_share() {
     let dir = tempfile::tempdir().unwrap();
     let target = support::with_option(support::target(server.port, "", None), "root", "dav");
 
-    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap();
+    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap().fs;
 
     let items = fs.read_dir(&VfsPath::new("/")).await.unwrap();
     assert_eq!(items.iter().map(|item| &item.path).collect::<Vec<_>>(), vec![&VfsPath::new("/inside.txt")]);
@@ -171,7 +173,7 @@ async fn a_listing_whose_paths_are_outside_the_root_is_an_error() {
     std::fs::write(server.root.path().join("f"), b"f").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let target = support::with_option(support::target(server.port, "", None), "root", "/dav");
-    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap();
+    let fs = WebDav::new(dir.path().join("k.toml")).connect(&target, &mut support::answers(vec![])).await.unwrap().fs;
 
     let error = fs.read_dir(&VfsPath::new("/")).await.unwrap_err();
 
@@ -218,7 +220,8 @@ async fn a_move_the_server_never_answers_times_out() {
         .with_timeout(std::time::Duration::from_millis(50))
         .connect(&support::target(server.port, "", None), &mut support::answers(vec![]))
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     let error = fs.rename(&VfsPath::new("/f"), &VfsPath::new("/g")).await.unwrap_err();
 
@@ -230,7 +233,10 @@ async fn the_connection_cannot_keep_modification_times() {
     let (_server, fs, _dir) = open(Options::default()).await;
 
     assert!(!fs.can_set_modified());
-    assert_eq!(fs.time_resolution(), 2);
-    let error = fs.set_modified(&VfsPath::new("/anything"), 5).await.unwrap_err();
+    assert_eq!(fs.time_resolution(), std::time::Duration::from_secs(2));
+    let error = fs
+        .set_modified(&VfsPath::new("/anything"), std::time::UNIX_EPOCH + std::time::Duration::from_secs(5))
+        .await
+        .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Unsupported);
 }

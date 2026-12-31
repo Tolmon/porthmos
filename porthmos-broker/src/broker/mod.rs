@@ -6,21 +6,22 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use porthmos_audit::{Actor, Entry, Outcome};
+use porthmos_audit::{Actor, Outcome};
+use porthmos_exec::Exec;
+use porthmos_ops::{Grant, Grants, OWNER_ROLE, Operation, Subject, SubjectKind};
 use porthmos_redact::{PathRules, Redaction, redact_bytes, redact_text};
-use porthmos_vfs::CommandRunner;
 use serde_json::Value;
 use tokio::sync::{Semaphore, oneshot};
 use tokio::time::{Instant, timeout};
 
 use crate::arguments::ArgumentError;
-use crate::caution::Caution;
-use crate::caution::rules::{CommandRules, Ruling, is_read_only};
 use crate::desk::Desk;
-use crate::policy::{Decision, DenyReason, Mode, Policy, PolicyRequest, Risk, Tier};
 use crate::registry::{Registry, ToolInfo};
-use crate::sink::{AuditSink, SinkError};
+use crate::sink::{AuditSink, Details, SinkError};
 use crate::tool::{FollowUp, Tool, ToolContext, ToolError, ToolOutput};
+use porthmos_ops::Caution;
+use porthmos_ops::{CommandRules, Ruling, is_read_only};
+use porthmos_ops::{Decision, DenyReason, Mode, Policy, Risk, Tier};
 
 mod summary;
 
@@ -91,12 +92,12 @@ pub trait Consent: Send + Sync {
 }
 
 pub struct Call<'a> {
-    pub actor: Actor,
+    pub subject: Subject,
     pub connection: &'a str,
     pub tier: Option<Tier>,
     pub tool: &'a str,
     pub arguments: Value,
-    pub runner: Option<&'a dyn CommandRunner>,
+    pub runner: Option<&'a dyn Exec>,
     pub rules: &'a PathRules,
     pub desk: Option<&'a dyn Desk>,
     pub timeout: Option<Duration>,
@@ -172,6 +173,7 @@ pub struct Broker {
     consent: Arc<dyn Consent>,
     consent_timeout: Duration,
     slots: Mutex<HashMap<String, Arc<Semaphore>>>,
+    grants: std::sync::RwLock<Grants>,
     commands: std::sync::RwLock<CommandRules>,
     connection_commands: std::sync::RwLock<HashMap<String, CommandRules>>,
 }
@@ -196,17 +198,15 @@ impl Trail<'_> {
         if lost && self.sent.load(Ordering::SeqCst) {
             summary.push_str("; outcome unknown");
         }
-        self.audit.append(Entry {
-            actor: self.actor.clone(),
-            action: self.action.clone(),
-            connection: self.connection.to_string(),
-            environment: self.environment.to_string(),
-            outcome,
-            summary,
+        let details = Details {
+            connection: self.connection,
+            environment: self.environment,
+            summary: &summary,
             duration_ms: u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
             output_bytes: output_bytes as u64,
             redactions: u32::try_from(redactions).unwrap_or(u32::MAX),
-        })
+        };
+        self.audit.append(details.entry(self.actor.clone(), self.action.clone(), outcome))
     }
 
     fn request(&self) -> Result<(), SinkError> {
@@ -335,6 +335,9 @@ impl Broker {
             consent,
             consent_timeout,
             slots: Mutex::default(),
+            grants: std::sync::RwLock::new(Grants(
+                [(OWNER_ROLE.to_string(), Grant { mode: Mode::Allow, rules: CommandRules::default() })].into(),
+            )),
             commands: Default::default(),
             connection_commands: Default::default(),
         }
@@ -359,8 +362,17 @@ impl Broker {
         rules.judge(command)
     }
 
-    pub fn describe(&self, actor: &Actor, mode: Option<Mode>) -> Vec<ToolInfo> {
-        self.registry.describe(actor, &self.policy, mode)
+    // The role grants decide how loose a call may be; the desktop starts with the owner's role at Allow.
+    pub fn set_grants(&self, grants: Grants) {
+        *self.grants.write().unwrap_or_else(std::sync::PoisonError::into_inner) = grants;
+    }
+
+    fn mode_for(&self, subject: &Subject, requested: Option<Mode>) -> Option<Mode> {
+        self.grants.read().unwrap_or_else(std::sync::PoisonError::into_inner).effective(subject, requested)
+    }
+
+    pub fn describe(&self, subject: &Subject, mode: Option<Mode>) -> Vec<ToolInfo> {
+        self.registry.describe(subject, &self.policy, self.mode_for(subject, mode))
     }
 
     pub async fn run(&self, call: Call<'_>) -> Result<ToolResult, BrokerError> {
@@ -368,9 +380,9 @@ impl Broker {
     }
 
     pub async fn run_with(&self, call: Call<'_>, consent: &dyn Consent) -> Result<ToolResult, BrokerError> {
-        match call.actor {
-            Actor::Agent(_) => self.run_for_agent(call, consent).await,
-            Actor::User | Actor::System => self.run_for_owner(call).await,
+        match call.subject.kind {
+            SubjectKind::Agent | SubjectKind::ApiClient => self.run_for_agent(call, consent).await,
+            SubjectKind::User | SubjectKind::System => self.run_for_owner(call).await,
         }
     }
 
@@ -380,38 +392,22 @@ impl Broker {
     }
 
     fn decide(&self, call: &Call<'_>, tool: &dyn Tool) -> Decision {
-        self.policy.decide(&PolicyRequest {
-            actor: &call.actor,
-            tool: tool.name(),
-            risk: tool.risk(),
-            connection: call.connection,
-            tier: call.tier,
-            mode: call.mode,
-        })
+        let mut operation = Operation::new(call.subject.clone(), tool.name(), call.connection, tool.risk());
+        operation.tier = call.tier;
+        self.policy.decide(&operation, self.mode_for(&call.subject, call.mode))
     }
 
-    async fn run_for_owner(&self, call: Call<'_>) -> Result<ToolResult, BrokerError> {
-        let tool = self.registry.get(call.tool).ok_or(BrokerError::UnknownTool)?;
-        tool.preview(&call.arguments).map_err(|error| BrokerError::BadArguments(safe_error(error)))?;
-        if let Decision::Deny(reason) = self.decide(&call, tool.as_ref()) {
-            return Err(BrokerError::Denied(reason));
-        }
-        let runner = call.runner.ok_or(BrokerError::Unsupported)?;
-        let context = ToolContext { runner, rules: call.rules, desk: call.desk };
-        let mut output = tokio::select! {
-            biased;
-            () = cancelled(call.cancel) => return Err(BrokerError::Cancelled),
-            result = limited(call.timeout, tool.call(&context, &call.arguments)) => result?.map_err(tool_error)?,
+    fn trail<'a>(&'a self, call: &Call<'a>) -> Trail<'a> {
+        // shortcut: the audit log keeps only the kind and id, not on_behalf_of or device; extend it with the hash format.
+        let actor = match call.subject.kind {
+            SubjectKind::User => Actor::User,
+            SubjectKind::System => Actor::System,
+            SubjectKind::Agent => Actor::Agent(call.subject.id.clone()),
+            SubjectKind::ApiClient => Actor::Agent(format!("api:{}", call.subject.id)),
         };
-        let (text, text_cut) = shape(std::mem::take(&mut output.text), &output, call.output_cap);
-        let (stderr, stderr_cut) = cap(output.stderr, call.output_cap);
-        Ok(ToolResult { text, truncated: text_cut || stderr_cut, redactions: 0, status: output.status, stderr })
-    }
-
-    async fn run_for_agent(&self, call: Call<'_>, consent: &dyn Consent) -> Result<ToolResult, BrokerError> {
-        let mut trail = Trail {
+        Trail {
             audit: self.audit.as_ref(),
-            actor: call.actor.clone(),
+            actor,
             action: label(call.tool),
             connection: call.connection,
             environment: environment(call.tier),
@@ -420,7 +416,45 @@ impl Broker {
             requested: AtomicBool::new(false),
             sent: AtomicBool::new(false),
             finished: AtomicBool::new(false),
+        }
+    }
+
+    // The owner is decided and audited like everyone else; the owner's own calls skip only consent, caution and redaction.
+    async fn run_for_owner(&self, call: Call<'_>) -> Result<ToolResult, BrokerError> {
+        let mut trail = self.trail(&call);
+        let Some(tool) = self.registry.get(call.tool) else {
+            return Err(trail.denied(BrokerError::UnknownTool));
         };
+        if let Err(error) = tool.preview(&call.arguments) {
+            let error = safe_error(error);
+            trail.summary = summary(call.tool, &call.arguments, Some(&error));
+            return Err(trail.denied(BrokerError::BadArguments(error)));
+        }
+        if let Decision::Deny(reason) = self.decide(&call, tool.as_ref()) {
+            return Err(trail.denied(BrokerError::Denied(reason)));
+        }
+        let Some(runner) = call.runner else {
+            return Err(trail.denied(BrokerError::Unsupported));
+        };
+        trail.request().map_err(|SinkError| BrokerError::AuditUnavailable)?;
+        let context = ToolContext { runner, rules: call.rules, desk: call.desk };
+        let result = tokio::select! {
+            biased;
+            () = cancelled(call.cancel) => return Err(trail.finish(Outcome::Cancelled, BrokerError::Cancelled)),
+            result = limited(call.timeout, tool.call(&context, &call.arguments)) => result,
+        };
+        let mut output = match result.and_then(|output| output.map_err(tool_error)) {
+            Ok(output) => output,
+            Err(error) => return Err(trail.finish(Outcome::Failed, error)),
+        };
+        let (text, text_cut) = shape(std::mem::take(&mut output.text), &output, call.output_cap);
+        let (stderr, stderr_cut) = cap(output.stderr, call.output_cap);
+        trail.close(Outcome::Ok, text.len(), 0).map_err(|SinkError| BrokerError::AuditWriteFailed)?;
+        Ok(ToolResult { text, truncated: text_cut || stderr_cut, redactions: 0, status: output.status, stderr })
+    }
+
+    async fn run_for_agent(&self, call: Call<'_>, consent: &dyn Consent) -> Result<ToolResult, BrokerError> {
+        let mut trail = self.trail(&call);
         let Some(tool) = self.registry.get(call.tool) else {
             return Err(trail.denied(BrokerError::UnknownTool));
         };
@@ -454,14 +488,15 @@ impl Broker {
         }
         let by_rule = (ruling == Ruling::Allowed || executes && is_read_only(&command))
             && caution.is_none()
-            && call.mode == Some(Mode::Auto)
+            && !elevated
+            && self.mode_for(&call.subject, call.mode) == Some(Mode::Auto)
             && call.tier != Some(Tier::Prod);
         if by_rule {
             decision = Decision::Allow;
         }
         let rememberable = caution.is_none()
             && if executes {
-                call.mode == Some(Mode::Auto) && call.tier != Some(Tier::Prod)
+                self.mode_for(&call.subject, call.mode) == Some(Mode::Auto) && call.tier != Some(Tier::Prod)
             } else {
                 // Reads can be allowed for the rest of a chat, even on production; their results are still reviewed.
                 tool.risk() == Risk::Read

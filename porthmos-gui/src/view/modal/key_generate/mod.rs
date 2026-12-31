@@ -6,7 +6,7 @@ use porthmos_core::{KeyKind, Passphrase};
 use porthmos_ui::SANS;
 
 use super::super::button::{Look, text_button};
-use super::super::{label, wrapped_label};
+use super::super::wrapped_label;
 use crate::app::{App, Message};
 use crate::keys_view::{DraftChange, DraftProblem, KeyDraft, kind_label, problem_text};
 use crate::theme::Palette;
@@ -28,7 +28,7 @@ pub fn note_key(draft: &KeyDraft) -> &'static str {
 }
 
 fn line<'a>(name: String, body: Element<'a, Message>, palette: &Palette) -> Element<'a, Message> {
-    row![label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
+    row![wrapped_label(name, palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), body]
         .spacing(GAP)
         .align_y(alignment::Vertical::Center)
         .into()
@@ -57,7 +57,7 @@ fn kind_buttons<'a>(draft: &KeyDraft, palette: &Palette) -> Element<'a, Message>
             palette,
         ));
     }
-    buttons.into()
+    buttons.wrap().vertical_spacing(GAP).into()
 }
 
 pub fn body<'a>(draft: &KeyDraft, problem: Option<&DraftProblem>, palette: &Palette) -> Element<'a, Message> {
@@ -82,7 +82,7 @@ pub fn body<'a>(draft: &KeyDraft, problem: Option<&DraftProblem>, palette: &Pale
     .spacing(GAP);
     form = form.push(wrapped_label(i18n::text(note_key(draft)), palette.fg_dim));
     if let Some(problem) = problem {
-        form = form.push(label(problem_text(problem), palette.err));
+        form = form.push(wrapped_label(problem_text(problem), palette.err));
     }
     form.into()
 }

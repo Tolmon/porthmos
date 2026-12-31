@@ -27,6 +27,19 @@ were not finished when you quit), `gui-windows.toml` (the window app's window
 sizes and positions, and the sizes of the agent and terminal panels), `audit.jsonl` (the audit log, with older files numbered
 `.1` to `.5`), `conversations/` (saved agent conversations) and the log.
 
+Transfer history (`history.toml.enc`), saved conversations (`conversations/*.enc`)
+and the details of the audit log are encrypted with a key kept in the system
+keyring (entry `data-key` of `porthmos`). The time, actor, action and result of
+each audit entry stay readable. **If the keyring loses that key, these cannot be
+recovered**: there is no recovery key or export, and a new computer or a home
+folder restored without its keyring cannot read them. **Start over**, under
+Settings, keeps the unreadable files under a `.lost-*` name and begins new ones.
+Existing files are encrypted at the first start with a keyring, and no plain
+copy is kept; deleted data can still be on the disk and in old backups. An
+older Porthmos does not see the encrypted files. Without a keyring everything
+is saved unencrypted. Encryption does not protect against a program running as
+you, which can ask the unlocked keyring too.
+
 If you used this app under its old name, TermConnect, your old
 `termconnect` config folder is moved to the new location on first start,
 unless a `porthmos` folder already exists (Linux and macOS only).

@@ -1,4 +1,5 @@
 use porthmos_vfs::{FileKind, Metadata};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ListedItem {
@@ -75,7 +76,7 @@ fn parse_modify(value: &str) -> Option<u64> {
 }
 
 fn metadata_from_facts(facts: &str, skip_directory_markers: bool) -> Option<Metadata> {
-    let mut metadata = Metadata { size: 0, modified: None, kind: FileKind::File, permissions: None };
+    let mut metadata = Metadata::new(FileKind::File, 0);
     for fact in facts.split(';').filter(|fact| !fact.is_empty()) {
         let (key, value) = fact.split_once('=')?;
         match key.trim().to_ascii_lowercase().as_str() {
@@ -91,7 +92,7 @@ fn metadata_from_facts(facts: &str, skip_directory_markers: bool) -> Option<Meta
                 };
             }
             "size" | "sizd" => metadata.size = value.parse().unwrap_or(0),
-            "modify" => metadata.modified = parse_modify(value),
+            "modify" => metadata.modified = system_time(parse_modify(value)),
             "unix.mode" => metadata.permissions = u32::from_str_radix(value.trim_start_matches('0'), 8).ok(),
             _ => {}
         }
@@ -132,6 +133,10 @@ pub(crate) fn parse_mlst_facts(line: &str) -> Option<Metadata> {
     let line = line.trim_start();
     let facts = line.split_once(' ').map_or(line, |(facts, _)| facts);
     metadata_from_facts(facts, false)
+}
+
+pub(crate) fn system_time(seconds: Option<u64>) -> Option<SystemTime> {
+    UNIX_EPOCH.checked_add(Duration::from_secs(seconds?))
 }
 
 fn permissions_from_mode(mode: &str) -> Option<u32> {
@@ -204,18 +209,10 @@ fn parse_unix(line: &str, now: u64) -> Option<ListedItem> {
         5.. => (Some(fields[2].to_string()), Some(fields[3].to_string())),
         _ => (None, None),
     };
-    Some(ListedItem {
-        name: name.to_string(),
-        metadata: Metadata {
-            size: size.parse().unwrap_or(0),
-            modified,
-            kind,
-            permissions: permissions_from_mode(mode),
-        },
-        link_target,
-        owner,
-        group,
-    })
+    let mut metadata = Metadata::new(kind, size.parse().unwrap_or(0));
+    metadata.modified = system_time(modified);
+    metadata.permissions = permissions_from_mode(mode);
+    Some(ListedItem { name: name.to_string(), metadata, link_target, owner, group })
 }
 
 fn parse_windows(line: &str) -> Option<ListedItem> {
@@ -247,13 +244,9 @@ fn parse_windows(line: &str) -> Option<ListedItem> {
     if name.is_empty() {
         return None;
     }
-    Some(ListedItem {
-        name: name.to_string(),
-        metadata: Metadata { size, modified, kind, permissions: None },
-        link_target: None,
-        owner: None,
-        group: None,
-    })
+    let mut metadata = Metadata::new(kind, size);
+    metadata.modified = system_time(modified);
+    Some(ListedItem { name: name.to_string(), metadata, link_target: None, owner: None, group: None })
 }
 
 fn is_windows_date(token: &str) -> bool {

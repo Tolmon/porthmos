@@ -1,7 +1,5 @@
 use std::fs;
 
-use porthmos_update::Product;
-
 use super::*;
 
 fn old_state(paths: &Paths) {
@@ -33,8 +31,8 @@ fn the_per_app_update_state_and_staged_files_are_kept() {
     let root = tempfile::tempdir().unwrap();
     let paths = Paths::in_dir(root.path());
     old_state(&paths);
-    fs::write(paths.update_state_file(Product::Gui.id()), "last_failure = \"kept\"\n").unwrap();
-    let folder = paths.update_dir().join(Product::Gui.id());
+    fs::write(paths.update_state_file(crate::update::GUI.id()), "last_failure = \"kept\"\n").unwrap();
+    let folder = paths.update_dir().join(crate::update::GUI.id());
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("staged.toml"), b"kept").unwrap();
     fs::write(paths.update_state_file("gui").with_extension("toml.broken"), "kept").unwrap();
@@ -48,8 +46,8 @@ fn the_per_app_update_state_and_staged_files_are_kept() {
     assert!(paths.update_state_file("tui").exists());
     assert!(retired.join("staged.toml").exists());
 
-    assert!(paths.update_state_file(Product::Gui.id()).exists());
-    assert!(paths.update_dir().join(Product::Gui.id()).join("staged.toml").exists());
+    assert!(paths.update_state_file(crate::update::GUI.id()).exists());
+    assert!(paths.update_dir().join(crate::update::GUI.id()).join("staged.toml").exists());
     assert!(paths.update_state_file("gui").with_extension("toml.broken").exists());
 }
 

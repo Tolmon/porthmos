@@ -101,7 +101,12 @@ fn escape_closes_the_manager() {
 fn file_shortcuts_do_nothing_while_the_manager_is_open() {
     let mut harness = Harness::new();
     let folder = VfsPath::new("/home/tester");
-    let entries = vec![porthmos_core::Entry { name: "a".into(), path: folder.join("a"), ..Default::default() }];
+    let entries = vec![{
+        let mut entry =
+            porthmos_core::Entry::new(folder.join("a"), porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0));
+        entry.name = "a".into();
+        entry
+    }];
     harness.feed(Event::Listed { location: Location::Local, path: folder, entries });
     harness.press(Message::PanelClicked(PanelSide::Local, 0));
     open_manager(&mut harness);
@@ -382,7 +387,12 @@ fn an_orphan_label_never_connects() {
 fn panel_rows_stay_pressable_while_the_manager_is_open() {
     let mut harness = Harness::new();
     let folder = VfsPath::new("/home/tester");
-    let entries = vec![porthmos_core::Entry { name: "a".into(), path: folder.join("a"), ..Default::default() }];
+    let entries = vec![{
+        let mut entry =
+            porthmos_core::Entry::new(folder.join("a"), porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0));
+        entry.name = "a".into();
+        entry
+    }];
     harness.feed(Event::Listed { location: Location::Local, path: folder, entries });
     open_manager(&mut harness);
 
@@ -588,10 +598,13 @@ fn choose(harness: &mut Harness, rail: Rail) {
 
 fn files_with_two_entries(harness: &mut Harness) {
     let folder = VfsPath::new("/home/tester");
-    let entries = ["a", "b"].map(|name| porthmos_core::Entry {
-        name: name.into(),
-        path: folder.join(name),
-        ..Default::default()
+    let entries = ["a", "b"].map(|name| {
+        let mut entry = porthmos_core::Entry::new(
+            folder.join(name),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.name = name.into();
+        entry
     });
     harness.feed(Event::Listed { location: Location::Local, path: folder, entries: entries.to_vec() });
 }
@@ -600,7 +613,7 @@ fn files_with_two_entries(harness: &mut Harness) {
 fn the_rail_opens_connections_in_the_main_window() {
     let mut harness = Harness::new();
 
-    choose(&mut harness, Rail::Connections);
+    choose(&mut harness, Rail::Servers);
 
     assert_eq!(harness.app.workspace(), Workspace::Connections);
     assert!(matches!(harness.app.screen(), Some(Screen::List)));
@@ -614,7 +627,7 @@ fn choosing_connections_again_asks_for_nothing_new() {
     let mut harness = Harness::new();
     open_manager(&mut harness);
 
-    choose(&mut harness, Rail::Connections);
+    choose(&mut harness, Rail::Servers);
 
     assert!(harness.app.manager_open());
     assert!(harness.sent().is_empty());
@@ -629,7 +642,7 @@ fn a_half_filled_form_survives_a_look_at_the_files() {
 
     choose(&mut harness, Rail::Files);
     assert_eq!(harness.app.workspace(), Workspace::Files);
-    choose(&mut harness, Rail::Connections);
+    choose(&mut harness, Rail::Servers);
 
     assert_eq!(form(&harness).draft().host, "example.com");
 }

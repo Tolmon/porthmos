@@ -272,7 +272,7 @@ fn the_show_services_action_selects_services() {
 #[test]
 fn show_services_is_named_titled_and_has_no_default_chord() {
     assert_eq!(Action::ShowServices.name(), "show_services");
-    assert_eq!(Action::ShowServices.title(), "Show services");
+    assert_eq!(Action::ShowServices.title(&crate::features::Features::actions()), "Show services");
     let shortcuts = crate::shortcuts::Shortcuts::default();
     assert!(shortcuts.label_for(Action::ShowServices).is_none());
 }

@@ -4,9 +4,42 @@ on:
   push:
     branches: [main, development]
   pull_request:
+  workflow_dispatch:
+
+# A new push to a pull request replaces its running checks. Runs on a branch are all kept.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # Debug info is most of the link time on Windows and most of the cache size. Panics still name file and line.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  test:
+  changes:
+    # A pull request that only touches documentation builds nothing.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          code=true
+          if [ -n "$PR" ]; then
+            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | .filename, .previous_filename // empty')
+            grep -qvE '\.md$|^docs/|^LICENSE' <<<"$files" || code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -14,62 +47,32 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - run: cargo test -p porthmos-core --no-default-features
       - name: Dependency boundaries
         run: |
+          # which Porthmos crate may use which, and where iced may appear
+          python3 scripts/layers.py
+          # these depend on the features or targets asked for, so cargo tree answers them
           forbid_dependency() {
+            # fail, not pass, if the crate has been renamed
+            cargo tree -p "$1" --depth 0 >/dev/null
             if cargo tree "${@:3}" -p "$1" -e normal -i "$2" 2>/dev/null | grep -q "^$2 "; then
               echo "$1 must not depend on $2"
               exit 1
             fi
           }
-          forbid_workspace_crates() {
-            if cargo tree -p "$1" -e normal | grep -qE "$2"; then
-              echo "$1 depends on a workspace crate it must not use"
-              exit 1
-            fi
-          }
           forbid_dependency porthmos-core russh --no-default-features
-          forbid_workspace_crates porthmos-vfs 'porthmos-(core|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|provider|agent)'
-          forbid_workspace_crates porthmos-lfs 'porthmos-(core|tls|ssh|sftp|ftp|webdav|s3|scp|provider|agent)'
-          forbid_workspace_crates porthmos-tls 'porthmos-(core|lfs|ssh|sftp|ftp|webdav|s3|scp|provider|agent)'
-          forbid_workspace_crates porthmos-ssh 'porthmos-(core|lfs|tls|sftp|ftp|webdav|s3|scp|provider|agent)'
-          forbid_workspace_crates porthmos-term 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|update|release|gui|provider|agent)'
-          forbid_dependency porthmos-term iced
-          forbid_dependency porthmos-term russh
-          forbid_workspace_crates porthmos-tunnel 'porthmos-(core|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|update|release|gui|provider|agent)'
-          forbid_workspace_crates porthmos-monitor 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|update|release|gui|provider|agent)'
-          forbid_workspace_crates porthmos-highlight 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|monitor|update|release|gui|provider|agent)'
-          forbid_workspace_crates porthmos-update 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|release|provider|agent)'
-          forbid_workspace_crates porthmos-release 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|provider|agent)'
-          forbid_workspace_crates porthmos-audit 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|monitor|highlight|keys|update|release|gui|redact|broker|provider|agent)'
-          forbid_workspace_crates porthmos-redact 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|monitor|highlight|keys|update|release|gui|audit|broker|provider|agent)'
-          forbid_workspace_crates porthmos-broker 'porthmos-(core|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|highlight|keys|update|release|gui|provider|agent)'
-          forbid_workspace_crates porthmos-provider 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|monitor|highlight|keys|update|release|gui|audit|redact|broker|agent)'
-          forbid_workspace_crates porthmos-agent 'porthmos-(core|vfs|lfs|tls|ssh|sftp|ftp|webdav|s3|scp|term|tunnel|monitor|highlight|keys|update|release|gui|audit|redact|broker)'
-          for manifest in protocols/*/Cargo.toml; do
-            crate=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
-            if [ "$(cargo tree -p "$crate" -e normal | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vxE "$crate|porthmos-vfs|porthmos-tls|porthmos-ssh")" != "" ]; then
-              echo "$crate must depend on porthmos-vfs, porthmos-tls and porthmos-ssh only"
-              exit 1
-            fi
-          done
-          for frontend in porthmos-gui; do
-            if [ "$(cargo tree -p "$frontend" -e normal --depth 1 | grep -oE 'porthmos-[a-z0-9]+' | sort -u | grep -vxE "$frontend|porthmos-core|porthmos-ssh|porthmos-term|porthmos-ui")" != "" ]; then
-              echo "$frontend must depend on porthmos-core, porthmos-ssh, porthmos-term and porthmos-ui only"
-              exit 1
-            fi
-          done
-          if [ "$(cargo tree -p porthmos-ui -e normal | grep -oE 'porthmos-[a-z0-9]+' | sort -u)" != "porthmos-ui" ]; then
-            echo "porthmos-ui must not depend on other workspace crates"
-            exit 1
-          fi
-          forbid_dependency porthmos-core iced
           forbid_dependency porthmos-core onig --target all
           forbid_dependency porthmos-gui onig --target all
+      - name: No local link committed
+        run: |
+          if [ -n "$(git ls-files '.cargo/local*.toml')" ] || grep -rn '^\[patch' Cargo.toml .cargo/config.toml; then
+            echo "the local porthmos-common link must not be committed"
+            exit 1
+          fi
       - name: Installer
         run: |
           shellcheck scripts/install/*.sh
@@ -79,7 +82,23 @@ jobs:
           shellcheck scripts/release/*.sh
           bash scripts/release/test.sh
 
-  windows:
+  test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
+      - run: cargo test --workspace
+      - run: cargo test -p porthmos-core --no-default-features
+      - run: cargo test -p porthmos-connections --no-default-features
+
+  windows-lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -87,9 +106,54 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --workspace --all-targets
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  windows:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
       - run: cargo test --workspace --no-fail-fast
+      - name: Start OpenSSH Server
+        shell: pwsh
+        run: |
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+            Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+          }
+          $ssh = Join-Path $env:USERPROFILE '.ssh'
+          New-Item -ItemType Directory -Force -Path $ssh | Out-Null
+          $key = Join-Path $ssh 'porthmos_test'
+          Remove-Item -Force -ErrorAction SilentlyContinue $key, "$key.pub"
+          ssh-keygen -q -t ed25519 -N "" -f $key
+          New-Item -ItemType Directory -Force -Path 'C:\ProgramData\ssh' | Out-Null
+          $authorized = 'C:\ProgramData\ssh\administrators_authorized_keys'
+          Get-Content "$key.pub" | Set-Content -Encoding ascii $authorized
+          icacls $authorized /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'
+          Set-Service sshd -StartupType Manual
+          Start-Service sshd
+          "PORTHMOS_TEST_SSHD_PORT=22" >> $env:GITHUB_ENV
+          "PORTHMOS_TEST_SSHD_USER=$env:USERNAME" >> $env:GITHUB_ENV
+          "PORTHMOS_TEST_SSHD_KEY=$key" >> $env:GITHUB_ENV
+      - name: Copy, move, sync and resume against OpenSSH Server
+        run: cargo test -p porthmos-core --features sshd-tests --test real_transfers -- --test-threads=1
+
+  windows-package:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
       - name: Long path manifest
         shell: pwsh
         run: |
@@ -117,7 +181,7 @@ jobs:
           $program = 'porthmos-gui'
           $version = (Select-String -Path porthmos-gui\Cargo.toml -Pattern '^version = "(.*)"$' | Select-Object -First 1).Matches[0].Groups[1].Value
           $out = 'dist-gui'
-          cargo run -p porthmos-release -- package --product gui --target $target --version $version --binary "target\debug\$program.exe" --license LICENSE --out $out
+          bash scripts/release/porthmos-release.sh package --product gui --target $target --version $version --binary "target\debug\$program.exe" --license LICENSE --out $out
           foreach ($name in "$program-$version-$target.zip", "$program-$target.zip", "$program-$target.zip.sha256") {
             if (-not (Test-Path "$out\$name")) { throw "missing $name" }
           }
@@ -138,37 +202,54 @@ jobs:
           $version = (Select-String -Path porthmos-gui\Cargo.toml -Pattern '^version = "(.*)"$' | Select-Object -First 1).Matches[0].Groups[1].Value
           ./installer/build.ps1 -Exe target\debug\porthmos-gui.exe -Version $version -Out dist-installer
           ./installer/check.ps1 -Setup "dist-installer\porthmos-gui-$version-setup.exe" -Version $version
-      - name: Start OpenSSH Server
-        shell: pwsh
+
+  linux-packages:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # The release builds on 22.04, which sets the oldest glibc the packages run on.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
+      - name: Build the packages
         run: |
-          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
-            Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
-          }
-          $ssh = Join-Path $env:USERPROFILE '.ssh'
-          New-Item -ItemType Directory -Force -Path $ssh | Out-Null
-          $key = Join-Path $ssh 'porthmos_test'
-          Remove-Item -Force -ErrorAction SilentlyContinue $key, "$key.pub"
-          ssh-keygen -q -t ed25519 -N "" -f $key
-          New-Item -ItemType Directory -Force -Path 'C:\ProgramData\ssh' | Out-Null
-          $authorized = 'C:\ProgramData\ssh\administrators_authorized_keys'
-          Get-Content "$key.pub" | Set-Content -Encoding ascii $authorized
-          icacls $authorized /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'
-          Set-Service sshd -StartupType Manual
-          Start-Service sshd
-          "PORTHMOS_TEST_SSHD_PORT=22" >> $env:GITHUB_ENV
-          "PORTHMOS_TEST_SSHD_USER=$env:USERNAME" >> $env:GITHUB_ENV
-          "PORTHMOS_TEST_SSHD_KEY=$key" >> $env:GITHUB_ENV
-      - name: Copy, move, sync and resume against OpenSSH Server
-        run: cargo test -p porthmos-core --features sshd-tests --test real_transfers -- --test-threads=1
+          sudo apt-get update -qq && sudo apt-get install -y -qq rpm > /dev/null
+          cargo build -p porthmos-gui
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' porthmos-gui/Cargo.toml)
+          bash scripts/release/linux-packages.sh target/debug/porthmos-gui "$version" x86_64 dist-linux
+      - name: Install and remove them on Debian and Fedora
+        run: sh scripts/release/test-linux-packages.sh dist-linux
 
   macos:
-    runs-on: macos-latest
+    # macOS runners are scarce, so it runs after the merge and on demand, not on pull requests.
+    needs: changes
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
       - run: cargo test -p porthmos-core --no-default-features
+      - run: cargo test -p porthmos-connections --no-default-features
+
+  ci:
+    # The one check to require. A skipped job passes; a failed or cancelled one does not.
+    if: always()
+    needs: [changes, lint, test, windows-lint, windows, windows-package, linux-packages, macos]
+    runs-on: ubuntu-latest
+    steps:
+      # Only success or skipped pass: a job no runner picked up reports neither failure nor cancelled.
+      - env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          echo "$RESULTS"
+          ! tr ',' '\n' <<<"$RESULTS" | grep -qvxE 'success|skipped'

@@ -1,10 +1,9 @@
 use crate::app::PanelSide;
+use crate::features::terminal;
 use iced::{Subscription, Task};
 use porthmos_core::i18n::label as tr;
 use porthmos_core::{Caution, EnvironmentTier, Severity, caution, to_os_path};
-use porthmos_core::{
-    Command, Handover, Location, Message as Notice, SessionId, ShellSize, ShellStream, TerminalId, VfsPath,
-};
+use porthmos_core::{Handover, Location, Message as Notice, SessionId, ShellSize, ShellStream, TerminalId, VfsPath};
 use porthmos_term::{
     DirectoryOwner, DirectoryTracker, LocalShell, TermSize, TerminalConfig, TerminalEvent, TerminalSession, spawn_local,
 };
@@ -19,7 +18,7 @@ use crate::drawer::pointer::{PointerKind, Route, route, selection_kind};
 use crate::drawer::search::{SearchState, Viewport, resume_point};
 use crate::drawer::{
     Drawer, DrawerView, Gesture, Placement, ServerMark, SharedSession, TerminalPane, TerminalSource, TerminalTab,
-    Wanted, dropped_text, into_transport, opening_size,
+    Wanted, dropped_text, into_transport, opening_size, pane_subscription,
 };
 use crate::geometry::drawer_contains;
 use crate::modal::Modal;
@@ -144,7 +143,7 @@ impl App {
         match source {
             TerminalSource::Remote(session) => {
                 self.drawer.wanted.push(wanted);
-                self.core.send(Command::OpenTerminal { id, session, size: shell_size(opening_size()) });
+                self.core.send(terminal::open(id, session, shell_size(opening_size())));
             }
             TerminalSource::Local => self.start_local_terminal(wanted),
         }
@@ -164,7 +163,7 @@ impl App {
         let id = self.show_new_terminal();
         let source = TerminalSource::Remote(session);
         self.drawer.wanted.push(Wanted { id, source, directory: None, placement: Placement::NewTab });
-        self.core.send(Command::OpenContainerShell { id, session, container, size: shell_size(opening_size()) });
+        self.core.send(terminal::open_container_shell(id, session, container, shell_size(opening_size())));
     }
 
     pub(in crate::app) fn start_local_terminal(&mut self, wanted: Wanted) {
@@ -702,7 +701,7 @@ impl App {
         let token = self.next_process_token;
         self.next_process_token += 1;
         self.jobs.insert(token, JobRole::Link);
-        self.launcher.spawn(ProcessJob { token, spec, env: Vec::new(), cleanup: Vec::new() });
+        self.launcher.spawn(ProcessJob { token, spec, env: Vec::new(), cleanup: Vec::new(), new_console: false });
     }
 
     pub(in crate::app) fn link_finished(&mut self, exit: EditorExit) {
@@ -842,6 +841,9 @@ impl App {
 
     pub(in crate::app) fn show_bottom(&mut self, view: DrawerView) {
         self.dismiss_inline_editors();
+        if self.workspace == Workspace::Terminals && view != DrawerView::Terminals {
+            self.set_workspace(Workspace::Files);
+        }
         self.keep_bottom_panel_on_screen();
         self.drawer.view = view;
         self.drawer.open = true;
@@ -873,7 +875,7 @@ impl App {
     }
 
     pub(crate) fn toggle_terminal(&mut self) {
-        if !self.workspace.shows_bottom_panel() {
+        if !self.workspace.shows_bottom_panel() || self.workspace == Workspace::Terminals {
             self.set_workspace(Workspace::Files);
             self.drawer.open = false;
         } else if self.drawer.open {
@@ -895,6 +897,15 @@ impl App {
                 self.dismiss_inline_editors();
             }
         }
+    }
+
+    /// The Terminals page is the bottom panel's terminals over the whole content.
+    pub(in crate::app) fn show_terminals(&mut self) {
+        self.show_view(Workspace::Terminals);
+        self.dismiss_inline_editors();
+        self.drawer.view = DrawerView::Terminals;
+        self.drawer.open = true;
+        self.drawer.focused = self.drawer.active_pane().is_some();
     }
 
     pub(in crate::app) fn focus_terminal(&mut self) {
@@ -1121,7 +1132,7 @@ impl App {
     }
 
     pub(in crate::app) fn terminal_subscription(&self) -> Subscription<Message> {
-        Subscription::batch(self.drawer.panes.iter().map(TerminalPane::subscription))
+        Subscription::batch(self.drawer.panes.iter().map(pane_subscription))
     }
 }
 

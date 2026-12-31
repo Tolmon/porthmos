@@ -1,5 +1,6 @@
-use porthmos_audit::Actor;
 use porthmos_monitor::status_command;
+use porthmos_ops::{OWNER_ROLE, Subject};
+use porthmos_protocol::testing::Recorded;
 use serde_json::json;
 
 use super::*;
@@ -65,7 +66,7 @@ async fn list_services_rejects_bad_filter_and_status_without_running_anything() 
         assert!(ListServices.preview(&refused).is_err(), "{refused}");
         assert_eq!(failure(run(&ListServices, &runner, refused).await), "the arguments are not valid");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -124,7 +125,7 @@ async fn get_service_status_rejects_a_unit_that_is_not_a_service_name() {
     for unit in ["$(id).service", "a`id`.service", "a\nb.service", "--now.service", "a/b.service", ""] {
         assert!(GetServiceStatus.preview(&json!({"unit": unit})).is_err(), "{unit:?}");
     }
-    assert_eq!(runner.calls(), 0);
+    assert_eq!(runner.calls().len(), 0);
 }
 
 #[test]
@@ -153,7 +154,7 @@ async fn a_missing_unit_reaches_the_agent_with_its_error_text_and_exit_status() 
     let runner = answering_bytes(Some(4), b"", b"Unit nope.service could not be found.\n");
 
     let result = through_broker(
-        Actor::Agent("diagnostics".into()),
+        Subject::agent("diagnostics").with_roles([OWNER_ROLE]),
         &*runner,
         "get_service_status",
         json!({"unit": "nope.service"}),
@@ -188,7 +189,7 @@ async fn a_secret_on_the_status_error_stream_is_redacted_by_the_broker() {
     let runner = answering_bytes(Some(1), b"", format!("leaked {token}\n").as_bytes());
 
     let result = through_broker(
-        Actor::Agent("diagnostics".into()),
+        Subject::agent("diagnostics").with_roles([OWNER_ROLE]),
         &*runner,
         "get_service_status",
         json!({"unit": "a.service"}),

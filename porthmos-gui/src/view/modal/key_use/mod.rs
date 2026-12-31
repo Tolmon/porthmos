@@ -5,7 +5,7 @@ use porthmos_core::i18n;
 use porthmos_core::i18n::label as tr;
 
 use super::super::button::{Look, text_button};
-use super::super::{label, wrapped_label};
+use super::super::wrapped_label;
 use crate::app::Message;
 use crate::keys_view::InstallDialog;
 use crate::theme::Palette;
@@ -37,7 +37,7 @@ pub fn body<'a>(dialog: &InstallDialog, palette: &Palette) -> Element<'a, Messag
     column![
         wrapped_label(i18n::text("gui.keys.use_note"), palette.fg),
         picker,
-        label(dialog.key.private_path.display().to_string(), palette.fg_dim),
+        wrapped_label(dialog.key.private_path.display().to_string(), palette.fg_dim),
         clear,
     ]
     .spacing(GAP)

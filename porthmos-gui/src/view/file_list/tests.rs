@@ -1,4 +1,3 @@
-use porthmos_core::Entry;
 use porthmos_core::listing::Row;
 
 use porthmos_core::folder_compare::Mark;
@@ -34,7 +33,15 @@ fn palette() -> Palette {
 }
 
 fn entry(name: &str, is_dir: bool) -> Row {
-    Row::Entry(Entry { name: name.to_string(), is_dir, ..Entry::default() })
+    Row::Entry({
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.metadata.kind = if is_dir { porthmos_core::FileKind::Dir } else { porthmos_core::FileKind::File };
+        entry.name = name.to_string();
+        entry
+    })
 }
 
 fn state(cursor: bool, selected: bool, focused: bool, drop: bool) -> RowState {
@@ -81,7 +88,15 @@ fn the_accent_edge_marks_selection_cursor_and_drop_in_the_active_panel() {
 }
 
 fn link(name: &str, target: &str) -> Row {
-    Row::Entry(Entry { name: name.to_string(), link_target: Some(target.to_string()), ..Entry::default() })
+    Row::Entry({
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.name = name.to_string();
+        entry.link_target = Some(target.to_string());
+        entry
+    })
 }
 
 #[test]
@@ -132,4 +147,17 @@ fn marks_are_coloured_by_what_they_mean() {
     assert_eq!(mark_color(Mark::Older, &palette), palette.paused);
     assert_eq!(mark_color(Mark::SizeDiffers, &palette), palette.paused);
     assert_eq!(mark_color(Mark::KindDiffers, &palette), palette.err);
+}
+
+#[test]
+fn a_hostile_file_name_is_listed_without_control_or_reordering_characters() {
+    for name in ["evil\u{1b}]0;x\u{7}\u{1b}[2J", "invoice\u{202e}gpj.exe", "zero\u{200b}width\u{feff}", "a\r\nb\u{0}"] {
+        for row in [entry(name, false), entry(name, true)] {
+            let shown = super::shown_name(&row);
+            assert!(!shown.chars().any(|c| c.is_control() || ('\u{200b}'..='\u{200f}').contains(&c)), "{shown:?}");
+            assert!(!shown.contains(['\u{202e}', '\u{feff}']), "{shown:?}");
+        }
+    }
+    assert_eq!(super::shown_name(&entry("report.txt", false)), "report.txt");
+    assert_eq!(super::shown_name(&entry("dir", true)), "dir/");
 }

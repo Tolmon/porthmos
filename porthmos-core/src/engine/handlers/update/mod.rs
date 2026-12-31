@@ -106,7 +106,7 @@ impl Engine {
     fn announce_earlier_update(&mut self) {
         if let Some(executable) = self.update.executable.as_deref()
             && matches!(
-                porthmos_update::install_place(executable, self.host.env.home.as_deref()),
+                crate::update::origin::install_place(executable, self.host.env.home.as_deref()),
                 porthmos_update::InstallPlace::Updatable { .. }
             )
         {
@@ -256,7 +256,7 @@ impl Engine {
             .update
             .executable
             .as_deref()
-            .map(|executable| porthmos_update::install_place(executable, self.host.env.home.as_deref()));
+            .map(|executable| crate::update::origin::install_place(executable, self.host.env.home.as_deref()));
         match place {
             Some(porthmos_update::InstallPlace::Updatable { .. }) => {
                 if self.update.staged.as_ref().is_some_and(|staged| staged.version == info.version) {

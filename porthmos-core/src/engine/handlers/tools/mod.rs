@@ -4,19 +4,20 @@ use std::{
     time::Duration,
 };
 
-use porthmos_audit::{Actor, AuditLog, Entry};
+use porthmos_audit::Entry;
 use porthmos_broker::CommandRules;
 use porthmos_broker::{
-    ArgumentError, AuditSink, Broker, BrokerError, Call, Consent, ConsentAnswer, ConsentRequest, DenyReason, Policy,
-    Registry, SinkError, Tier,
+    ArgumentError, AuditSink, Broker, BrokerError, Call, Consent, ConsentAnswer, ConsentRequest, Mode, OWNER_ROLE,
+    Policy, Registry, SinkError, Subject, Tier,
 };
-use porthmos_vfs::{CommandRunner, async_trait};
+use porthmos_exec::Exec;
+use porthmos_vfs::async_trait;
 use serde_json::Value;
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use super::super::{Engine, Event, Internal, RunId, SessionId, ToolActor, ToolArguments, ToolListing, ToolReply};
 use super::agent::approval::CARD_EXPIRY;
-use crate::{EnvironmentTier, Message, i18n, profiles::ConnectionEntry, tasks::Scope};
+use crate::{EnvironmentTier, Message, i18n, local_data::audit::SealedAudit, profiles::ConnectionEntry, tasks::Scope};
 
 const CONSENT_TIMEOUT: Duration = CARD_EXPIRY.saturating_mul(12);
 const OWNER_TIMEOUT: Duration = Duration::from_secs(60);
@@ -24,12 +25,12 @@ const OWNER_OUTPUT_CAP: usize = 256 * 1024;
 const WHOLE_ARGUMENTS: &str = "arguments";
 
 #[derive(Default)]
-struct SharedAudit(Mutex<Option<AuditLog>>);
+struct SharedAudit(Mutex<Option<SealedAudit>>);
 
 impl AuditSink for SharedAudit {
     fn append(&self, entry: Entry) -> Result<(), SinkError> {
         let log = self.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        AuditSink::append(&log.ok_or(SinkError)?, entry)
+        log.ok_or(SinkError)?.append(entry)
     }
 }
 
@@ -77,16 +78,22 @@ impl ToolRun {
         self.audit.clone()
     }
 
-    pub(crate) fn use_audit(&self, log: Option<AuditLog>) {
+    pub(crate) fn use_audit(&self, log: Option<SealedAudit>) {
         *self.audit.0.lock().unwrap_or_else(PoisonError::into_inner) = log;
     }
 }
 
-fn actor_of(actor: ToolActor) -> Actor {
+fn subject_of(actor: ToolActor) -> Subject {
     match actor {
-        ToolActor::User => Actor::User,
-        ToolActor::Agent(role) => Actor::Agent(role),
+        ToolActor::User => Subject::user("owner"),
+        ToolActor::Agent(role) => Subject::agent(role),
     }
+    .with_roles([OWNER_ROLE])
+}
+
+// The owner's own calls run at the loosest mode; an agent's is set by its chat, held under its policy.
+fn mode_of(actor: &ToolActor) -> Option<Mode> {
+    (*actor == ToolActor::User).then_some(Mode::Allow)
 }
 
 fn tier_of(tier: EnvironmentTier) -> Tier {
@@ -108,13 +115,7 @@ fn failure(error: BrokerError) -> Message {
     let text = match error {
         BrokerError::UnknownTool => i18n::text("tool.unknown"),
         BrokerError::BadArguments(problem) => i18n::text_with("tool.bad_arguments", &[("field", field_of(&problem))]),
-        BrokerError::Denied(reason) => i18n::text(match reason {
-            DenyReason::ToolDenied => "tool.denied.tool_denied",
-            DenyReason::ToolNotAllowed => "tool.denied.tool_not_allowed",
-            DenyReason::ConnectionDenied => "tool.denied.connection_denied",
-            DenyReason::RiskNotPermitted => "tool.denied.risk_not_permitted",
-            DenyReason::CommandDenied => "tool.denied.command_denied",
-        }),
+        BrokerError::Denied(reason) => i18n::text(&porthmos_error::Error::from(reason).code),
         BrokerError::Unsupported => i18n::text("tool.unsupported"),
         BrokerError::Declined => i18n::text("tool.declined"),
         BrokerError::AuditUnavailable => i18n::text("audit.unavailable"),
@@ -155,12 +156,13 @@ struct Work {
     broker: Arc<Broker>,
     call: RunId,
     generation: u64,
-    actor: Actor,
+    subject: Subject,
+    mode: Option<Mode>,
     connection: String,
     tier: Option<Tier>,
     tool: String,
     arguments: String,
-    runner: Option<Arc<dyn CommandRunner>>,
+    runner: Option<Arc<dyn Exec>>,
     rules: porthmos_redact::PathRules,
     owner: bool,
     cancel: oneshot::Receiver<()>,
@@ -172,7 +174,8 @@ async fn execute(work: Work) {
         broker,
         call,
         generation,
-        actor,
+        subject,
+        mode,
         connection,
         tier,
         tool,
@@ -187,7 +190,7 @@ async fn execute(work: Work) {
     let arguments = serde_json::from_str(&arguments).unwrap_or(Value::Null);
     let outcome = broker
         .run(Call {
-            actor,
+            subject,
             connection: &connection,
             tier,
             tool: &tool,
@@ -197,7 +200,7 @@ async fn execute(work: Work) {
             desk: None,
             timeout: owner.then_some(OWNER_TIMEOUT),
             output_cap: owner.then_some(OWNER_OUTPUT_CAP),
-            mode: None,
+            mode,
             cancel,
         })
         .await
@@ -248,10 +251,11 @@ impl Engine {
             broker: self.tool_run.broker.clone(),
             call,
             generation,
-            actor: actor_of(actor),
+            mode: mode_of(&actor),
+            subject: subject_of(actor),
             tier: self.tool_tier(&connection),
             rules: self.path_rules_for(&connection),
-            runner: self.book.sessions.get(&session).and_then(|live| live.fs.runner()),
+            runner: self.book.sessions.get(&session).and_then(|live| live.exec.clone()),
             connection,
             tool,
             arguments: arguments.as_str().to_string(),
@@ -290,7 +294,7 @@ impl Engine {
         let listing = self
             .tool_run
             .broker
-            .describe(&actor_of(actor.clone()), None)
+            .describe(&subject_of(actor.clone()), mode_of(actor))
             .into_iter()
             .map(|info| ToolListing {
                 name: info.name.to_string(),

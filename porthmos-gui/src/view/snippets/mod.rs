@@ -109,20 +109,13 @@ fn snippet_row<'a>(snippet: &'a Snippet, palette: &Palette) -> Element<'a, Messa
 
 fn list<'a>(app: &'a App, palette: &Palette) -> Element<'a, Message> {
     let state = app.snippets();
-    let message = if state.rows.is_empty() {
-        Some(i18n::text("gui.snippets.empty"))
-    } else if state.visible().is_empty() {
-        Some(i18n::text("gui.snippets.no_match"))
-    } else {
-        None
-    };
+    if state.rows.is_empty() {
+        let text = i18n::text("gui.snippets.empty");
+        return super::empty_state_with(text, tr("New snippet\u{2026}"), Message::SnippetFormRequested(None), palette);
+    }
+    let message = if state.visible().is_empty() { Some(i18n::text("gui.snippets.no_match")) } else { None };
     if let Some(message) = message {
-        return container(label(message, palette.fg_dim))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .into();
+        return super::empty_state(message, palette);
     }
     let mut rows = column![];
     for (folder, members) in state.grouped() {
@@ -302,6 +295,11 @@ fn result_panel<'a>(view: &'a RunView, palette: &Palette) -> Element<'a, Message
     .into()
 }
 
+/// The empty page offers the same step, and its button is the one Primary.
+pub fn new_look(empty: bool) -> Look {
+    if empty { Look::Normal } else { Look::Primary }
+}
+
 pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
     let palette = app.palette();
     let import = Some(Message::ActionRequested(Action::ImportSnippets));
@@ -310,7 +308,7 @@ pub fn controls(app: &App) -> Vec<Element<'_, Message>> {
     vec![
         text_button(&tr("Import\u{2026}"), import, Look::Normal, palette),
         text_button(&tr("Export\u{2026}"), export, Look::Normal, palette),
-        text_button(&tr("New snippet\u{2026}"), new, Look::Primary, palette),
+        text_button(&tr("New snippet\u{2026}"), new, new_look(app.snippets().rows.is_empty()), palette),
     ]
 }
 

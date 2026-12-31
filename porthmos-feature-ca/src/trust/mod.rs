@@ -1,0 +1,186 @@
+//! Makes a server trust the CA with the `ssh-ca` blueprint, tests a certificate login and undoes the change when
+//! it fails. Certificates are added next to ordinary keys; no key is removed.
+//!
+//! The server holds its own undo: a timer set before the first change and stopped once the login is tested, so a
+//! dropped link or a closed app leaves no untested trust behind.
+
+use std::future::Future;
+
+use porthmos_blueprint::{Blueprint, Checks, SSH_CA, apply, plan};
+use porthmos_exec::{Command, Exec, Privilege};
+use ssh_key::PublicKey;
+
+const INPUTS: &str = "/etc/porthmos/ssh-ca";
+const BEFORE: &str = "/etc/porthmos/ssh-ca.before";
+const CONFIG: &str = "/etc/ssh/sshd_config.d/50-porthmos-ca.conf";
+const UNDO: &str = "/etc/porthmos/ssh-ca.undo";
+const UNIT: &str = "porthmos-ssh-ca-undo";
+/// Far longer than applying and one test login take.
+const UNDO_AFTER_SECONDS: u32 = 300;
+
+/// The plain line of one public key, without its comment: nothing in it needs quoting for a shell.
+pub fn key_line(text: &str) -> Option<String> {
+    let mut key = PublicKey::from_openssh(text.trim()).ok()?;
+    key.set_comment("");
+    key.to_openssh().ok()
+}
+
+pub fn valid_account(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_lowercase() || b == b'_')
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-".contains(&b))
+}
+
+/// What the server is told.
+pub struct Trust<'a> {
+    pub ca_key: &'a str,
+    pub recovery_key: &'a str,
+    pub account: &'a str,
+    pub roles: &'a [String],
+}
+
+/// Runs a root command, turning a failure into what it wrote to stderr.
+async fn root(exec: &dyn Exec, line: String) -> Result<String, String> {
+    let command = Command::shell(line).privilege(Privilege::Root);
+    let output = exec.run(&command).await.map_err(|error| error.to_string())?;
+    if output.status == Some(0) {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let said: String = String::from_utf8_lossy(&output.stderr).trim().chars().take(1000).collect();
+    Err(said)
+}
+
+/// Line endings are normalised: a Windows checkout of the crate can carry CRLF, which the parser refuses.
+fn blueprint() -> Result<Blueprint, String> {
+    Blueprint::parse(&SSH_CA.replace("\r\n", "\n")).map_err(|error| error.to_string())
+}
+
+async fn run_blueprint(exec: &dyn Exec) -> Result<(), String> {
+    let blueprint = blueprint()?;
+    // The checks are this program's own file; the person approved the change in the dialog.
+    let planned = plan(exec, &blueprint, Checks::Approved).await.map_err(|error| error.to_string())?;
+    let report = apply(exec, &planned).await;
+    for (_, outcome) in report.outcomes() {
+        if let porthmos_blueprint::Outcome::Failed(error, output) = outcome {
+            return Err(format!("{error}\n{}", output.text()));
+        }
+    }
+    Ok(())
+}
+
+fn write_inputs(trust: &Trust<'_>) -> String {
+    let Trust { ca_key, recovery_key, account, roles } = trust;
+    let principals: String = roles.iter().map(|role| format!(" '{}{role}'", porthmos_ca::ROLE_PREFIX)).collect();
+    format!(
+        "set -e; umask 022; i={INPUTS}\n\
+         install -d -m 755 /etc/porthmos \"$i\" \"$i/principals\"\n\
+         printf '%s\\n' '{ca_key}' > \"$i/ca.pub\"\n\
+         printf '%s\\n' '{recovery_key}' > \"$i/recovery.pub\"\n\
+         printf '%s\\n'{principals} > \"$i/principals/{account}\"\n\
+         chmod 644 \"$i/ca.pub\" \"$i/recovery.pub\" \"$i/principals/{account}\""
+    )
+}
+
+/// Writes the script that puts back what the server had before (the blueprint's inputs, and its trust or the lack
+/// of it) and sets the timer that runs it.
+///
+/// shortcut: the timer does not survive a reboot; the script then runs at the next attempt to trust the server.
+fn arm_undo(trusted_before: bool) -> Result<String, String> {
+    let blueprint = blueprint()?;
+    let again: String = if trusted_before {
+        blueprint.steps().iter().map(|step| step.action.as_str()).collect::<Vec<_>>().join("\n")
+    } else {
+        let reverse = blueprint.steps().iter().filter_map(|step| step.reverse.clone()).collect::<Vec<_>>().join("\n");
+        // Nothing to reverse when the step refused or rolled itself back.
+        format!("[ ! -e {CONFIG} ] || {{\n{reverse}\n}}")
+    };
+    Ok(format!(
+        "set -e; umask 077; install -d -m 755 /etc/porthmos\n\
+         cat > {UNDO} <<'PORTHMOS_UNDO'\n\
+         rm -f {UNDO}\n\
+         rm -rf {INPUTS} && {{ [ ! -e {BEFORE} ] || mv {BEFORE} {INPUTS}; }} || exit 1\n\
+         {again}\n\
+         PORTHMOS_UNDO\n\
+         systemctl reset-failed {UNIT}.timer {UNIT}.service 2>/dev/null || true\n\
+         systemd-run --quiet --collect --unit={UNIT} --on-active={UNDO_AFTER_SECONDS} \
+         --timer-property=AccuracySec=1s /bin/sh {UNDO}"
+    ))
+}
+
+/// Keeps the change, unless the server has already taken it back.
+fn disarm_undo() -> String {
+    format!(
+        "systemctl is-active -q {UNIT}.timer && systemctl stop {UNIT}.timer || \
+         {{ echo 'the server has already undone the change' >&2; exit 1; }}\n\
+         rm -rf {UNDO} {BEFORE} || echo 'a backup stays on the server' >&2"
+    )
+}
+
+/// Runs the undo now instead of waiting for the timer.
+async fn undo(exec: &dyn Exec) -> Result<(), String> {
+    root(exec, format!("systemctl stop {UNIT}.timer 2>/dev/null; [ ! -e {UNDO} ] || sh {UNDO}")).await.map(drop)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum TrustError {
+    /// The server lists another CA key, which writing ours would cut off.
+    OtherAuthority,
+    /// An earlier change was never tested and the server has yet to undo it.
+    Pending,
+    /// Nothing was left changed.
+    Undone(String),
+    /// The change failed and could not be taken back now. The server's timer may still do it.
+    NotUndone(String),
+}
+
+/// Writes the inputs, applies the blueprint, then calls `login` to log in with a certificate. Any failure after the
+/// first write is undone over `exec`, or by the server's timer when `exec` is gone.
+pub async fn trust_server<Login>(exec: &dyn Exec, trust: &Trust<'_>, login: Login) -> Result<(), TrustError>
+where
+    Login: Future<Output = Result<(), String>>,
+{
+    // These are pasted into a root shell, so they are checked here and not only where they were typed.
+    let plain = |key: &str| key_line(key).as_deref() == Some(key);
+    let roles = !trust.roles.is_empty() && trust.roles.iter().all(|role| crate::store::valid_role(role));
+    if !(plain(trust.ca_key) && plain(trust.recovery_key) && valid_account(trust.account) && roles) {
+        return Err(TrustError::Undone("not a plain key, account or role".into()));
+    }
+    let blob = trust.ca_key.split(' ').nth(1).unwrap_or_default();
+    let seen = root(
+        exec,
+        format!(
+            "set -e; ! systemctl is-active -q {UNIT}.timer {UNIT}.service || {{ echo pending; exit 0; }}\n\
+             [ ! -e {UNDO} ] || sh {UNDO} >&2\n\
+             [ ! -e {INPUTS}/ca.pub ] || [ \"$(awk '{{print $2}}' {INPUTS}/ca.pub)\" = '{blob}' ] || \
+             {{ echo other; exit 0; }}\n\
+             rm -rf {BEFORE}; [ ! -e {INPUTS} ] || cp -a {INPUTS} {BEFORE}\n\
+             [ ! -e {CONFIG} ] || echo trusted"
+        ),
+    )
+    .await
+    .map_err(TrustError::Undone)?;
+    let trusted_before = match seen.trim() {
+        "other" => return Err(TrustError::OtherAuthority),
+        "pending" => return Err(TrustError::Pending),
+        seen => seen == "trusted",
+    };
+
+    let outcome = async {
+        root(exec, arm_undo(trusted_before)?).await?;
+        root(exec, write_inputs(trust)).await?;
+        run_blueprint(exec).await?;
+        login.await?;
+        root(exec, disarm_undo()).await.map(drop)
+    }
+    .await;
+    match outcome {
+        Ok(()) => Ok(()),
+        Err(why) => match undo(exec).await {
+            Ok(()) => Err(TrustError::Undone(why)),
+            Err(undo) => Err(TrustError::NotUndone(format!("{why}\n{undo}"))),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -5,7 +5,7 @@ use porthmos_core::i18n::label as tr;
 use porthmos_core::sync::{SyncBy, SyncDirection};
 
 use super::super::button::{Look, text_button};
-use super::super::label;
+use super::super::wrapped_label;
 use crate::app::{Message, SyncChoice};
 use crate::theme::Palette;
 
@@ -17,14 +17,14 @@ fn choice<'a>(title: &str, chosen: bool, picked: SyncChoice, palette: &Palette) 
 }
 
 fn line<'a>(name: &str, choices: Element<'a, Message>, palette: &Palette) -> Element<'a, Message> {
-    row![label(name.to_string(), palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), choices]
+    row![wrapped_label(name.to_string(), palette.fg_dim).width(Length::Fixed(LABEL_WIDTH)), choices]
         .spacing(SM)
         .align_y(iced::alignment::Vertical::Top)
         .into()
 }
 
 fn beside<'a>(choices: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    row(choices).spacing(SM).into()
+    row(choices).spacing(SM).wrap().vertical_spacing(SM).into()
 }
 
 fn stacked<'a>(choices: Vec<Element<'a, Message>>) -> Element<'a, Message> {
@@ -46,8 +46,8 @@ pub fn with_folders<'a>(
     local: &str, remote: &str, options: Element<'a, Message>, palette: &Palette,
 ) -> Element<'a, Message> {
     column![
-        line(&tr("This computer"), label(local.to_string(), palette.fg).into(), palette),
-        line(&tr("Remote folder"), label(remote.to_string(), palette.fg).into(), palette),
+        line(&tr("This computer"), wrapped_label(local.to_string(), palette.fg).into(), palette),
+        line(&tr("Remote folder"), wrapped_label(remote.to_string(), palette.fg).into(), palette),
         options,
     ]
     .spacing(MD)
@@ -82,11 +82,13 @@ pub fn body<'a>(
     ]
     .spacing(MD);
     if !offer_both {
-        content = content
-            .push(label(tr("Both isn't offered: this connection can't keep modification times"), palette.fg_dim));
+        content = content.push(wrapped_label(
+            tr("Both isn't offered: this connection can't keep modification times"),
+            palette.fg_dim,
+        ));
     }
     if let Some(error) = error {
-        content = content.push(label(error.clone(), palette.err));
+        content = content.push(wrapped_label(error.clone(), palette.err));
     }
     content.into()
 }

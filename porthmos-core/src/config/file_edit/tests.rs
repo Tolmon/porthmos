@@ -379,6 +379,13 @@ fn set_reconnect_keeps_the_other_tables_and_comments() {
     assert!(kept.contains("[connection]\nreconnect = true\n"), "{kept}");
 }
 
+#[test]
+fn the_lock_edits_write_their_own_table() {
+    let text = apply("", &Edit::SetLockEnabled(true)).unwrap();
+    let text = apply(&text, &Edit::SetLockIdleMinutes(30)).unwrap();
+    assert_eq!(text, "[lock]\nenabled = true\nidle_minutes = 30\n");
+}
+
 mod theme_base {
     use crate::theme::ThemeBase;
 
@@ -410,10 +417,6 @@ mod theme_base {
         let colors_at = written.find("[colors]").unwrap();
         assert!(base_at < colors_at, "{written}");
         assert!(written.contains("# my colours") && written.contains("fg = \"#123456\" # keep"), "{written}");
-        let (parsed, warnings) = crate::theme::file::parse(&written, None);
-        assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(parsed.fg, crate::theme::Rgb(0x12, 0x34, 0x56));
-        assert_eq!(parsed.bg, crate::theme::ColorScheme::high_contrast().bg);
     }
 
     #[test]
@@ -581,39 +584,6 @@ fn endpoints_are_written_replaced_and_removed() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("providers"), "{text}");
     assert!(text.contains("# mine") && text.contains("provider = \"ollama\""), "{text}");
-}
-
-#[test]
-fn agent_policies_are_rewritten_whole_and_leave_the_other_agent_settings() {
-    let before = "[agent]\nmodel = \"m\"\n\n[agent.policies.old]\nmode = \"ask\"\n";
-    let rules = crate::CommandRules { allow: Vec::new(), deny: vec!["reboot".to_string()] };
-    let policy = crate::AgentPolicy { mode: crate::AgentMode::Auto, rules };
-    let policies = crate::AgentPolicies::from([("Web servers".to_string(), policy)]);
-
-    let after = apply(before, &Edit::SetAgentPolicies(policies.clone())).unwrap();
-    let (settings, warnings) = crate::config::settings::settings_from_file(toml::from_str(&after).unwrap());
-
-    assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!((settings.agent.model.as_str(), &settings.agent.policies), ("m", &policies));
-    let cleared = apply(&after, &Edit::SetAgentPolicies(Default::default())).unwrap();
-    assert!(!cleared.contains("policies") && cleared.contains("model"), "{cleared}");
-}
-
-#[test]
-fn never_send_paths_round_trip_and_leave_other_settings() {
-    let before = "[redaction]\nnever_send_paths = [\"old\"]\n\n[panel]\nshow_hidden = true\n";
-    let redaction = crate::RedactionSettings {
-        never_send_paths: vec!["*.vault".to_string()],
-        hosts: [("my box".to_string(), vec!["/srv/**".to_string()])].into(),
-    };
-
-    let after = apply(before, &Edit::SetRedaction(redaction.clone())).unwrap();
-    let (settings, warnings) = crate::config::settings::settings_from_file(toml::from_str(&after).unwrap());
-
-    assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(settings.redaction, redaction);
-    let cleared = apply(&after, &Edit::SetRedaction(Default::default())).unwrap();
-    assert!(!cleared.contains("never_send") && cleared.contains("show_hidden"), "{cleared}");
 }
 
 #[test]

@@ -2,9 +2,9 @@ mod support;
 
 use std::path::PathBuf;
 
-use porthmos_core::{Answer, Command, Entry, Event, Location, Question, transfer::rows::RowState};
+use porthmos_core::{Answer, Command, Event, Location, Question, transfer::rows::RowState};
 use porthmos_lfs::from_os_path;
-use porthmos_vfs::testing::FakeProtocol;
+use porthmos_protocol::testing::FakeProtocol;
 
 #[tokio::test]
 async fn the_core_starts_by_publishing_the_saved_bookmarks() {
@@ -77,14 +77,13 @@ async fn a_download_lands_on_the_local_side_and_reports_progress() {
 
     harness.core.send(Command::Copy {
         from: Location::Session(session),
-        entries: vec![Entry {
-            modified: None,
-            name: "report.pdf".into(),
-            path: from_os_path(&PathBuf::from("/home/user/report.pdf")),
-            is_dir: false,
-            size: 8,
-            permissions: None,
-            ..Default::default()
+        entries: vec![{
+            let mut entry = porthmos_vfs::Entry::new(
+                from_os_path(&PathBuf::from("/home/user/report.pdf")),
+                porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 8),
+            );
+            entry.name = "report.pdf".into();
+            entry
         }],
         to: Location::Local,
         dest_dir: from_os_path(harness.local.path()),
@@ -181,14 +180,13 @@ async fn a_big_copy_publishes_far_fewer_snapshots_than_files_and_ends_on_the_fin
     for index in 0..300 {
         let path = format!("/home/user/f{index}.bin");
         harness.remote.file(&path, b"data", Some(1));
-        entries.push(Entry {
-            modified: None,
-            name: format!("f{index}.bin"),
-            path: from_os_path(&PathBuf::from(path)),
-            is_dir: false,
-            size: 4,
-            permissions: None,
-            ..Default::default()
+        entries.push({
+            let mut entry = porthmos_vfs::Entry::new(
+                from_os_path(&PathBuf::from(path)),
+                porthmos_vfs::Metadata::new(porthmos_vfs::FileKind::File, 4),
+            );
+            entry.name = format!("f{index}.bin");
+            entry
         });
     }
     let session = harness.connect().await;

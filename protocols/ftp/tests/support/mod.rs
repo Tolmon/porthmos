@@ -6,7 +6,8 @@ use std::{
     sync::Arc,
 };
 
-use porthmos_vfs::{Answer, Prompter, Question, Target, async_trait};
+use porthmos_protocol::{Answer, Prompter, Question, Target};
+use porthmos_vfs::async_trait;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,

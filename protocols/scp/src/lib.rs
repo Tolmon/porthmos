@@ -5,12 +5,9 @@ mod wire;
 
 use std::{sync::Arc, time::Duration};
 
-use anyhow::anyhow;
-use porthmos_ssh::{ConnectOptions, DEFAULT_PORT, exec};
-use porthmos_vfs::{
-    ConnectionForm, Environment, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
-    ShellInvocation, Target, VfsPath, async_trait,
-};
+use porthmos_protocol::{Connected, ConnectionForm, OptionField, OptionKind, Prompter, Protocol, Target};
+use porthmos_ssh::{ConnectOptions, DEFAULT_PORT, SshExec, exec};
+use porthmos_vfs::{Environment, ErrorKind, ProtocolError, ShellInvocation, VfsPath, async_trait};
 
 use crate::fs::ScpFs;
 
@@ -40,10 +37,7 @@ impl Scp {
 }
 
 fn no_shell() -> ProtocolError {
-    ProtocolError::new(
-        ErrorKind::SessionStart,
-        anyhow!("the server does not allow running commands (SCP needs a shell)"),
-    )
+    ProtocolError::new(ErrorKind::SessionStart, "the server does not allow running commands (SCP needs a shell)")
 }
 
 #[async_trait]
@@ -72,11 +66,17 @@ impl Protocol for Scp {
             required: false,
             kind: OptionKind::Text { default: "" },
         });
-        form.options.push(porthmos_ssh::PROXY_JUMP_FIELD);
-        form.options.push(porthmos_ssh::PROXY_FIELD);
-        form.options.push(porthmos_ssh::PROXY_USER_FIELD);
-        form.options.push(porthmos_ssh::PROXY_PASSWORD_FIELD);
-        form.options.push(porthmos_ssh::PROXY_COMMAND_FIELD);
+        form.options.push(OptionField {
+            key: "certificate_file",
+            label: "Certificate file",
+            required: false,
+            kind: OptionKind::Text { default: "" },
+        });
+        form.options.push(porthmos_protocol::ssh::PROXY_JUMP_FIELD);
+        form.options.push(porthmos_protocol::ssh::PROXY_FIELD);
+        form.options.push(porthmos_protocol::ssh::PROXY_USER_FIELD);
+        form.options.push(porthmos_protocol::ssh::PROXY_PASSWORD_FIELD);
+        form.options.push(porthmos_protocol::ssh::PROXY_COMMAND_FIELD);
         form
     }
 
@@ -84,10 +84,8 @@ impl Protocol for Scp {
         Ok(Vec::new())
     }
 
-    async fn connect(
-        &self, target: &Target, prompter: &mut dyn Prompter,
-    ) -> Result<Arc<dyn FileSystem>, ProtocolError> {
-        let session = porthmos_ssh::connect(target, prompter, &self.connect).await?;
+    async fn connect(&self, target: &Target, prompter: &mut dyn Prompter) -> Result<Connected, ProtocolError> {
+        let session = porthmos_protocol::ssh::connect(target, prompter, &self.connect).await?;
         let probe = tokio::time::timeout(self.timeout, exec(&session, commands::PROBE))
             .await
             .map_err(|_| no_shell())?
@@ -99,11 +97,13 @@ impl Protocol for Scp {
         }
         let home = lines.next().map(str::trim).filter(|home| home.starts_with('/')).unwrap_or("/");
         let scp = lines.any(|line| line.trim() == "scp");
-        Ok(Arc::new(ScpFs::new(Arc::new(session), VfsPath::new(home), scp, self.timeout)))
+        let session = Arc::new(session);
+        let exec = Arc::new(SshExec::new(session.clone()));
+        Ok(Connected { fs: Arc::new(ScpFs::new(session, VfsPath::new(home), scp, self.timeout)), exec: Some(exec) })
     }
 
     fn shell_command(&self, target: &Target, env: &Environment) -> Option<ShellInvocation> {
-        Some(porthmos_ssh::shell_command(target, env))
+        Some(porthmos_protocol::ssh::shell_command(target, env))
     }
 }
 

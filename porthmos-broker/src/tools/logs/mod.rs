@@ -1,17 +1,18 @@
+use porthmos_exec::Command;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use porthmos_exec::CommandOutput;
 use porthmos_monitor::{MAX_INITIAL_LINES, MAX_LOG_LINE_BYTES, SHELL_COMMAND, UnitName};
-use porthmos_vfs::CommandOutput;
 use serde_json::Value;
 
 use super::resolve::{preview, read_resolved, resolved_path};
 use super::{PATH_CHARS, bad_arguments, exited_cleanly, failed, plain_text, report, run};
 use crate::arguments::{ArgumentError, Arguments};
-use crate::policy::Risk;
 use crate::quote::shell_quote;
 use crate::registry::Registry;
 use crate::tool::{Tool, ToolContext, ToolError, ToolOutput};
+use porthmos_ops::Risk;
 
 const READ_SCHEMA: &str = r#"{"type":"object","properties":{"unit":{"type":"string","maxLength":256},"path":{"type":"string","maxLength":4096},"lines":{"type":"integer","minimum":1,"maximum":2000}},"additionalProperties":false}"#;
 const SEARCH_SCHEMA: &str = r#"{"type":"object","properties":{"unit":{"type":"string","maxLength":256},"path":{"type":"string","maxLength":4096},"pattern":{"type":"string","maxLength":200},"lines":{"type":"integer","minimum":1,"maximum":2000}},"required":["pattern"],"additionalProperties":false}"#;
@@ -157,7 +158,7 @@ fn follow_file(quoted_path: &str, seconds: u64) -> String {
 }
 
 async fn watch(context: &ToolContext<'_>, script: String) -> Result<CommandOutput, ToolError> {
-    let ran = context.runner.run_with_input(SHELL_COMMAND, script.as_bytes()).await;
+    let ran = context.runner.run_with_input(&Command::shell(SHELL_COMMAND), script.as_bytes()).await;
     ran.map_err(|_| failed("the command could not be run"))
 }
 

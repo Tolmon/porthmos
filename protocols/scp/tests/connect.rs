@@ -1,19 +1,22 @@
 #![cfg(unix)]
 
+use porthmos_protocol::{Answer, Protocol, Question};
+use porthmos_protocol::{ssh::from_ssh, testing::answers};
 use porthmos_scp::Scp;
-use porthmos_ssh::testing::{self, Options, SshServer};
-use porthmos_vfs::{Answer, ErrorKind, Protocol, Question};
+use porthmos_ssh::testing::{Options, SshServer};
+use porthmos_vfs::ErrorKind;
 
 #[tokio::test]
 async fn connects_asking_once_for_the_host_key_and_starts_at_home() {
     let server = SshServer::start(Options::default()).await;
-    let mut prompter = testing::answers(vec![Some(Answer::Confirmed)]);
+    let mut prompter = answers(vec![Some(Answer::Confirmed)]);
 
     let fs = Scp::default()
         .with_connect_options(server.connect_options())
-        .connect(&server.target(), &mut prompter)
+        .connect(&from_ssh(server.target()), &mut prompter)
         .await
-        .unwrap();
+        .unwrap()
+        .fs;
 
     assert!(matches!(prompter.asked.as_slice(), [Question::TrustHostKey { .. }]));
     assert_eq!(fs.home().await.unwrap(), porthmos_lfs::from_os_path(server.root.path()));
@@ -25,7 +28,7 @@ async fn a_server_refusing_commands_gets_a_clear_message() {
 
     let error = Scp::default()
         .with_connect_options(server.connect_options())
-        .connect(&server.target(), &mut testing::answers(vec![Some(Answer::Confirmed)]))
+        .connect(&from_ssh(server.target()), &mut answers(vec![Some(Answer::Confirmed)]))
         .await
         .err()
         .unwrap();
@@ -42,7 +45,7 @@ async fn an_account_without_a_shell_is_refused() {
 
     let error = Scp::default()
         .with_connect_options(server.connect_options())
-        .connect(&server.target(), &mut testing::answers(vec![Some(Answer::Confirmed)]))
+        .connect(&from_ssh(server.target()), &mut answers(vec![Some(Answer::Confirmed)]))
         .await
         .err()
         .unwrap();

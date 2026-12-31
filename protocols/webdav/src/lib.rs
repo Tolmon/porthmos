@@ -15,12 +15,11 @@ use std::{
     time::Duration,
 };
 
-use anyhow::anyhow;
-use porthmos_tls::{KnownCertificates, ProblemSlot, TrustProblem, ask_to_trust, client_config};
-use porthmos_vfs::{
-    Answer, Choice, ConnectionForm, ErrorKind, FileSystem, OptionField, OptionKind, Prompter, Protocol, ProtocolError,
-    Question, Target, VfsPath, async_trait,
+use porthmos_protocol::{
+    Answer, Choice, Connected, ConnectionForm, OptionField, OptionKind, Prompter, Protocol, Question, Target,
 };
+use porthmos_tls::{KnownCertificates, ProblemSlot, TrustProblem, ask_to_trust, client_config};
+use porthmos_vfs::{ErrorKind, FileSystem, ProtocolError, VfsPath, async_trait};
 use reqwest::{Method, Response, StatusCode};
 
 use crate::{
@@ -86,9 +85,7 @@ impl Protocol for WebDav {
         form
     }
 
-    async fn connect(
-        &self, target: &Target, prompter: &mut dyn Prompter,
-    ) -> Result<Arc<dyn FileSystem>, ProtocolError> {
+    async fn connect(&self, target: &Target, prompter: &mut dyn Prompter) -> Result<Connected, ProtocolError> {
         let settings = WebDavSettings::from_target(target);
         let store = KnownCertificates::new(self.known_certificates.clone());
         let (tls, problem) = if settings.secure {
@@ -112,7 +109,7 @@ impl Protocol for WebDav {
         }
         let info = server_info::server_info(&announced);
         let partial_update = options.as_ref().is_some_and(allows_partial_update);
-        Ok(Arc::new(WebDavFs::new(Arc::new(client), partial_update, info)))
+        Ok((Arc::new(WebDavFs::new(Arc::new(client), partial_update, info)) as Arc<dyn FileSystem>).into())
     }
 }
 
@@ -121,7 +118,7 @@ fn connect_failed(failure: Failure) -> ProtocolError {
 }
 
 fn cancelled() -> ProtocolError {
-    ProtocolError::new(ErrorKind::Cancelled, anyhow!("Connection cancelled"))
+    ProtocolError::new(ErrorKind::Cancelled, "Connection cancelled")
 }
 
 fn take_problem(slot: &ProblemSlot) -> Option<TrustProblem> {
@@ -161,17 +158,17 @@ async fn authenticate(
     let scheme = strongest(challenges_of(&first)).map_err(|names| {
         ProtocolError::new(
             ErrorKind::Auth,
-            anyhow!("the server requires an unsupported authentication scheme: {}", names.join(", ")),
+            format!("the server requires an unsupported authentication scheme: {}", names.join(", ")),
         )
     })?;
     if settings.username.is_empty() {
-        return Err(ProtocolError::new(ErrorKind::AuthRejected, anyhow!("the server requires a username")));
+        return Err(ProtocolError::new(ErrorKind::AuthRejected, "the server requires a username"));
     }
     client.use_scheme(scheme);
     let question = Question::Password {
         username: settings.username.clone(),
         name: target.name.clone(),
-        secret: porthmos_vfs::PASSWORD_LABEL,
+        secret: porthmos_protocol::PASSWORD_LABEL,
         retry: false,
     };
     let Some(Answer::Password(password)) = prompter.ask(question).await else {
@@ -180,7 +177,7 @@ async fn authenticate(
     client.use_credentials(&settings.username, &password);
     let response = probe(client).await.map_err(connect_failed)?;
     if response.status() == StatusCode::UNAUTHORIZED {
-        return Err(ProtocolError::new(ErrorKind::AuthRejected, anyhow!("Authentication failed for {}", target.name)));
+        return Err(ProtocolError::new(ErrorKind::AuthRejected, format!("Authentication failed for {}", target.name)));
     }
     Ok(response)
 }
@@ -194,11 +191,11 @@ fn check_probe(response: &Response, settings: &WebDavSettings) -> Result<(), Pro
         return Err(redirect_error(response.headers()));
     }
     if status == StatusCode::NOT_FOUND {
-        return Err(ProtocolError::new(ErrorKind::Connect, anyhow!("Root path {} not found", settings.root)));
+        return Err(ProtocolError::new(ErrorKind::Connect, format!("Root path {} not found", settings.root)));
     }
     Err(ProtocolError::new(
         ErrorKind::Connect,
-        anyhow!("{} is not a WebDAV server (PROPFIND returned {status})", settings.host),
+        format!("{} is not a WebDAV server (PROPFIND returned {status})", settings.host),
     ))
 }
 

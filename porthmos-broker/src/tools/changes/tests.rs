@@ -1,12 +1,13 @@
+use porthmos_protocol::testing::Recorded;
 use std::sync::Arc;
 
+use porthmos_exec::FakeExec;
 use porthmos_redact::PathRules;
-use porthmos_vfs::testing::FakeRunner;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::caution::rules::CommandRules;
 use crate::tools::testing::{answering_bytes, output};
+use porthmos_ops::CommandRules;
 
 fn tool(name: &str) -> Arc<dyn Tool> {
     Registry::standard().get(name).unwrap().clone()
@@ -62,15 +63,15 @@ fn a_refused_command_is_refused_inside_a_container_too() {
     let rules = CommandRules { allow: Vec::new(), deny: vec!["reboot".to_string()] };
     let inside = tool("execute_container_command").nested(&json!({"container": "web", "command": "reboot"})).unwrap();
 
-    assert_eq!(rules.judge(&inside), crate::caution::rules::Ruling::Denied);
+    assert_eq!(rules.judge(&inside), porthmos_ops::Ruling::Denied);
 }
 
 #[tokio::test]
 async fn a_file_is_written_through_sh_only_to_its_real_path() {
-    let runner = FakeRunner::new();
+    let runner = FakeExec::new();
     runner.push(Ok(output(Some(0), b"/etc/app.conf\n", b"")));
     runner.push(Ok(output(Some(0), b"", b"")));
-    let rules = PathRules::new(&[]);
+    let rules = PathRules::default();
     let context = ToolContext { runner: runner.as_ref(), rules: &rules, desk: None };
     let arguments = json!({"path": "/etc/app.conf", "content": "a = '$HOME'\n"});
 
@@ -90,8 +91,8 @@ async fn a_file_is_written_through_sh_only_to_its_real_path() {
 
 #[tokio::test]
 async fn a_file_that_holds_secrets_is_never_written() {
-    let runner = FakeRunner::new();
-    let rules = PathRules::new(&[]);
+    let runner = FakeExec::new();
+    let rules = PathRules::default();
     let context = ToolContext { runner: runner.as_ref(), rules: &rules, desk: None };
     let arguments = json!({"path": "/root/.ssh/id_ed25519", "content": "key"});
 

@@ -57,7 +57,7 @@ fn name_text<'a>(entry: &Entry, pattern: &str, color: iced::Color, palette: &Pal
 fn result_row<'a>(app: &App, state: &SearchState, index: usize, entry: &Entry, selected: bool) -> Element<'a, Message> {
     let palette = app.palette();
     let name_color = if selected { palette.fg_focus } else { palette.fg };
-    let icon = icons::icon_for_entry(&entry.name, entry.is_dir);
+    let icon = icons::icon_for_entry(&entry.name, entry.is_dir());
     let accent = if selected { palette.accent } else { iced::Color::TRANSPARENT };
     let line = row![
         container(space()).width(Length::Fixed(2.0)).height(Length::Fill).style(filled(accent)),

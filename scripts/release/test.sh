@@ -257,6 +257,50 @@ test_the_windows_installer_is_a_full_wizard_with_every_page() {
   grep -Eq '^Filename: "\{app\}\\porthmos-gui.exe"; Description: .*Flags: nowait postinstall skipifsilent$' "$script"
 }
 
+test_the_release_checksums_name_the_files_as_github_will() {
+  local dir="$WORK/checksums"
+  mkdir -p "$dir/dist" "$dir/packages"
+  echo a > "$dir/dist/porthmos-gui-1.0.0-dev-x86_64-unknown-linux-gnu.tar.gz"
+  echo b > "$dir/packages/porthmos-gui_1.0.0~dev_amd64.deb"
+  # The step's own script, cut out of the workflow.
+  awk '/- name: Checksums of the downloads/ { step = 1 } step && /run: \|/ { run = 1; next }
+    run && /- name:/ { exit } run' "$ROOT/.github/workflows/release.yml" > "$dir/step.sh"
+  (cd "$dir" && PROGRAM=porthmos-gui VERSION=1.0.0-dev bash -e step.sh > /dev/null)
+  [ -f "$dir/packages/porthmos-gui_1.0.0.dev_amd64.deb" ]
+  grep -q '  porthmos-gui_1.0.0.dev_amd64.deb$' "$dir/SHA256SUMS"
+  grep -q '  porthmos-gui-1.0.0-dev-x86_64-unknown-linux-gnu.tar.gz$' "$dir/SHA256SUMS"
+}
+
+test_the_release_publishes_only_with_checksums_signed_by_their_own_key() {
+  local dir="$WORK/sign-checksums" tool="$ROOT/scripts/release/porthmos-release.sh" pair other app
+  mkdir -p "$dir/scripts/release" "$dir/porthmos-core/src/update/release"
+  printf '#!/bin/sh\nexec bash "%s" "$@"\n' "$tool" > "$dir/scripts/release/porthmos-release.sh"
+  echo sums > "$dir/SHA256SUMS"
+  # Throwaway keys, made for this run only.
+  pair=$(bash "$tool" keygen)
+  other=$(bash "$tool" keygen)
+  app=$(bash "$tool" keygen)
+  local key="${pair#private: }" public="${pair##*public: }" app_public="${app##*public: }"
+  key=${key%%$'\n'*}
+  echo "const TRUSTED_PUBLIC_KEYS: &[&str] = &[\"$app_public\"];" > "$dir/porthmos-core/src/update/release/mod.rs"
+  # The step's own script, cut out of the workflow.
+  awk '/- name: Sign the checksums/ { step = 1 } step && /run: \|/ { run = 1; next }
+    run && /- name:/ { exit } run' "$ROOT/.github/workflows/release.yml" > "$dir/step.sh"
+  step() { (cd "$dir" && PORTHMOS_CHECKSUMS_KEY=$1 bash -e step.sh); }
+
+  step "$key" && return 1 # no public key committed
+  echo "$public" > "$dir/scripts/release/checksums.pub"
+  step "" && return 1 # no secret
+  step "$key"
+  [ -s "$dir/SHA256SUMS.sig" ]
+  other=${other#private: }
+  step "${other%%$'\n'*}" && return 1 # secret does not match the public key
+  echo "$app_public" > "$dir/scripts/release/checksums.pub"
+  app=${app#private: }
+  step "${app%%$'\n'*}" && return 1 # the update key in both places
+  true
+}
+
 set +e
 for name in $(declare -F | awk '{print $3}' | grep '^test_'); do
   ( set -eu; "$name" ) > "$WORK/log-$name" 2>&1

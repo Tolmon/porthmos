@@ -42,7 +42,15 @@ fn open_search(harness: &mut Harness) {
 fn hit(path: &str) -> Entry {
     let path = VfsPath::new(path);
     let name = path.file_name().unwrap().to_string_lossy().to_string();
-    Entry { name, path, ..Entry::default() }
+    {
+        let mut entry = porthmos_core::Entry::new(
+            porthmos_core::VfsPath::default(),
+            porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+        );
+        entry.path = path;
+        entry.name = name;
+        entry
+    }
 }
 
 fn search(harness: &mut Harness, text: &str) {
@@ -385,7 +393,15 @@ fn list_local_folder(harness: &mut Harness, folder: &str, names: &[&str]) {
     let folder = VfsPath::new(folder);
     let entries: Vec<Entry> = names
         .iter()
-        .map(|name| Entry { name: name.to_string(), path: folder.join(*name), ..Entry::default() })
+        .map(|name| {
+            let mut entry = porthmos_core::Entry::new(
+                porthmos_core::VfsPath::default(),
+                porthmos_core::Metadata::new(porthmos_core::FileKind::File, 0),
+            );
+            entry.path = folder.join(*name);
+            entry.name = name.to_string();
+            entry
+        })
         .collect();
     harness.feed(Event::Listed { location: Location::Local, path: folder, entries });
 }
@@ -637,7 +653,14 @@ fn the_search_view_builds_for_every_state_of_the_pane() {
     harness.feed(Event::PreviewReady { request_id, name: "a.txt".to_string(), result: Ok(text) });
     drop(harness.app.view_of(harness.main_id()));
     let request_id = current_search(&harness);
-    harness.feed(Event::SearchFound { request_id, entry: Entry { is_dir: true, ..hit("/data/sub") } });
+    harness.feed(Event::SearchFound {
+        request_id,
+        entry: {
+            let mut entry = hit("/data/sub");
+            entry.metadata.kind = porthmos_core::FileKind::Dir;
+            entry
+        },
+    });
     named(&mut harness, Named::ArrowDown);
     drop(harness.app.view_of(harness.main_id()));
     harness.feed(Event::PreviewReady { request_id, name: "a.txt".to_string(), result: Err("denied".into()) });
@@ -1000,7 +1023,7 @@ fn choose(harness: &mut Harness, rail: Rail) {
 
 #[test]
 fn leaving_search_cancels_it() {
-    for rail in [Rail::Files, Rail::Connections, Rail::Settings, Rail::Activity] {
+    for rail in [Rail::Files, Rail::Servers, Rail::Settings, Rail::Transfers] {
         let mut harness = Harness::new();
         open_search(&mut harness);
         search(&mut harness, "a");
