@@ -1,5 +1,5 @@
 use iced::Task;
-use porthmos_core::{Command, Envelope};
+use porthmos_core::{AuditStatus, Command, Envelope};
 use porthmos_feature_resources::{Listing, Owner, Refusal, ResourcesCommand};
 
 use super::view::owner;
@@ -76,4 +76,40 @@ fn every_owner_has_its_own_mark_and_word() {
     for (at, one) in all.iter().enumerate() {
         assert!(all.iter().skip(at + 1).all(|other| one.0 != other.0 && one.1 != other.1));
     }
+}
+
+fn record(seq: u64, action: &str, outcome: &str, server: &str) -> porthmos_core::AuditRecord {
+    serde_json::from_value(serde_json::json!({
+        "v": 2, "seq": seq, "time": "1970-01-01T00:00:00Z", "actor": "user", "action": action,
+        "outcome": outcome, "payload": { "connection": server, "summary": "s" }, "prev": "", "hash": "",
+    }))
+    .expect("a record")
+}
+
+#[test]
+fn the_history_keeps_what_was_started_on_the_chosen_server() {
+    let mut history = history::History::default();
+    // Newest first, as the engine reads the log.
+    let records = vec![
+        record(9, "plan.approve", "ok", "web"),
+        record(8, "delete", "declined", "web"),
+        record(7, "delete", "denied", "web"),
+        record(6, "delete", "requested", "web"),
+        record(5, "service", "failed", "web"),
+        record(4, "service", "ok", "db"),
+        record(2, "plan.apply", "ok", "web"),
+        record(1, "plan.approve", "ok", "web"),
+    ];
+    history.read(records, AuditStatus::Intact { records: 9 });
+    let seqs: Vec<u64> = history.of("web").map(|record| record.seq).collect();
+    // The approval of the run that never ended stays; the one its end answers does not.
+    assert_eq!(seqs, [9, 5, 2]);
+    assert!(!history.locked);
+
+    let sealed = serde_json::json!({
+        "v": 2, "seq": 1, "time": "1970-01-01T00:00:00Z", "actor": "user", "action": "delete",
+        "outcome": "ok", "payload": { "summary": "sealed" }, "prev": "", "hash": "",
+    });
+    history.read(vec![serde_json::from_value(sealed).unwrap()], AuditStatus::Intact { records: 1 });
+    assert!(history.locked);
 }

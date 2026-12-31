@@ -368,6 +368,12 @@ impl<'a> Inputs<'a> {
 features! { tunnels: Tunnels(tunnels::Tunnels), ca: Certificates(ca::Certificates), plans: Plans(plans::Plans), resources: Resources(resources::Resources) }
 
 impl Features {
+    pub fn change_audit_arrived(
+        &mut self, records: Vec<porthmos_core::AuditRecord>, status: porthmos_core::AuditStatus,
+    ) {
+        self.resources.history.read(records, status);
+    }
+
     pub fn plan_audit_arrived(&mut self, records: Vec<porthmos_core::AuditRecord>, status: porthmos_core::AuditStatus) {
         self.plans.audit_arrived(records, status);
     }

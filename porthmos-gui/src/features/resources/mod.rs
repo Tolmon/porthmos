@@ -13,6 +13,7 @@ use crate::icons::Icon;
 use crate::theme::Palette;
 use crate::view::text_fit::fit;
 
+pub mod history;
 pub mod view;
 
 const SHOW: &str = "show_resources";
@@ -55,6 +56,7 @@ pub struct Resources {
     pub(crate) problem: Option<String>,
     pub(crate) environment: Option<String>,
     pub(crate) host: Option<String>,
+    pub(crate) history: history::History,
 }
 
 /// Reads and checks a manifest folder.
@@ -157,6 +159,7 @@ impl FeatureView for Resources {
             }
             Message::Refresh => {
                 self.list(shell);
+                shell.send(Command::ReadChangeAudit);
                 if let Some(root) = self.root.clone() {
                     return Task::perform(async move { Some(read_manifest(root)) }, Message::Loaded);
                 }
@@ -196,6 +199,7 @@ impl FeatureView for Resources {
             self.read(shell);
             shell.show(RESOURCES_ID);
             self.list(shell);
+            shell.send(Command::ReadChangeAudit);
         }
         Task::none()
     }

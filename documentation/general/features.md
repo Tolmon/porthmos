@@ -237,7 +237,10 @@ not supported yet.
   Podman units) or unknown. Choose a checked-out manifest folder, an environment
   and the manifest's name for the server to see which apps are missing, stopped,
   on another image or no longer listed. The page only reads; ports, routes,
-  certificates, blueprints and a history of changes are not covered yet.
+  certificates and blueprints are not covered yet.
+  Below the containers it lists the changes Porthmos made on that server, read from the audit log
+  on this computer and matched by the connection's name. It does not list what you typed in a terminal,
+  changes made inside a container's own tab, or anything done by hand or from another computer.
 - **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
   blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent), or a TOML file of your own. Every
   command is shown before anything runs. You first allow the checks, then
