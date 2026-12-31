@@ -126,7 +126,11 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     let (tunnels, tunnel_warnings) = porthmos_feature_tunnels::TunnelsFeature::load(&paths)?;
     warnings.extend(tunnel_warnings.into_iter().map(|warning| warning.0));
     let authority = porthmos_feature_ca::CaFeature::new(&paths);
+    let secrets = porthmos_core::secrets::Secrets::native();
+    let clusters = porthmos_feature_kubernetes::KubernetesFeature::new(&paths.state_dir, secrets.clone());
     let (core, receiver) = Core::builder()
+        .secrets(secrets)
+        .feature(Box::new(clusters))
         .feature(Box::new(authority))
         .feature(Box::<porthmos_feature_plans::PlansFeature>::default())
         .feature(Box::<porthmos_feature_resources::ResourcesFeature>::default())

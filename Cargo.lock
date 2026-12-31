@@ -5200,6 +5200,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "porthmos-feature-kubernetes"
+version = "2026.5.0-dev.4"
+dependencies = [
+ "porthmos-connections",
+ "porthmos-exec",
+ "porthmos-kernel",
+ "porthmos-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "porthmos-feature-plans"
 version = "2026.5.0-dev.4"
 dependencies = [
@@ -5347,6 +5362,7 @@ dependencies = [
  "iced_runtime",
  "porthmos-core",
  "porthmos-feature-ca",
+ "porthmos-feature-kubernetes",
  "porthmos-feature-plans",
  "porthmos-feature-resources",
  "porthmos-feature-score",
@@ -5373,6 +5389,7 @@ dependencies = [
  "winresource",
  "x11-dl",
  "x11rb",
+ "zeroize",
 ]
 
 [[package]]
@@ -9619,6 +9636,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

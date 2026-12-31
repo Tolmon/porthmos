@@ -249,6 +249,14 @@ not supported yet.
   certificate needs root or sudo without a password; what cannot be read is
   shown as unknown, never as fine. Backups are not checked, and a firewall is
   not read.
+- **Kubernetes** — the Kubernetes page looks at a cluster you already run:
+  namespaces, workloads, events and a pod's last 500 log lines. It only reads.
+  Give it the cluster's kubeconfig; `kubectl` (or `k3s kubectl`) on the chosen
+  SSH server does the reading. The kubeconfig is kept encrypted on this computer
+  (in memory only without a system keyring) and sent to that server's `kubectl`
+  on standard input for each request, so the server's administrators can read
+  it. One that runs programs or reads files there is not used until you allow
+  it. The current context is used.
 - **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
   blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent), or a TOML file of your own. Every
   command is shown before anything runs. You first allow the checks, then

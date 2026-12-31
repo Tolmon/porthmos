@@ -22,6 +22,7 @@ impl App {
             plans: Default::default(),
             resources: Default::default(),
             score: Default::default(),
+            kubernetes: Default::default(),
         }
     }
 

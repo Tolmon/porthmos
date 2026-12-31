@@ -78,6 +78,7 @@ From Lucide (https://lucide.dev, ISC License, see LICENSE-LUCIDE.txt), drawn wit
 | rail/health.svg | activity |
 | rail/tunnels.svg | arrow-left-right |
 | rail/score.svg | shield-check |
+| rail/kubernetes.svg | drawn for Porthmos |
 | rail/settings.svg | sliders-horizontal |
 | rail/panelBottom.svg | panel-bottom |
 | rail/panelRight.svg | panel-right |

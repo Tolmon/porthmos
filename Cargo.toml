@@ -69,6 +69,7 @@ porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.1
 porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
 porthmos-manifest = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
 porthmos-ca = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
+porthmos-feature-kubernetes = { path = "porthmos-feature-kubernetes" }
 porthmos-feature-score = { path = "porthmos-feature-score" }
 porthmos-protocol = { path = "porthmos-protocol" }
 porthmos-broker = { path = "porthmos-broker" }
