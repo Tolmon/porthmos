@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 porthmos-exec.workspace = true
+porthmos-feature-score.workspace = true
 porthmos-kernel.workspace = true
 porthmos-manifest.workspace = true
 serde_json.workspace = true

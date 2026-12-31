@@ -10,6 +10,7 @@ use porthmos_kernel::FeatureId;
 
 pub use feature::ScoreFeature;
 pub use report::{Area, AreaReport, Finding, Job, Problem, Reason, Report, Schedule, Severity, State, Tool};
+pub use scan::{Certificate, Expiry, Inventory, Listener, Part, inventory};
 
 pub const ID: FeatureId = FeatureId("score");
 

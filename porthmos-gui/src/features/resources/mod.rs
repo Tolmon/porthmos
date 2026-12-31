@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use iced::Task;
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{Command, Envelope};
-use porthmos_feature_resources::{ID as RESOURCES_ID, Listing, Manifest, ResourcesCommand};
+use porthmos_feature_resources::{ID as RESOURCES_ID, Inspected, Listing, Manifest, ResourcesCommand};
 
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
 use crate::icons::Icon;
@@ -14,6 +14,7 @@ use crate::theme::Palette;
 use crate::view::text_fit::fit;
 
 pub mod history;
+mod network;
 pub mod view;
 
 const SHOW: &str = "show_resources";
@@ -51,6 +52,8 @@ pub struct Resources {
     run: u64,
     /// The answer to it; `None` while it is on the way.
     pub(crate) listing: Option<Listing>,
+    /// Ports and certificates of the same request, which arrive on their own.
+    inspected: Option<Inspected>,
     root: Option<PathBuf>,
     pub(crate) manifest: Option<Box<Manifest>>,
     pub(crate) problem: Option<String>,
@@ -96,9 +99,13 @@ impl Resources {
         };
         self.run += 1;
         self.listing = None;
+        self.inspected = None;
         self.asked = Some(connection.clone());
-        let command = ResourcesCommand::List { run: self.run, connection };
-        shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
+        let list = ResourcesCommand::List { run: self.run, connection: connection.clone() };
+        let inspect = ResourcesCommand::Inspect { run: self.run, connection };
+        for command in [list, inspect] {
+            shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
+        }
     }
 
     /// The answer for the chosen server, never one left over from another.
@@ -106,8 +113,14 @@ impl Resources {
         self.listing.as_ref().filter(|_| self.asked == self.connection)
     }
 
+    pub(crate) fn inspected(&self) -> Option<&Inspected> {
+        self.inspected.as_ref().filter(|_| self.asked == self.connection)
+    }
+
+    /// Either answer is still on the way.
     pub(crate) fn waiting(&self) -> bool {
-        self.listing.is_none() && self.asked.is_some() && self.asked == self.connection
+        let missing = self.listing.is_none() || self.inspected.is_none();
+        missing && self.asked.is_some() && self.asked == self.connection
     }
 
     fn loaded(&mut self, loaded: Loaded) {
@@ -146,6 +159,11 @@ impl FeatureView for Resources {
             && listing.run == self.run
         {
             self.listing = Some(listing.clone());
+        }
+        if let Some(inspected) = event.payload::<Inspected>()
+            && inspected.run == self.run
+        {
+            self.inspected = Some(inspected.clone());
         }
         Task::none()
     }

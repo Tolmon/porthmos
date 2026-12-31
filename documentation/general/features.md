@@ -236,8 +236,11 @@ not supported yet.
   labels), discovered, managed by someone else (Compose, Swarm, Kubernetes,
   Podman units) or unknown. Choose a checked-out manifest folder, an environment
   and the manifest's name for the server to see which apps are missing, stopped,
-  on another image or no longer listed. The page only reads; ports, routes,
-  certificates and blueprints are not covered yet.
+  on another image or no longer listed. It also lists the listening ports and
+  the certificates the Security score looks at. Their owner is unknown, except a
+  certificate in certbot's folder, which is managed by someone else. The page
+  only reads; routes and blueprints are not covered yet, and ports and
+  certificates are not compared with the manifest.
   Below the containers it lists the changes Porthmos made on that server, read from the audit log
   on this computer and matched by the connection's name. It does not list what you typed in a terminal,
   changes made inside a container's own tab, or anything done by hand or from another computer.
