@@ -1248,6 +1248,11 @@ gui:
     route_exists: "This host name already has a route."
     failed: "That did not work: %{why}"
   resources:
+    history: "Changes made by Porthmos"
+    history_scope: "From the audit log on this computer: plans, service, container and process actions, file changes and uploads, keys, certificate trust, snippets, and agent tool calls that can change a server. Entries are matched by the connection's name and are not tied to the containers above. Not included: what you type in a terminal, changes inside a container's own tab, and anything done by hand, by another program or from another computer. The Audit log page shows every entry."
+    history_loading: "Reading the audit log…"
+    history_empty: "The audit log has no change for this server."
+    history_more: "Showing the newest %{n} of %{total}. The Audit log page shows the latest entries of every kind."
     title: "Resources"
     intro: "What runs on a server and who installed it. This page only reads: it changes nothing on the server or in the manifest."
     server: "Server"

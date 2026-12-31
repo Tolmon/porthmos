@@ -90,6 +90,10 @@ pub(crate) enum Internal {
         records: Vec<porthmos_audit::Record>,
         status: AuditStatus,
     },
+    ChangeAuditRead {
+        records: Vec<porthmos_audit::Record>,
+        status: AuditStatus,
+    },
     PlanAuditRead {
         records: Vec<porthmos_audit::Record>,
         status: AuditStatus,
@@ -608,6 +612,7 @@ impl Engine {
             Command::VerifyAudit => self.verify_audit(),
             Command::ReadAudit => self.read_audit(),
             Command::ReadPlanAudit => self.read_plan_audit(),
+            Command::ReadChangeAudit => self.read_change_audit(),
             Command::SetCommandRules { rules } => self.set_command_rules(rules),
             Command::SetRedaction { redaction } => self.redaction = redaction,
             Command::SetAgentPolicies { policies } => self.agent_settings.policies = policies,
@@ -675,6 +680,7 @@ impl Engine {
             Internal::LocalDataSealed { problems } => self.local_data_sealed(problems),
             Internal::AuditVerified(status) => self.emit(Event::AuditVerified(status)),
             Internal::AuditRead { records, status } => self.emit(Event::AuditRead { records, status }),
+            Internal::ChangeAuditRead { records, status } => self.emit(Event::ChangeAudit { records, status }),
             Internal::PlanAuditRead { records, status } => self.emit(Event::PlanAudit { records, status }),
             // progress is frequent and changes nothing the other features look at
             Internal::Feature(envelope) if is_progress(&envelope) => {

@@ -15,6 +15,35 @@ use crate::{
 
 const AUDIT_SHOWN: usize = 1000;
 
+/// The owner's own actions that change a server. A snippet also leaves a `run_command` entry, so only its own counts.
+const OWNER_CHANGES: [&str; 17] = [
+    "container",
+    "create_folder",
+    "delete",
+    "delete_after_move",
+    "docker",
+    "install_key",
+    "plan.apply",
+    "plan.approve",
+    "plan.revert",
+    "process",
+    "remove_key",
+    "rename",
+    "service",
+    "set_permissions",
+    "snippet",
+    "ssh_ca.trust",
+    "upload",
+];
+
+fn can_change_server(record: &Record) -> bool {
+    match record.actor {
+        Actor::User => OWNER_CHANGES.contains(&record.action.as_str()),
+        Actor::Agent(_) => porthmos_broker::changes_server(&record.action),
+        _ => false,
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct OwnerTrail {
     log: Option<SealedAudit>,
@@ -107,6 +136,14 @@ impl Engine {
 
     pub(crate) fn read_audit(&self) {
         self.read_entries(AUDIT_SHOWN, |_| true, |records, status| Internal::AuditRead { records, status });
+    }
+
+    /// The whole log, so that reads cannot push an old change out of its history.
+    pub(crate) fn read_change_audit(&self) {
+        self.read_entries(usize::MAX, can_change_server, |records, status| Internal::ChangeAuditRead {
+            records,
+            status,
+        });
     }
 
     /// The whole log, so that agent calls cannot push an old plan out of its history.

@@ -301,6 +301,8 @@ pub enum Command {
     ReadAudit,
     /// Every audit entry of a plan, however far back; answered by `Event::PlanAudit`.
     ReadPlanAudit,
+    /// Every audit entry of an action that can change a server; answered by `Event::ChangeAudit`.
+    ReadChangeAudit,
     SetAgentPolicies {
         policies: crate::AgentPolicies,
     },

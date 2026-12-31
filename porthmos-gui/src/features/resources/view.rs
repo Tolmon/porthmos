@@ -4,17 +4,22 @@ use iced::widget::text::Wrapping;
 use iced::widget::{Column, column, container, pick_list, row};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::{self, label as tr};
+use porthmos_core::{AuditRecord, AuditStatus};
 use porthmos_feature_resources::{Container, Difference, Owner, Refusal, compare};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
 use super::{Message, Resources};
 use crate::theme::Palette;
+use crate::view::audit;
 use crate::view::button::{Look, text_button};
 use crate::view::text_fit::fit;
 use crate::view::{bold_label, empty_state_with, filled, label, scroll, wrapped_label};
 
 const NAME_CELLS: usize = 60;
 const IMAGE_CELLS: usize = 80;
+/// The most changes listed, and the widest what one did may be.
+const CHANGES: usize = 100;
+const CHANGE_CELLS: usize = 200;
 /// How the owner and the container share a row.
 const OWNER_PORTION: u16 = 2;
 const WHAT_PORTION: u16 = 3;
@@ -157,6 +162,60 @@ fn drift<'a>(resources: &'a Resources, found: &[Container], palette: &Palette) -
     page.push(wrapped_label(word("compared"), palette.fg_dim)).into()
 }
 
+fn change<'a>(record: &AuditRecord, palette: &Palette) -> Element<'a, Message> {
+    let [when, who, _, action] = audit::columns(record);
+    // A plan's approval is only kept when the log has no end for it.
+    let (result, color) = if record.action == "plan.approve" {
+        (i18n::text("gui.plans.no_result"), palette.warn)
+    } else {
+        (audit::outcome_text(record.outcome), audit::outcome_color(record.outcome, palette))
+    };
+    let head = row![
+        bold_label(action, palette.fg_bright).wrapping(Wrapping::WordOrGlyph).width(Length::Fill),
+        label(result, color),
+    ]
+    .spacing(SM);
+    let did = fit(&audit::summary_text(record), CHANGE_CELLS);
+    let body = column![
+        head,
+        wrapped_label(did, palette.fg).wrapping(Wrapping::WordOrGlyph),
+        wrapped_label(format!("{when} \u{b7} {who}"), palette.fg_dim),
+    ]
+    .spacing(XS);
+    ruled(column![body], palette)
+}
+
+/// What this computer's audit log says was changed on the chosen server.
+fn changes<'a>(resources: &Resources, palette: &Palette) -> Element<'a, Message> {
+    let history = &resources.history;
+    let mut list =
+        column![bold_label(word("history"), palette.fg_bright), wrapped_label(word("history_scope"), palette.fg_dim),]
+            .spacing(SM);
+    let Some(status) = &history.status else {
+        return list.push(wrapped_label(word("history_loading"), palette.fg_dim)).into();
+    };
+    if !matches!(status, AuditStatus::Intact { .. }) {
+        list = list.push(wrapped_label(audit::status_text(status), audit::status_color(status, palette)));
+    }
+    if history.locked {
+        return list.push(wrapped_label(i18n::text("local_data.sealed_entry"), palette.warn)).into();
+    }
+    let server = resources.connection.as_deref().unwrap_or_default();
+    let total = history.of(server).count();
+    if total == 0 && *status != AuditStatus::Unavailable {
+        list = list.push(wrapped_label(word("history_empty"), palette.fg_dim));
+    }
+    for record in history.of(server).take(CHANGES) {
+        list = list.push(change(record, palette));
+    }
+    if total > CHANGES {
+        let values = [("n", CHANGES.to_string()), ("total", total.to_string())];
+        let values: Vec<(&str, &str)> = values.iter().map(|(key, value)| (*key, value.as_str())).collect();
+        list = list.push(wrapped_label(words("history_more", &values), palette.fg_dim));
+    }
+    list.into()
+}
+
 pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, Message> {
     if resources.connections.is_empty() {
         return empty_state_with(word("connect_first"), tr("Show connections"), Message::Connections, palette);
@@ -188,6 +247,8 @@ pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, M
             page = page.push(list);
         }
     }
+    // The log is this computer's own: it is shown whether or not the server answered.
+    page = page.push(changes(resources, palette));
     scroll_page(page, palette)
 }
 

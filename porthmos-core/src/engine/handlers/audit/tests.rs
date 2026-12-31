@@ -196,3 +196,18 @@ async fn the_plan_history_reads_every_plan_entry_however_many_followed() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].payload["summary"], "plan=1 version=1 blueprint=caddy");
 }
+
+#[test]
+fn only_actions_that_can_change_a_server_count_as_changes() {
+    let record = |actor: Actor, action: &str| {
+        let entry = Entry::new(actor, action, Outcome::Ok);
+        porthmos_audit::seal(entry, 1, chrono::DateTime::UNIX_EPOCH, "").unwrap()
+    };
+    let agent = || Actor::Agent("helper".into());
+    assert!(super::can_change_server(&record(Actor::User, "service")));
+    assert!(super::can_change_server(&record(agent(), "run_command")));
+    // A snippet's second entry, a model turn and a read.
+    assert!(!super::can_change_server(&record(Actor::User, "run_command")));
+    assert!(!super::can_change_server(&record(agent(), "model_turn")));
+    assert!(!super::can_change_server(&record(agent(), "read_file")));
+}

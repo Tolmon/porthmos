@@ -1267,6 +1267,7 @@ impl App {
             Event::LocalDataUnreadable(unreadable) => self.local_data_unreadable = unreadable,
             Event::AuditVerified(_) => {}
             Event::AuditRead { records, status } => self.audit_arrived(records, status),
+            Event::ChangeAudit { records, status } => self.features.change_audit_arrived(records, status),
             Event::PlanAudit { records, status } => self.features.plan_audit_arrived(records, status),
             Event::KeyringWaiting { waiting } => self.keyring_waiting = waiting,
             Event::SaveChoice { save } => self.save_choice = save,
@@ -3325,7 +3326,6 @@ pub use columns::Column;
 mod lock;
 mod plugged;
 pub use audit::AuditSide;
-#[cfg(test)]
 pub(crate) use audit::AuditState;
 pub(crate) use audit::field as audit_field;
 pub use lock::LockState;

@@ -253,6 +253,11 @@ pub enum Event {
         records: Vec<AuditRecord>,
         status: AuditStatus,
     },
+    /// The audit entries of actions that can change a server, newest first.
+    ChangeAudit {
+        records: Vec<AuditRecord>,
+        status: AuditStatus,
+    },
     /// The audit entries of plans, newest first.
     PlanAudit {
         records: Vec<AuditRecord>,
