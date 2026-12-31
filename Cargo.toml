@@ -52,23 +52,23 @@ alacritty_terminal = "=0.26.0"
 portable-pty = "0.9"
 porthmos-vfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.4.0" }
 porthmos-lfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.4.0" }
-porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.14.0" }
+porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.15.0" }
 porthmos-tls = { path = "porthmos-tls" }
 porthmos-term = { git = "https://github.com/Tolmon/porthmos-term", tag = "v0.1.0" }
 porthmos-ui = { git = "https://github.com/Tolmon/porthmos-ui", tag = "v0.2.0" }
-porthmos-monitor = { git = "https://github.com/Tolmon/porthmos-monitor", tag = "v0.7.0" }
+porthmos-monitor = { git = "https://github.com/Tolmon/porthmos-monitor", tag = "v0.8.0" }
 porthmos-highlight = { path = "porthmos-highlight" }
-porthmos-keys = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.14.0" }
-porthmos-tunnel = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.14.0" }
+porthmos-keys = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.15.0" }
+porthmos-tunnel = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.15.0" }
 porthmos-update = { git = "https://github.com/Tolmon/porthmos-update", tag = "v0.3.1" }
-porthmos-audit = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
-porthmos-redact = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
-porthmos-ops = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
-porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
-porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
-porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
-porthmos-manifest = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
-porthmos-ca = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.13.0" }
+porthmos-audit = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
+porthmos-redact = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
+porthmos-ops = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
+porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
+porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
+porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
+porthmos-manifest = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
+porthmos-ca = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.14.0" }
 porthmos-feature-score = { path = "porthmos-feature-score" }
 porthmos-protocol = { path = "porthmos-protocol" }
 porthmos-broker = { path = "porthmos-broker" }
