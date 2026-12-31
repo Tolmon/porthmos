@@ -129,6 +129,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     let (core, receiver) = Core::builder()
         .feature(Box::new(authority))
         .feature(Box::<porthmos_feature_plans::PlansFeature>::default())
+        .feature(Box::<porthmos_feature_resources::ResourcesFeature>::default())
         .feature(Box::new(tunnels))
         .feature(Box::new(porthmos_feature_terminal::TerminalFeature))
         .paths(paths)

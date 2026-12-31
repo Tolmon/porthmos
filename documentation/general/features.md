@@ -231,6 +231,13 @@ not supported yet.
 - **SSH keys** — generate Ed25519 or RSA keys, import OpenSSH and PuTTY `.ppk`
   keys, install a public key on a server, choose the key a connection uses, and
   view or remove the keys a server accepts.
+- **Resources** — the Resources page lists the Docker containers of a connected
+  server and who owns each: installed by Porthmos (said by its `io.porthmos.*`
+  labels), discovered, managed by someone else (Compose, Swarm, Kubernetes,
+  Podman units) or unknown. Choose a checked-out manifest folder, an environment
+  and the manifest's name for the server to see which apps are missing, stopped,
+  on another image or no longer listed. The page only reads; ports, routes,
+  certificates, blueprints and a history of changes are not covered yet.
 - **Plans** — the Plans page changes a connected Debian or Ubuntu server from a
   blueprint: one of the built-in ones (Docker host, Caddy, k3s server, k3s agent), or a TOML file of your own. Every
   command is shown before anything runs. You first allow the checks, then

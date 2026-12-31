@@ -15,7 +15,12 @@ use crate::{
 
 impl App {
     pub(in crate::app) fn plugged() -> Features {
-        Features { tunnels: Default::default(), ca: Default::default(), plans: Default::default() }
+        Features {
+            tunnels: Default::default(),
+            ca: Default::default(),
+            plans: Default::default(),
+            resources: Default::default(),
+        }
     }
 
     pub(in crate::app) fn feature_message(&mut self, message: FeatureMessage) {

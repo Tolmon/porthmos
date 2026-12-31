@@ -1,0 +1,204 @@
+//! The desktop half of resources: what runs on a server, who owns it and how it differs from a manifest.
+//! Nothing here changes a server or the manifest.
+
+use std::path::PathBuf;
+
+use iced::Task;
+use porthmos_core::i18n::{self, label as tr};
+use porthmos_core::{Command, Envelope};
+use porthmos_feature_resources::{ID as RESOURCES_ID, Listing, Manifest, ResourcesCommand};
+
+use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
+use crate::icons::Icon;
+use crate::theme::Palette;
+use crate::view::text_fit::fit;
+
+pub mod view;
+
+const SHOW: &str = "show_resources";
+/// The most manifest problems listed, and the widest each may be.
+const PROBLEMS: usize = 10;
+const PROBLEM_CELLS: usize = 200;
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Connection(String),
+    Refresh,
+    /// Go and connect to a server.
+    Connections,
+    /// Choose the folder of a checked-out manifest repository.
+    Browse,
+    /// What the folder holds; `None` when the dialog was closed.
+    Loaded(Option<Loaded>),
+    Environment(String),
+    /// The name the manifest gives the shown server.
+    Host(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    root: PathBuf,
+    result: Result<Box<Manifest>, String>,
+}
+
+#[derive(Default)]
+pub struct Resources {
+    pub(crate) connections: Vec<String>,
+    pub(crate) connection: Option<String>,
+    /// The server the latest request was for.
+    asked: Option<String>,
+    run: u64,
+    /// The answer to it; `None` while it is on the way.
+    pub(crate) listing: Option<Listing>,
+    root: Option<PathBuf>,
+    pub(crate) manifest: Option<Box<Manifest>>,
+    pub(crate) problem: Option<String>,
+    pub(crate) environment: Option<String>,
+    pub(crate) host: Option<String>,
+}
+
+/// Reads and checks a manifest folder.
+pub fn read_manifest(root: PathBuf) -> Loaded {
+    let result = porthmos_feature_resources::load(&root).map(Box::new).map_err(|errors| {
+        let lines = errors.iter().take(PROBLEMS).map(|error| fit(&error.to_string(), PROBLEM_CELLS));
+        lines.collect::<Vec<_>>().join("\n")
+    });
+    Loaded { root, result }
+}
+
+async fn pick() -> Option<Loaded> {
+    let folder = rfd::AsyncFileDialog::new().pick_folder().await?;
+    Some(read_manifest(folder.path().to_path_buf()))
+}
+
+impl Resources {
+    /// Keeps the choice of server valid: the open ones, starting from the active tab.
+    fn read(&mut self, shell: &Shell<'_, ()>) {
+        self.connections = shell.open.clone();
+        if self.connection.as_ref().is_none_or(|name| !self.connections.contains(name)) {
+            self.choose(shell.active.clone().or_else(|| self.connections.first().cloned()));
+        }
+    }
+
+    /// The manifest's name for a server belongs to the server it was chosen for.
+    fn choose(&mut self, connection: Option<String>) {
+        if self.connection != connection {
+            self.connection = connection;
+            self.host = self.manifest.as_ref().filter(|m| m.hosts.len() == 1).map(|m| m.hosts[0].clone());
+        }
+    }
+
+    fn list(&mut self, shell: &mut Shell<'_, ()>) {
+        let Some(connection) = self.connection.clone() else {
+            return;
+        };
+        self.run += 1;
+        self.listing = None;
+        self.asked = Some(connection.clone());
+        let command = ResourcesCommand::List { run: self.run, connection };
+        shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
+    }
+
+    /// The answer for the chosen server, never one left over from another.
+    pub(crate) fn current(&self) -> Option<&Listing> {
+        self.listing.as_ref().filter(|_| self.asked == self.connection)
+    }
+
+    pub(crate) fn waiting(&self) -> bool {
+        self.listing.is_none() && self.asked.is_some() && self.asked == self.connection
+    }
+
+    fn loaded(&mut self, loaded: Loaded) {
+        self.root = Some(loaded.root);
+        match loaded.result {
+            Ok(manifest) => {
+                let keep = |chosen: &mut Option<String>, offered: Vec<&String>| {
+                    if chosen.as_ref().is_none_or(|name| !offered.contains(&name)) {
+                        // Only a single choice is made for the person.
+                        *chosen = (offered.len() == 1).then(|| offered[0].clone());
+                    }
+                };
+                keep(&mut self.environment, manifest.environments.keys().collect());
+                keep(&mut self.host, manifest.hosts.iter().collect());
+                self.manifest = Some(manifest);
+                self.problem = None;
+            }
+            // An old copy must not pass for what the folder says now.
+            Err(problem) => {
+                self.manifest = None;
+                self.problem = Some(problem);
+            }
+        }
+    }
+}
+
+impl FeatureView for Resources {
+    type Message = Message;
+    type Modal = ();
+
+    const ID: FeatureId = RESOURCES_ID;
+
+    fn event(&mut self, shell: &mut Shell<'_, ()>, event: &Envelope) -> Task<Message> {
+        self.read(shell);
+        if let Some(listing) = event.payload::<Listing>()
+            && listing.run == self.run
+        {
+            self.listing = Some(listing.clone());
+        }
+        Task::none()
+    }
+
+    fn update(&mut self, shell: &mut Shell<'_, ()>, message: Message) -> Task<Message> {
+        self.read(shell);
+        match message {
+            Message::Connection(name) => {
+                self.choose(Some(name));
+                self.list(shell);
+            }
+            Message::Refresh => {
+                self.list(shell);
+                if let Some(root) = self.root.clone() {
+                    return Task::perform(async move { Some(read_manifest(root)) }, Message::Loaded);
+                }
+            }
+            Message::Connections => shell.show_connections(),
+            Message::Browse => return Task::perform(pick(), Message::Loaded),
+            Message::Loaded(Some(loaded)) => self.loaded(loaded),
+            Message::Loaded(None) => {}
+            Message::Environment(name) => self.environment = Some(name),
+            Message::Host(name) => self.host = Some(name),
+        }
+        Task::none()
+    }
+
+    fn rail_entry(&self) -> Option<RailEntry> {
+        let title = i18n::text("gui.resources.title");
+        Some(RailEntry { group: RailGroup::Server, priority: 35, title, action: SHOW })
+    }
+
+    fn page<'a>(&'a self, palette: &'a Palette, _width: f32) -> Option<Page<'a, Message>> {
+        Some(Page {
+            icon: Icon::Manifest,
+            title: i18n::text("gui.resources.title"),
+            summary: view::summary(self),
+            controls: view::controls(self, palette),
+            body: view::body(self, palette),
+        })
+    }
+
+    fn actions() -> &'static [FeatureAction] {
+        &[FeatureAction { name: SHOW, title: || tr("Show resources") }]
+    }
+
+    fn run_action(&mut self, shell: &mut Shell<'_, ()>, name: &'static str) -> Task<Message> {
+        if name == SHOW {
+            self.read(shell);
+            shell.show(RESOURCES_ID);
+            self.list(shell);
+        }
+        Task::none()
+    }
+}
+
+#[cfg(test)]
+mod tests;

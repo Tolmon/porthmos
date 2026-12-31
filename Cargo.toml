@@ -88,6 +88,7 @@ porthmos-server-tools = { path = "porthmos-server-tools" }
 porthmos-storage = { path = "porthmos-storage" }
 porthmos-feature-ca = { path = "porthmos-feature-ca" }
 porthmos-feature-plans = { path = "porthmos-feature-plans" }
+porthmos-feature-resources = { path = "porthmos-feature-resources" }
 porthmos-feature-tunnels = { path = "porthmos-feature-tunnels" }
 porthmos-feature-terminal = { path = "porthmos-feature-terminal" }
 porthmos-feature-settings = { path = "porthmos-feature-settings" }

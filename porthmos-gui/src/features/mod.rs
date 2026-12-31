@@ -13,6 +13,7 @@ use crate::theme::Palette;
 
 pub mod ca;
 pub mod plans;
+pub mod resources;
 pub mod terminal;
 pub mod tunnels;
 
@@ -364,7 +365,7 @@ impl<'a> Inputs<'a> {
     }
 }
 
-features! { tunnels: Tunnels(tunnels::Tunnels), ca: Certificates(ca::Certificates), plans: Plans(plans::Plans) }
+features! { tunnels: Tunnels(tunnels::Tunnels), ca: Certificates(ca::Certificates), plans: Plans(plans::Plans), resources: Resources(resources::Resources) }
 
 impl Features {
     pub fn plan_audit_arrived(&mut self, records: Vec<porthmos_core::AuditRecord>, status: porthmos_core::AuditStatus) {
