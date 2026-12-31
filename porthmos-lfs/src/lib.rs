@@ -9,7 +9,7 @@
 //! let fs = LocalFs::new(std::env::temp_dir());
 //! let home = fs.home().await?;
 //! for entry in fs.list(&home).await? {
-//!     println!("{} {}", entry.name, entry.size);
+//!     println!("{} {}", entry.name, entry.metadata.size);
 //! }
 //! # Ok(())
 //! # }
@@ -34,14 +34,14 @@ use std::{
     io::SeekFrom,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
-    time::{Duration, UNIX_EPOCH},
+    time::SystemTime,
 };
 
 #[cfg(windows)]
 use porthmos_vfs::walk_search;
 use porthmos_vfs::{
-    DirItem, Entry, FileKind, FileSystem, Metadata, NameRules, ProtocolError, Reader, SearchEvent, SearchQuery,
-    SearchSender, VfsPath, Writer, async_trait,
+    Entry, FileKind, FileSystem, Metadata, NameRules, ProtocolError, Reader, SearchEvent, SearchQuery, SearchSender,
+    VfsPath, Writer, async_trait,
 };
 use tokio::io::AsyncSeekExt;
 
@@ -82,16 +82,10 @@ fn metadata_from(metadata: &fs::Metadata) -> Metadata {
     } else {
         FileKind::File
     };
-    Metadata {
-        size: metadata.len(),
-        modified: metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|elapsed| elapsed.as_secs()),
-        kind,
-        permissions: attributes::permissions_of(metadata),
-    }
+    let mut converted = Metadata::new(kind, metadata.len());
+    converted.modified = metadata.modified().ok();
+    converted.permissions = attributes::permissions_of(metadata);
+    converted
 }
 
 #[cfg(unix)]
@@ -127,15 +121,9 @@ impl FileSystem for LocalFs {
         self.name_rules
     }
 
-    async fn set_modified(&self, path: &VfsPath, seconds: u64) -> Result<(), ProtocolError> {
+    async fn set_modified(&self, path: &VfsPath, modified: SystemTime) -> Result<(), ProtocolError> {
         let path = mapped(path)?;
-        blocking(move || {
-            let moment = UNIX_EPOCH.checked_add(Duration::from_secs(seconds)).ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidInput, format!("the modification time {seconds} is out of range"))
-            })?;
-            open_for_times(&path)?.set_modified(moment)
-        })
-        .await
+        blocking(move || open_for_times(&path)?.set_modified(modified)).await
     }
 
     fn can_set_modified(&self) -> bool {
@@ -171,10 +159,10 @@ impl FileSystem for LocalFs {
         blocking(move || space::free_space(&dir).map(Some)).await
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<DirItem>, ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<Entry>, ProtocolError> {
         #[cfg(windows)]
         if roots::lists_drives(dir) {
-            return Ok(roots::items_for(&roots::present_drives()));
+            return Ok(roots::entries_for(&roots::present_drives()));
         }
         let dir = mapped(dir)?;
         blocking(move || {
@@ -182,11 +170,7 @@ impl FileSystem for LocalFs {
             for dir_entry in fs::read_dir(&dir)? {
                 let dir_entry = dir_entry?;
                 let metadata = fs::symlink_metadata(dir_entry.path())?;
-                items.push(DirItem {
-                    name: dir_entry.file_name().to_string_lossy().into_owned(),
-                    path: from_os_path(&dir_entry.path()),
-                    metadata: metadata_from(&metadata),
-                });
+                items.push(Entry::new(from_os_path(&dir_entry.path()), metadata_from(&metadata)));
             }
             Ok(items)
         })
@@ -277,29 +261,19 @@ pub fn list(path: &Path) -> io::Result<Vec<Entry>> {
     for dir_entry in fs::read_dir(path)? {
         let dir_entry = dir_entry?;
         let metadata = dir_entry.metadata()?;
-        let name = dir_entry.file_name().to_string_lossy().into_owned();
         let link_target = metadata.file_type().is_symlink().then(|| {
             fs::read_link(dir_entry.path()).map(|target| target.to_string_lossy().into_owned()).unwrap_or_default()
         });
 
         let attributes = resolver.of(&metadata);
 
-        entries.push(Entry {
-            name,
-            path: from_os_path(&dir_entry.path()),
-            is_dir: metadata.is_dir(),
-            size: metadata.len(),
-            permissions: attributes.permissions,
-            modified: metadata
-                .modified()
-                .ok()
-                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|elapsed| elapsed.as_secs()),
-            owner: attributes.owner,
-            group: attributes.group,
-            hidden: attributes.hidden,
-            link_target,
-        });
+        let mut entry = Entry::new(from_os_path(&dir_entry.path()), metadata_from(&metadata));
+        entry.metadata.permissions = attributes.permissions;
+        entry.owner = attributes.owner;
+        entry.group = attributes.group;
+        entry.hidden = attributes.hidden;
+        entry.link_target = link_target;
+        entries.push(entry);
     }
 
     Ok(entries)

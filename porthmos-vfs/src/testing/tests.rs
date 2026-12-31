@@ -1,5 +1,7 @@
 use crate::VfsPath;
 
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
@@ -86,7 +88,7 @@ async fn list_resolves_symlinked_directories_as_directories() {
     let fs = FakeFs::new();
     fs.dir("/root/real").symlink("/root/alias", "/root/real");
     let entries = fs.list(&VfsPath::new("/root")).await.unwrap();
-    assert!(entries.iter().all(|entry| entry.is_dir));
+    assert!(entries.iter().all(|entry| entry.is_dir()));
 }
 
 #[tokio::test]
@@ -110,8 +112,9 @@ async fn list_reports_the_modified_time_set_on_a_file_and_none_for_unknown() {
     let mut entries = fs.list(&VfsPath::new("/root")).await.unwrap();
     entries.sort_by(|a, b| a.name.cmp(&b.name));
 
-    let times: Vec<(&str, Option<u64>)> = entries.iter().map(|e| (e.name.as_str(), e.modified)).collect();
-    assert_eq!(times, vec![("dated.txt", Some(1_700_000_000)), ("sub", None), ("undated.txt", None)]);
+    let times: Vec<(&str, Option<SystemTime>)> =
+        entries.iter().map(|e| (e.name.as_str(), e.metadata.modified)).collect();
+    assert_eq!(times, vec![("dated.txt", Some(at(1_700_000_000))), ("sub", None), ("undated.txt", None)]);
 }
 
 #[tokio::test]
@@ -123,7 +126,7 @@ async fn a_search_result_carries_the_modified_time_of_the_listing() {
 
     let Ok(SearchEvent::Found(entry)) = rx.try_recv() else { panic!("no match found") };
 
-    assert_eq!(entry.modified, Some(1_700_000_000));
+    assert_eq!(entry.metadata.modified, Some(at(1_700_000_000)));
 }
 
 #[tokio::test]
@@ -164,7 +167,7 @@ impl FileSystem for OnlyWrites {
         self.0.list(dir).await
     }
 
-    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<crate::DirItem>, crate::ProtocolError> {
+    async fn read_dir(&self, dir: &VfsPath) -> Result<Vec<crate::Entry>, crate::ProtocolError> {
         self.0.read_dir(dir).await
     }
 
@@ -225,9 +228,9 @@ async fn set_modified_changes_the_time_stat_reports() {
     let fs = FakeFs::new();
     fs.file("/home/user/a", b"x", Some(10));
 
-    fs.set_modified(&VfsPath::new("/home/user/a"), 99).await.unwrap();
+    fs.set_modified(&VfsPath::new("/home/user/a"), at(99)).await.unwrap();
 
-    assert_eq!(fs.stat(&VfsPath::new("/home/user/a")).await.unwrap().modified, Some(99));
+    assert_eq!(fs.stat(&VfsPath::new("/home/user/a")).await.unwrap().modified, Some(at(99)));
     assert_eq!(fs.modified_of("/home/user/a"), Some(99));
 }
 
@@ -235,7 +238,7 @@ async fn set_modified_changes_the_time_stat_reports() {
 async fn set_modified_on_a_missing_file_is_not_found() {
     let fs = FakeFs::new();
 
-    let error = fs.set_modified(&VfsPath::new("/home/user/missing"), 5).await.unwrap_err();
+    let error = fs.set_modified(&VfsPath::new("/home/user/missing"), at(5)).await.unwrap_err();
 
     assert_eq!(error.kind(), ErrorKind::NotFound);
 }
@@ -245,7 +248,7 @@ async fn a_fake_without_time_support_refuses_and_says_so() {
     let fs = FakeFs::new().with_time_support(false);
     fs.file("/home/user/a", b"x", Some(10));
 
-    let error = fs.set_modified(&VfsPath::new("/home/user/a"), 5).await.unwrap_err();
+    let error = fs.set_modified(&VfsPath::new("/home/user/a"), at(5)).await.unwrap_err();
 
     assert!(!fs.can_set_modified());
     assert_eq!(error.kind(), ErrorKind::Unsupported);
@@ -257,8 +260,8 @@ fn a_fake_supports_times_by_default_with_a_two_second_resolution() {
     let fs = FakeFs::new();
 
     assert!(fs.can_set_modified());
-    assert_eq!(fs.time_resolution(), 2);
-    assert_eq!(FakeFs::new().with_time_resolution(60).time_resolution(), 60);
+    assert_eq!(fs.time_resolution(), Duration::from_secs(2));
+    assert_eq!(FakeFs::new().with_time_resolution(60).time_resolution(), Duration::from_secs(60));
 }
 
 #[tokio::test]
@@ -270,7 +273,7 @@ async fn a_filesystem_has_no_server_info_by_default() {
             Ok(Vec::new())
         }
 
-        async fn read_dir(&self, _: &VfsPath) -> Result<Vec<crate::DirItem>, crate::ProtocolError> {
+        async fn read_dir(&self, _: &VfsPath) -> Result<Vec<crate::Entry>, crate::ProtocolError> {
             Ok(Vec::new())
         }
 
@@ -417,11 +420,11 @@ impl FileSystem for Bare {
     async fn list(&self, _dir: &VfsPath) -> Result<Vec<crate::Entry>, crate::ProtocolError> {
         Ok(Vec::new())
     }
-    async fn read_dir(&self, _dir: &VfsPath) -> Result<Vec<crate::DirItem>, crate::ProtocolError> {
+    async fn read_dir(&self, _dir: &VfsPath) -> Result<Vec<crate::Entry>, crate::ProtocolError> {
         Ok(Vec::new())
     }
     async fn stat(&self, _path: &VfsPath) -> Result<crate::Metadata, crate::ProtocolError> {
-        Ok(crate::Metadata { kind: FileKind::Dir, size: 0, modified: None, permissions: None })
+        Ok(crate::Metadata::new(FileKind::Dir, 0))
     }
     async fn create_dir(&self, _path: &VfsPath) -> Result<(), crate::ProtocolError> {
         Ok(())
@@ -789,4 +792,8 @@ async fn ending_the_incoming_side_closes_the_receiver_without_marking_the_listen
 
     assert!(listener.incoming.recv().await.is_none());
     assert!(!remote.closed());
+}
+
+fn at(seconds: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(seconds)
 }

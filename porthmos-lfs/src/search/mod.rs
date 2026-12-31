@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use porthmos_vfs::{Entry, FileKind, Glob, SearchEvent, SearchSender};
+use porthmos_vfs::{Entry, Glob, SearchEvent, SearchSender};
 
 use crate::{explain, from_os_path, metadata_from};
 
@@ -56,16 +56,7 @@ pub(crate) fn search_tree(
             if glob.matches(&name) {
                 let path = entry.path();
                 if let Ok(raw) = fs::symlink_metadata(&path) {
-                    let metadata = metadata_from(&raw);
-                    let found_entry = Entry {
-                        name: name.into_owned(),
-                        path: from_os_path(&path),
-                        is_dir: metadata.kind == FileKind::Dir,
-                        size: metadata.size,
-                        permissions: None,
-                        modified: metadata.modified,
-                        ..Default::default()
-                    };
+                    let found_entry = Entry::new(from_os_path(&path), metadata_from(&raw));
                     if tx.send(SearchEvent::Found(found_entry)).is_err() {
                         return;
                     }
