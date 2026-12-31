@@ -1,6 +1,7 @@
 //! Where the shell hands work to the features plugged into it, and applies what they ask for.
 
 use iced::Task;
+use iced::widget::operation::{self, RelativeOffset};
 use porthmos_core::{Envelope, FeatureId};
 
 use super::{App, Message};
@@ -57,10 +58,20 @@ impl App {
 
     /// True when the dialog in front is a feature's and its feature refuses to accept it as it stands.
     pub(in crate::app) fn feature_modal_refused(&mut self) -> bool {
-        match self.modals.front_mut() {
+        let refused = match self.modals.front_mut() {
             Some(Modal::Feature(modal)) => self.features.modal_refuses(modal),
             _ => false,
+        };
+        // A certificate form ends with the reason, which a low window has scrolled out of sight. Other forms put
+        // theirs under the field.
+        if refused && matches!(self.modals.front_mut(), Some(Modal::Feature(FeatureModal::Certificates(_)))) {
+            self.feature_tasks.push(operation::snap_to(App::feature_dialog_id(), RelativeOffset::END));
         }
+        refused
+    }
+
+    pub(crate) fn feature_dialog_id() -> iced::widget::Id {
+        iced::widget::Id::new("feature-dialog")
     }
 
     /// The work features started since the last call, to batch into the task `update` returns.

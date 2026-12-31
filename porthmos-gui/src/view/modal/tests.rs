@@ -142,3 +142,43 @@ fn the_snippet_dialogs_keep_their_top_while_they_grow() {
     assert_eq!(super::vertical_place(Some(&form)), iced::alignment::Vertical::Top);
     assert_eq!(super::vertical_place(None), iced::alignment::Vertical::Center);
 }
+
+/// Where each text of the dialog is drawn.
+#[derive(Default)]
+struct Texts(Vec<(String, iced::Rectangle)>);
+
+impl iced::advanced::widget::Operation for Texts {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
+        self.0.push((text.to_string(), bounds));
+    }
+}
+
+#[tokio::test]
+async fn a_form_taller_than_the_window_leaves_its_buttons_on_screen() {
+    use iced::advanced::renderer::Headless;
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    use crate::features::{FeatureMessage, ca};
+
+    let mut renderer =
+        <iced::Renderer as Headless>::new(porthmos_ui::SANS, iced::Pixels(13.0), Some("tiny-skia")).await.unwrap();
+    // The accept button's word in a window of this height.
+    let mut accept = |height: f32| {
+        let window = iced::Size::new(640.0, height);
+        let mut harness = Harness::new();
+        harness.resize(window);
+        harness.press(Message::Feature(FeatureMessage::Certificates(ca::Message::Open(ca::form::Kind::Create))));
+        let dialog = overlay(&harness.app).expect("the dialog is open");
+        let mut ui = UserInterface::build(dialog, window, Cache::new(), &mut renderer);
+        let mut texts = Texts::default();
+        ui.operate(&renderer, &mut texts);
+        texts.0.iter().find(|(text, _)| text == "Create").expect("drawn").1
+    };
+    let (roomy, low) = (accept(700.0), accept(220.0));
+    assert_eq!(low.height, roomy.height, "the button's word is squeezed");
+    assert!(low.y + low.height <= 220.0 - crate::view::spacing::LG, "{low:?}");
+}

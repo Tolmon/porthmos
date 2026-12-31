@@ -178,7 +178,8 @@ impl FeatureView for Resources {
 
     fn page<'a>(&'a self, palette: &'a Palette, _width: f32) -> Option<Page<'a, Message>> {
         Some(Page {
-            icon: Icon::Manifest,
+            // The page's mark is painted in one colour, so it must be an outline.
+            icon: Icon::Docker,
             title: i18n::text("gui.resources.title"),
             summary: view::summary(self),
             controls: view::controls(self, palette),

@@ -1,5 +1,6 @@
 //! The resources page: the server, the manifest to compare with, the differences and the containers.
 
+use iced::widget::text::Wrapping;
 use iced::widget::{Column, column, container, pick_list, row};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::{self, label as tr};
@@ -14,7 +15,9 @@ use crate::view::{bold_label, empty_state_with, filled, label, scroll, wrapped_l
 
 const NAME_CELLS: usize = 60;
 const IMAGE_CELLS: usize = 80;
-const OWNER_WIDTH: f32 = 220.0;
+/// How the owner and the container share a row.
+const OWNER_PORTION: u16 = 2;
+const WHAT_PORTION: u16 = 3;
 
 fn words(key: &str, values: &[(&str, &str)]) -> String {
     i18n::text_with(&format!("gui.resources.{key}"), values)
@@ -92,16 +95,19 @@ fn ruled<'a>(body: Column<'a, Message>, palette: &Palette) -> Element<'a, Messag
 
 fn found<'a>(found: &Container, palette: &Palette) -> Element<'a, Message> {
     let (mark, key) = owner(&found.owner);
-    let mut who = column![label(format!("{mark} {}", word(key)), palette.fg)].width(Length::Fixed(OWNER_WIDTH));
+    let who = wrapped_label(format!("{mark} {}", word(key)), palette.fg);
+    let mut who = column![who].width(Length::FillPortion(OWNER_PORTION));
     if let Owner::Porthmos(id) = &found.owner {
         who = who.push(wrapped_label(format!("{}/{}/{}", id.project, id.environment, id.name), palette.fg_dim));
     }
+    // Names and images are long words: break them anywhere rather than run off the page.
+    let image = format!("{} \u{b7} {}", fit(&found.image, IMAGE_CELLS), name(&found.state));
     let what = column![
-        bold_label(name(&found.name), palette.fg_bright),
-        wrapped_label(format!("{} \u{b7} {}", fit(&found.image, IMAGE_CELLS), name(&found.state)), palette.fg_dim),
+        bold_label(name(&found.name), palette.fg_bright).wrapping(Wrapping::WordOrGlyph).width(Length::Fill),
+        wrapped_label(image, palette.fg_dim).wrapping(Wrapping::WordOrGlyph),
     ]
     .spacing(XS)
-    .width(Length::Fill);
+    .width(Length::FillPortion(WHAT_PORTION));
     ruled(column![row![who, what].spacing(SM)], palette)
 }
 
@@ -125,16 +131,13 @@ fn drift<'a>(resources: &'a Resources, found: &[Container], palette: &Palette) -
             .menu_style(crate::view::dropdown::menu_style(palette))
             .text_size(porthmos_ui::text::BODY)
     };
-    page = page.push(
-        row![
-            label(word("environment"), palette.fg_dim),
-            pick(environments, &resources.environment, Message::Environment),
-            label(word("host"), palette.fg_dim),
-            pick(manifest.hosts.clone(), &resources.host, Message::Host),
-        ]
-        .spacing(SM)
-        .align_y(alignment::Vertical::Center),
-    );
+    let choice = |title: &str, list| {
+        row![label(word(title), palette.fg_dim), list].spacing(SM).align_y(alignment::Vertical::Center)
+    };
+    let environment = choice("environment", pick(environments, &resources.environment, Message::Environment));
+    let host = choice("host", pick(manifest.hosts.clone(), &resources.host, Message::Host));
+    // A narrow page puts the second choice below instead of squeezing its list.
+    page = page.push(row![environment, host].spacing(MD).wrap().vertical_spacing(SM));
     let differences = resources
         .environment
         .as_deref()

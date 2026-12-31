@@ -16,7 +16,7 @@ mod snippet_run;
 mod sync_options;
 
 use crate::view::radius;
-use iced::widget::{checkbox, column, container, row, stack, text, text_input};
+use iced::widget::{checkbox, column, container, row, scrollable, stack, text, text_input};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::label as tr;
 
@@ -37,6 +37,8 @@ const CONFLICT_WIDTH: f32 = 720.0;
 const DIFF_WIDTH: f32 = 860.0;
 const SNIPPET_WIDTH: f32 = 600.0;
 const NAME_CELLS: usize = 60;
+/// The most height a dialog takes besides its body: both paddings, both gaps, the title and the buttons.
+const DIALOG_CHROME: f32 = 4.0 * LG + 2.0 * MD + 48.0;
 
 pub(super) fn button<'a>(title: &str, message: Message, palette: &Palette) -> Element<'a, Message> {
     text_button(title, Some(message), Look::Normal, palette)
@@ -250,7 +252,13 @@ pub fn overlay(app: &App) -> Option<Element<'_, Message>> {
             } else {
                 buttons(&content.accept, &content.cancel, palette)
             };
-            (content.title, content.body.map(Message::Feature), buttons)
+            // A long form scrolls in a low window; the buttons stay below it.
+            let body = scrollable(content.body.map(Message::Feature))
+                .id(App::feature_dialog_id())
+                .spacing(SM)
+                .style(crate::view::scroll::style(palette));
+            let body = container(body).max_height((app.window_size().height - DIALOG_CHROME).max(0.0));
+            (content.title, body.into(), buttons)
         }
         Modal::Question(Dialog::Confirm { title, body, fingerprint, .. }) => (
             title.clone(),
