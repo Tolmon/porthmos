@@ -30,10 +30,10 @@ impl Feature for ScoreFeature {
                 let outbox = context.outbox();
                 context.tasks().spawn("score", Scope::Background, move |_| async move {
                     let result = scan(exec.as_ref()).await;
-                    outbox(Envelope::new(ID, ScoreCommand::Checked(Scored { run, result })));
+                    outbox(Envelope::new(ID, ScoreCommand::Checked(Box::new(Scored { run, result }))));
                 });
             }
-            ScoreCommand::Checked(scored) => context.emit(ID, scored),
+            ScoreCommand::Checked(scored) => context.emit(ID, *scored),
         }
     }
 }

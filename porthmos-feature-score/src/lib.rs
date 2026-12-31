@@ -9,7 +9,7 @@ mod scan;
 use porthmos_kernel::FeatureId;
 
 pub use feature::ScoreFeature;
-pub use report::{Area, AreaReport, Finding, Problem, Reason, Report, Severity, State};
+pub use report::{Area, AreaReport, Finding, Job, Problem, Reason, Report, Schedule, Severity, State, Tool};
 
 pub const ID: FeatureId = FeatureId("score");
 
@@ -18,7 +18,7 @@ pub enum ScoreCommand {
     /// Check a connection. `run` names the request, so a late answer is told apart.
     Check { run: u64, connection: String },
     /// The end of a check (sent by the feature to itself).
-    Checked(Scored),
+    Checked(Box<Scored>),
 }
 
 /// The answer to [`ScoreCommand::Check`].

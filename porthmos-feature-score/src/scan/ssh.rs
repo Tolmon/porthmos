@@ -61,5 +61,5 @@ pub(super) fn read(answer: &str) -> AreaReport {
     if !old.is_empty() {
         add(Severity::Medium, Problem::WeakAlgorithms(old));
     }
-    AreaReport { area: Area::Ssh, state: State::Checked, findings, read: settings.len() }
+    AreaReport { area: Area::Ssh, state: State::Checked, findings, read: settings.len(), jobs: Vec::new() }
 }

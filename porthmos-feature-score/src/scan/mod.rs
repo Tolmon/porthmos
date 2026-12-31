@@ -6,8 +6,9 @@ use porthmos_exec::{Command, Exec};
 use porthmos_monitor::{ParsedPorts, SHELL_COMMAND, Token, parse_ports, ports_command};
 use tokio::time::timeout;
 
-use crate::{Area, AreaReport, Refusal, Report, State};
+use crate::{Refusal, Report};
 
+mod backups;
 mod certificates;
 mod ports;
 mod ssh;
@@ -15,7 +16,12 @@ mod ssh;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Sent to `sh -s`. It only reads. `sudo -n` is used to read what needs root; it never asks for a password.
-const SCRIPT: &str = include_str!("check.sh");
+const SCRIPT: &str = concat!(
+    include_str!("check.sh"),
+    "echo 'porthmos:begin backups'\nunset R\n$S sh -s <<'PORTHMOS_BACKUPS'\n",
+    include_str!("backups.sh"),
+    "PORTHMOS_BACKUPS\necho 'porthmos:end backups'\n",
+);
 
 async fn run(exec: &dyn Exec, command: Command, input: &[u8]) -> Option<Vec<u8>> {
     let output = timeout(TIMEOUT, exec.run_with_input(&command, input)).await.ok()?.ok()?;
@@ -43,12 +49,7 @@ pub(crate) async fn scan(exec: &dyn Exec) -> Result<Report, Refusal> {
 
 fn report(snapshot: Option<&porthmos_monitor::PortsSnapshot>, answer: &str) -> Report {
     Report {
-        areas: [
-            ports::read(snapshot, answer),
-            ssh::read(answer),
-            certificates::read(answer),
-            AreaReport { area: Area::Backups, state: State::NotChecked, findings: Vec::new(), read: 0 },
-        ],
+        areas: [ports::read(snapshot, answer), ssh::read(answer), certificates::read(answer), backups::read(answer)],
     }
 }
 

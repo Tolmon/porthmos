@@ -3,7 +3,9 @@
 use iced::widget::{Column, column, container, pick_list, row, scrollable};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::{self, label as tr};
-use porthmos_feature_score::{Area, AreaReport, Finding, Problem, Reason, Refusal, Report, Severity, State};
+use porthmos_feature_score::{
+    Area, AreaReport, Finding, Job, Problem, Reason, Refusal, Report, Schedule, Severity, State, Tool,
+};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
 use super::{Message, Score};
@@ -71,18 +73,44 @@ pub fn reason_key(reason: Reason) -> &'static str {
         Reason::NoOpenssl => "why_no_openssl",
         Reason::CertificatesUnreadable => "why_certificates_unreadable",
         Reason::NoCertificates => "why_no_certificates",
+        Reason::BackupsNeedRoot => "why_backups_need_root",
+        Reason::BackupsUnreadable => "why_backups_unreadable",
     }
 }
 
 /// Never "no problem" for an area that was not read in full.
 pub fn verdict(area: &AreaReport) -> Vec<String> {
-    match area.state {
+    let mut lines = match area.state {
+        // A job found is not "no problem": nothing shows that it works.
+        State::Checked if area.area == Area::Backups => Vec::new(),
         State::Checked if area.findings.is_empty() => vec![word("no_problem")],
         State::Checked => Vec::new(),
         State::Partial(reason) => vec![word("partial"), word(reason_key(reason))],
         State::Unknown(reason) => vec![word(reason_key(reason))],
-        State::NotChecked => vec![word("why_backups")],
+    };
+    if !area.jobs.is_empty() {
+        lines.extend(area.jobs.iter().map(job));
+        lines.push(word("jobs_unproven"));
     }
+    lines
+}
+
+fn job(job: &Job) -> String {
+    let tool = match job.tool {
+        Tool::Restic => "restic",
+        Tool::Borg => "borg",
+        Tool::Borgmatic => "borgmatic",
+        Tool::Resticprofile => "resticprofile",
+        Tool::Autorestic => "autorestic",
+        Tool::Emborg => "emborg",
+    };
+    let schedule = word(match job.schedule {
+        Schedule::SystemTimer => "system_timer",
+        Schedule::UserTimer => "user_timer",
+        Schedule::SystemCron => "system_cron",
+        Schedule::UserCron => "user_cron",
+    });
+    words("job", &[("tool", tool), ("schedule", &schedule)])
 }
 
 fn severity(severity: Severity) -> &'static str {
@@ -121,6 +149,7 @@ fn problem(problem: &Problem) -> String {
         Problem::WeakAlgorithms(names) => words("weak_algorithms", &[("names", &fit(&names.join(", "), ITEM_CELLS))]),
         Problem::Expired(paths) => listed(word("expired"), paths),
         Problem::Expiring(paths) => listed(word("expiring"), paths),
+        Problem::NoBackupJob => word("no_backup_job"),
     }
 }
 
@@ -134,7 +163,7 @@ pub fn setting(problem: &Problem) -> Option<String> {
         Problem::ManyAuthTries(_) => "MaxAuthTries 6".into(),
         // A leading `-` takes names away from sshd's default list.
         Problem::WeakAlgorithms(_) => "Ciphers -*-cbc\nMACs -hmac-md5*\nKexAlgorithms -diffie-hellman-*-sha1".into(),
-        Problem::Port { .. } | Problem::Expired(_) | Problem::Expiring(_) => return None,
+        Problem::Port { .. } | Problem::Expired(_) | Problem::Expiring(_) | Problem::NoBackupJob => return None,
     })
 }
 
@@ -142,6 +171,7 @@ pub fn plan(problem: &Problem) -> String {
     match (problem, setting(problem)) {
         (_, Some(setting)) => words("plan_ssh", &[("setting", &setting)]),
         (Problem::Port { .. }, None) => word("plan_port"),
+        (Problem::NoBackupJob, None) => word("plan_backups"),
         _ => word("plan_certificate"),
     }
 }
@@ -180,15 +210,9 @@ fn area<'a>(report: &AreaReport, palette: &Palette) -> Element<'a, Message> {
             let read = words("certificates_read", &[("n", &report.read.to_string())]);
             part = part.push(wrapped_label(read, palette.fg_dim));
         }
-        Area::Backups => {
-            part = part.push(label(word("fix"), palette.fg_dim));
-            part = part.push(wrapped_label(word("plan_backups"), palette.fg));
-        }
         _ => {}
     }
-    if report.area != Area::Backups {
-        part = part.push(wrapped_label(word(&format!("{key}_scope")), palette.fg_dim));
-    }
+    part = part.push(wrapped_label(word(&format!("{key}_scope")), palette.fg_dim));
     let rule = container(iced::widget::space()).width(Length::Fill).height(1.0).style(filled(palette.line));
     part.push(rule).into()
 }
