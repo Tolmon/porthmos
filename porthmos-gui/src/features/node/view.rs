@@ -1,17 +1,18 @@
-//! The Node page: the server, a banner that says what is wrong and offers the fix, and what the Node can do.
+//! The Node page: the server, a banner that says what is wrong and offers the fix, whether the server can run
+//! virtual machines, and what the Node can do.
 
 use iced::widget::{Column, column, container, pick_list, row, scrollable, tooltip};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::{self, label as tr};
-use porthmos_feature_node::{Node, Part};
-use porthmos_ui::spacing::{LG, MD, SM};
+use porthmos_feature_node::{Host, Node, Part};
+use porthmos_ui::spacing::{LG, MD, SM, XS};
 use porthmos_ui::state::{self, Action, Collapse, Kind, State};
 
 use super::{Message, NodePage};
 use crate::theme::Palette;
 use crate::view::button::{Look, hinted, text_button};
 use crate::view::text_fit::fit;
-use crate::view::{empty_state_with, label, scroll, wrapped_label};
+use crate::view::{bold_label, empty_state_with, label, scroll, wrapped_label};
 
 const VERSION_CELLS: usize = 40;
 const NAME_WIDTH: f32 = 260.0;
@@ -65,7 +66,7 @@ pub fn banner_of(node: &Node, server: &str) -> Option<(Kind, String, String, Opt
     let server_only = |key: &str| words(key, &[("server", server)]);
     Some(match node {
         Node::Ready { missing, .. } if missing.is_empty() => return None,
-        Node::Ready { version, missing } => {
+        Node::Ready { version, missing, .. } => {
             let names: Vec<String> = missing.iter().map(|part| word(part_key(*part))).collect();
             let values = [("server", server), ("version", &short(version)), ("features", &names.join(", "))];
             (Kind::OldNode, words("old", &values), word("old_fix"), Some(Fix::Update))
@@ -90,6 +91,68 @@ pub fn availability(node: &Node, part: Part) -> Availability {
         Node::Absent => Availability::NotInstalled,
         _ => Availability::Unknown,
     }
+}
+
+/// Whether the server can run virtual machines, with the reasons as keys of `gui.node`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict<'a> {
+    Capable {
+        nested: Option<bool>,
+    },
+    NotCapable(Vec<&'static str>),
+    /// `code` is the Node's refusal, when that is the reason.
+    Unknown {
+        why: &'static str,
+        code: &'a str,
+    },
+}
+
+/// Capable only on a report that says so: whatever is missing or unread is never a yes.
+pub fn verdict(node: &Node) -> Verdict<'_> {
+    let unknown = |why| Verdict::Unknown { why, code: "" };
+    let Node::Ready { host, .. } = node else {
+        return unknown("vm_no_node");
+    };
+    let found = match host {
+        Host::Reported(found) => found,
+        Host::NotOffered => return unknown("vm_not_offered"),
+        Host::NotYet => return unknown("vm_not_yet"),
+        Host::NotRead => return unknown("vm_not_read"),
+        Host::Refused(code) => return Verdict::Unknown { why: "vm_refused", code },
+        Host::NoAnswer => return unknown("vm_no_answer"),
+    };
+    let mut why = Vec::new();
+    // Without the CPU's support KVM cannot load, so only the cause is named. `None`: KVM alone tells.
+    if found.cpu == Some(false) {
+        why.push("vm_no_cpu");
+    } else if !found.kvm {
+        why.push("vm_no_kvm");
+    }
+    if !found.libvirt {
+        why.push("vm_no_libvirt");
+    }
+    if why.is_empty() { Verdict::Capable { nested: found.nested } } else { Verdict::NotCapable(why) }
+}
+
+fn machines<'a>(node: &Node, server: &str, palette: &Palette) -> Element<'a, Message> {
+    let (title, color, reasons, code) = match verdict(node) {
+        Verdict::Capable { nested } => {
+            let nested = match nested {
+                Some(true) => "vm_nested_on",
+                Some(false) => "vm_nested_off",
+                None => "vm_nested_unknown",
+            };
+            ("vm_capable", palette.ok, vec!["vm_ready", nested], "")
+        }
+        Verdict::NotCapable(why) => ("vm_not_capable", palette.err, why, ""),
+        Verdict::Unknown { why, code } => ("vm_unknown", palette.fg_dim, vec![why], code),
+    };
+    let code = fit(code, VERSION_CELLS);
+    let mut shown = column![bold_label(word("vm"), palette.fg_bright), label(word(title), color)].spacing(XS);
+    for key in reasons {
+        shown = shown.push(wrapped_label(words(key, &[("server", server), ("code", &code)]), palette.fg));
+    }
+    shown.into()
 }
 
 pub fn summary(page: &NodePage) -> Option<String> {
@@ -171,6 +234,7 @@ pub fn body<'a>(page: &'a NodePage, palette: &'a Palette) -> Element<'a, Message
         Some(None) => content = content.push(wrapped_label(word("not_connected"), palette.err)),
         Some(Some(node)) => {
             top = banner(page, node, &server, palette);
+            content = content.push(machines(node, &server, palette));
             content = parts(content, node, &server, palette);
         }
     }

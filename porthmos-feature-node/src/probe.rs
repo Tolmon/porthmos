@@ -1,12 +1,14 @@
-//! One `hello` each way through `porthmos-node bridge`.
+//! A `hello` each way through `porthmos-node bridge`, then one `discovery` question to a Node that answers it.
 
 use std::time::Duration;
 
+use porthmos_api::discovery::Virtualization;
 use porthmos_api::{
     API_VERSIONS, EVENTS_CAPABILITY, Hello, MAX_MESSAGE_BYTES, Message, checks, control, decode, discovery, encode,
     logs, metrics, negotiate, secret, write,
 };
 use porthmos_exec::{Command, CommandOutput, Exec};
+use porthmos_ops::Subject;
 use tokio::time::timeout;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -61,6 +63,7 @@ pub enum Node {
     Ready {
         version: String,
         missing: Vec<Part>,
+        host: Host,
     },
     /// It speaks no wire version this desktop does.
     TooOld {
@@ -81,16 +84,76 @@ pub enum Node {
     Unreachable,
 }
 
+/// What the Node said about the server it runs on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Host {
+    Reported(Virtualization),
+    /// The Node does not answer `discovery`.
+    NotOffered,
+    /// It has no reading yet, as just after a start.
+    NotYet,
+    /// Its reading says nothing about virtual machines.
+    NotRead,
+    /// It refused the question; only its code.
+    Refused(String),
+    /// Nothing that can be read came back.
+    NoAnswer,
+}
+
 pub async fn probe(exec: &dyn Exec) -> Node {
+    let mut node = greet(exec).await;
+    if let Node::Ready { missing, host, .. } = &mut node
+        && !missing.contains(&Part::Discovery)
+    {
+        *host = ask_host(exec).await.unwrap_or(Host::NoAnswer);
+    }
+    node
+}
+
+/// Our `hello` as the line it is sent as.
+fn greeting() -> Option<Vec<u8>> {
     let hello = Hello::new(concat!("porthmos ", env!("CARGO_PKG_VERSION")));
-    let Ok(mut line) = encode(&Message::Hello(hello)) else {
+    let mut line = encode(&Message::Hello(hello)).ok()?;
+    line.push(b'\n');
+    Some(line)
+}
+
+async fn run(exec: &dyn Exec, command: Command, input: &[u8]) -> Option<CommandOutput> {
+    timeout(TIMEOUT, exec.run_with_input(&command, input)).await.ok()?.ok()
+}
+
+fn bridge() -> Command {
+    Command::new("porthmos-node").arg("bridge")
+}
+
+async fn greet(exec: &dyn Exec) -> Node {
+    let Some(line) = greeting() else {
         return Node::Silent;
     };
-    line.push(b'\n');
-    let command = Command::new("porthmos-node").arg("bridge");
-    match timeout(TIMEOUT, exec.run_with_input(&command, &line)).await {
-        Ok(Ok(output)) => read(&output),
-        _ => Node::Unreachable,
+    run(exec, bridge(), &line).await.map_or(Node::Unreachable, |output| read(&output))
+}
+
+/// The Node only answers a question that claims the account it sees on its socket, so that is asked first.
+async fn ask_host(exec: &dyn Exec) -> Option<Host> {
+    let account = run(exec, Command::new("id").arg("-un"), &[]).await?;
+    let account = String::from_utf8(account.stdout).ok()?;
+    let question = discovery::Message::Discovery { subject: Subject::user(account.trim_end_matches('\n')) };
+    let mut input = greeting()?;
+    // `encode` refuses a name that is empty, too long or holds a control character.
+    input.extend(discovery::encode(&question).ok()?);
+    input.push(b'\n');
+    let output = run(exec, bridge(), &input).await?;
+    // The Node's `hello` comes first.
+    let answer = output.stdout.split(|byte| *byte == b'\n').nth(1)?;
+    if let Ok(discovery::Message::DiscoveryReport { report }) = discovery::decode(answer) {
+        return Some(match report {
+            None => Host::NotYet,
+            Some(report) => report.virtualization.map_or(Host::NotRead, Host::Reported),
+        });
+    }
+    match decode(answer) {
+        Ok(Message::Refused { code, .. }) => Some(Host::Refused(code)),
+        _ => None,
     }
 }
 
@@ -102,7 +165,7 @@ fn read(output: &CommandOutput) -> Node {
             Ok(_) => {
                 let has = |name: &&str| theirs.capabilities.iter().any(|capability| capability == name);
                 let missing = Part::ALL.into_iter().filter(|part| !part.capabilities().iter().all(has)).collect();
-                Node::Ready { version: theirs.product_version, missing }
+                Node::Ready { version: theirs.product_version, missing, host: Host::NotOffered }
             }
             Err(error) if &*error.code == "api.peer_too_old" => Node::TooOld { version: theirs.product_version },
             Err(_) => Node::TooNew { version: theirs.product_version },

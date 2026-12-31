@@ -11,6 +11,7 @@ repository.workspace = true
 porthmos-api.workspace = true
 porthmos-exec.workspace = true
 porthmos-kernel.workspace = true
+porthmos-ops.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
