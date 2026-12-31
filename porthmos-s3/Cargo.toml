@@ -1,11 +1,14 @@
 [package]
 name = "porthmos-s3"
-description = "S3-compatible object storage support for Porthmos"
+description = "S3-compatible object storage as a porthmos-vfs file system"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["s3", "object-storage", "vfs", "async", "remote"]
+categories = ["network-programming", "filesystem", "asynchronous"]
 
 [dependencies]
 porthmos-protocol.workspace = true

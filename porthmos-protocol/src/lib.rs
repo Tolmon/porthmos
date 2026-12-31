@@ -4,8 +4,6 @@ mod failure;
 mod form;
 mod prompt;
 mod protocol;
-#[cfg(feature = "ssh")]
-pub mod ssh;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 

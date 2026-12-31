@@ -11,8 +11,28 @@ git_tag_enable = true
 git_tag_name = "v{{ version }}"
 changelog_update = true
 changelog_path = "./CHANGELOG.md"
-changelog_include = ["porthmos-vfs"]
+changelog_include = ["porthmos-vfs", "porthmos-protocol", "porthmos-tls", "porthmos-ftp", "porthmos-webdav", "porthmos-s3"]
 
 [[package]]
 name = "porthmos-vfs"
+version_group = "repo"
+
+[[package]]
+name = "porthmos-protocol"
+version_group = "repo"
+
+[[package]]
+name = "porthmos-tls"
+version_group = "repo"
+
+[[package]]
+name = "porthmos-ftp"
+version_group = "repo"
+
+[[package]]
+name = "porthmos-webdav"
+version_group = "repo"
+
+[[package]]
+name = "porthmos-s3"
 version_group = "repo"

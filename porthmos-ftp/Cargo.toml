@@ -1,11 +1,14 @@
 [package]
 name = "porthmos-ftp"
-description = "FTP and FTPS protocol support for Porthmos"
+description = "FTP and FTPS as a porthmos-vfs file system"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["ftp", "ftps", "vfs", "async", "remote"]
+categories = ["network-programming", "filesystem", "asynchronous"]
 
 [dependencies]
 porthmos-protocol.workspace = true
