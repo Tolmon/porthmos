@@ -11,7 +11,7 @@ It depends on [porthmos-common](https://github.com/Tolmon/porthmos-common) for t
 Depend on it by tag:
 
 ```toml
-porthmos-monitor = { git = "https://github.com/Tolmon/porthmos-monitor", tag = "v0.1.0" }
+porthmos-monitor = { git = "https://github.com/Tolmon/porthmos-monitor", tag = "v0.12.0" }
 ```
 
 To work on it together with the desktop, run `scripts/link-monitor.sh <path-to-this-checkout>` in the desktop repository.
