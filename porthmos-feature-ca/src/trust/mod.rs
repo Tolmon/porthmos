@@ -249,6 +249,34 @@ where
     Ok(moved.lines().map(String::from).collect())
 }
 
+/// Saves `serials` in the blueprint's input alone, for a server whose accounts list nobody: the blueprint refuses to
+/// run there, and its next run takes them from the input.
+pub async fn record_revoked(exec: &dyn Exec, ca_key: &str, serials: &[u64]) -> Result<(), TrustError> {
+    if key_line(ca_key).as_deref() != Some(ca_key) {
+        return Err(TrustError::Undone("not a plain key".into()));
+    }
+    let blob = ca_key.split(' ').nth(1).unwrap_or_default();
+    // A pending undo would put the old input back over the serials.
+    let seen = root(
+        exec,
+        format!(
+            "set -e; umask 022; i={INPUTS}\n\
+             ! systemctl is-active -q {UNIT}.timer {UNIT}.service || {{ echo pending; exit 0; }}\n\
+             [ ! -e $i/ca.pub ] || [ \"$(awk '{{print $2}}' $i/ca.pub)\" = '{blob}' ] || {{ echo other; exit 0; }}\n\
+             install -d -m 755 /etc/porthmos $i\n\
+             {}",
+            add_revoked(serials)
+        ),
+    )
+    .await
+    .map_err(TrustError::Undone)?;
+    match seen.trim() {
+        "other" => Err(TrustError::OtherAuthority),
+        "pending" => Err(TrustError::Pending),
+        _ => Ok(()),
+    }
+}
+
 /// Adds `serials` to the revocation list of a server that trusts the authority, then calls `login` to log in with
 /// a certificate that is not among them. An undone change takes back the input, never the list sshd reads.
 pub async fn revoke_server<Login>(
@@ -333,7 +361,7 @@ fn remove_user(user: &str, login: &str) -> String {
          if grep -qvxF '{line}' \"$p\"; then echo \"kept $a shared\"; break\n\
          elif [ \"$(id -u \"$a\")\" = 0 ]; then echo \"kept $a root\"; break\n\
          elif [ \"$a\" = '{login}' ] || [ \"$a\" = \"${{SUDO_USER:-}}\" ]; then echo \"kept $a login\"; break\n\
-         elif [ $g = porthmos-owner ] && [ \"$m\" = \"$a\" ]; then echo \"kept $a owner\"; continue; fi\n\
+         elif [ \"$(getent group porthmos-owner | cut -d: -f4)\" = \"$a\" ]; then echo \"kept $a owner\"; break; fi\n\
          gpasswd -d \"$a\" $g >/dev/null; left=1\n\
          done\n\
          [ -z \"$left\" ] || echo \"ungrouped $a\"\n\

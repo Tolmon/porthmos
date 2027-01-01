@@ -19,7 +19,10 @@ use std::{
 use porthmos_exec::{Exec, Privilege};
 use porthmos_feature_ca::{
     store::{Holder, Store, own_user},
-    trust::{Cleaned, Cleanup, Kept, Trust, TrustError, clean_server, key_line, listed, revoke_server, trust_server},
+    trust::{
+        Cleaned, Cleanup, Kept, Trust, TrustError, clean_server, key_line, listed, record_revoked, revoke_server,
+        trust_server,
+    },
 };
 use porthmos_ssh::{Answer, ConnectOptions, Prompter, Question, SshExec, Target, connect, test_certificate_login};
 use porthmos_vfs::async_trait;
@@ -342,12 +345,14 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
         &exec,
         "for g in porthmos porthmos-operator porthmos-owner; do groupadd $g; done\n\
          for a in carol ops; do useradd -m -s /bin/sh $a; usermod -p '*' $a; done\n\
-         usermod -aG porthmos,porthmos-operator,porthmos-owner carol; usermod -aG porthmos ops",
+         useradd -m -s /bin/sh erin; usermod -p '*' erin\n\
+         usermod -aG porthmos,porthmos-operator,porthmos-owner carol; usermod -aG porthmos ops\n\
+         usermod -aG porthmos,porthmos-operator erin",
     )
     .await;
     let (carol_key, carol) = theirs("carol");
     let (dave_key, dave) = theirs("dave");
-    for (name, users) in [("carol", vec!["carol"]), ("ops", vec!["carol", "dave"])] {
+    for (name, users) in [("carol", vec!["carol"]), ("erin", vec!["carol"]), ("ops", vec!["carol", "dave"])] {
         let users: Vec<String> = users.into_iter().map(String::from).collect();
         let account = Trust { account: name, users: &users, serials: &serials, ..trust };
         let test = async {
@@ -385,8 +390,8 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     let cleanup = Cleanup { ca_key: &ca_line, serials: &serials, user: Some("carol"), login: "porthmos" };
     let cleaned = clean_server(&exec, &cleanup).await.unwrap();
     assert_eq!(cleaned.ended, 2, "{cleaned:?}");
-    assert_eq!(cleaned.removed, ["carol", "ops"]);
-    assert_eq!(cleaned.ungrouped, ["carol"]);
+    assert_eq!(cleaned.removed, ["carol", "erin", "ops"]);
+    assert_eq!(cleaned.ungrouped, ["erin"]);
     assert_eq!(cleaned.kept, [("carol".to_string(), Kept::LastOwner), ("ops".to_string(), Kept::Shared)]);
 
     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -398,7 +403,12 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
         child.kill().unwrap();
         child.wait().unwrap();
     }
-    assert_eq!(sh(&exec, "id -nG carol").await.split_whitespace().collect::<Vec<_>>(), ["carol", "porthmos-owner"]);
+    // The only owner keeps every group: without the viewer's one the Node gives her no role at all.
+    let groups = sh(&exec, "id -nG carol").await;
+    for group in ["porthmos", "porthmos-operator", "porthmos-owner"] {
+        assert!(groups.split_whitespace().any(|name| name == group), "{groups}");
+    }
+    assert_eq!(sh(&exec, "id -nG erin").await.split_whitespace().collect::<Vec<_>>(), ["erin"]);
     assert_eq!(sh(&exec, "id -nG ops").await.split_whitespace().collect::<Vec<_>>(), ["ops", "porthmos"]);
     // Her account stays, with its files and its plain key.
     sh(
@@ -418,4 +428,9 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     assert_eq!(again, Cleaned::default());
     let test = async { owner_works().then_some(()).ok_or_else(|| "the owner was refused".to_string()) };
     assert_eq!(revoke_server(&exec, &ca_line, &serials, test).await, Ok(()));
+
+    // A server whose accounts list nobody gets the serials in its input, which the next run of the blueprint reads.
+    record_revoked(&exec, &ca_line, &[987654]).await.unwrap();
+    sh(&exec, "grep -qx 987654 /etc/porthmos/ssh-ca/revoked").await;
+    assert!(machine.ssh("root", &recovery, None) && owner_works());
 }

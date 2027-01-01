@@ -1235,6 +1235,7 @@ ca:
   kept_root: "root keeps its groups (%{account})"
   kept_login: "%{account} keeps its Porthmos groups: you are connected with it"
   kept_owner: "%{account} stays in porthmos-owner: it is the only owner"
+  not_sent: "no account there lists anyone, so sshd's revocation list was not changed. The serials are saved on the server: trust it again to apply them."
 gui:
   manifest:
     title: "Manifest"

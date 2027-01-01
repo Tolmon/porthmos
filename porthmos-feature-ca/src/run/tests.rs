@@ -135,3 +135,42 @@ fn the_test_login_uses_someone_the_server_still_accepts() {
     assert_eq!(pick(&[("deploy", "anna")]), pair("deploy", "anna"), "while it is still listed");
     assert_eq!(pick(&[]), None);
 }
+
+#[tokio::test]
+async fn a_server_that_lists_nobody_is_given_the_serials_and_is_not_counted_as_reached() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(&dir.path().join("config"), &dir.path().join("state"));
+    store.create("correct horse battery").unwrap();
+    let ca = Arc::new(store.unlock("correct horse battery").unwrap());
+    let exec = porthmos_exec::FakeExec::new();
+    exec.respond_with(|command| {
+        let porthmos_exec::Invocation::Shell(line) = &command.invocation else { unreachable!("{command:?}") };
+        let said = if line.contains("for p in") && line.contains("echo trusted") { "trusted\n" } else { "" };
+        Ok(porthmos_exec::CommandOutput { status: Some(0), stdout: said.into(), stderr: Vec::new() })
+    });
+    let revocation = Revoking { store, ca, serials: vec![4, 11], revoked: vec!["bob".into()], whole: None };
+    let server = Server {
+        connection: "web".into(),
+        host: "web.test".into(),
+        port: 22,
+        account: "deploy".into(),
+        user: "bob".into(),
+    };
+    let target = Target {
+        name: "web".into(),
+        host: "web.test".into(),
+        port: 22,
+        username: "admin".into(),
+        password: None,
+        options: Default::default(),
+    };
+    let link = Link { exec: exec.clone(), target, trail: Box::new(|_, _, _| {}) };
+    let mut result = ServerResult { server: "web".into(), problem: None, done: Vec::new(), unfinished: None };
+    revocation.on(&server, link, &mut result).await;
+
+    let sent = exec.calls().into_iter().any(
+        |call| matches!(call.command.invocation, porthmos_exec::Invocation::Shell(line) if line.contains("'4' '11'")),
+    );
+    assert!(sent, "the server's own list must get the serials");
+    assert!(result.problem.is_some(), "sshd's list was not changed");
+}

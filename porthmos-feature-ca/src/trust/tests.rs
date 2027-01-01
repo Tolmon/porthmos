@@ -287,3 +287,49 @@ async fn a_device_touches_no_account_and_a_name_that_is_not_plain_touches_nothin
     assert!(clean_server(exec.as_ref(), &cleanup).await.is_err());
     assert!(lines(&exec).is_empty());
 }
+
+/// Runs the removal of `bob` against fake account tools. `bob` and `carol` list only him; `owners` is the
+/// membership of `porthmos-owner`, and everyone is in the two other groups.
+#[cfg(unix)]
+fn removing_bob(owners: &str) -> (String, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_str().unwrap();
+    for folder in ["sshd/principals", "bin", "groups"] {
+        std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+    }
+    std::fs::write(dir.path().join("sshd/principals/bob"), "porthmos-user:bob\n").unwrap();
+    for (group, members) in [("porthmos", "bob,carol"), ("porthmos-operator", "bob"), ("porthmos-owner", owners)] {
+        std::fs::write(dir.path().join("groups").join(group), format!("{members}\n")).unwrap();
+    }
+    for (tool, body) in [
+        ("getent", format!("echo \"$2:x:1:$(cat {root}/groups/$2)\"")),
+        ("id", "echo 1000".to_string()),
+        ("gpasswd", format!("echo \"$2 $3\" >> {root}/removed")),
+    ] {
+        let path = dir.path().join("bin").join(tool);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let script = remove_user("bob", "root")
+        .replace(SSHD_FILES, &format!("{root}/sshd"))
+        .replace(INPUTS, &format!("{root}/inputs"))
+        .replace("/etc/porthmos/", &format!("{root}/"));
+    let path = format!("{root}/bin:{}", std::env::var("PATH").unwrap());
+    let output = std::process::Command::new("sh").args(["-c", &script]).env("PATH", path).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let said = String::from_utf8(output.stdout).unwrap();
+    (said, std::fs::read_to_string(dir.path().join("removed")).unwrap_or_default())
+}
+
+#[cfg(unix)]
+#[test]
+fn the_only_owner_of_the_node_stays_in_every_porthmos_group() {
+    let (said, removed) = removing_bob("bob");
+    assert_eq!(removed, "", "a role needs the viewer's group, so leaving it takes the owner's away too");
+    assert_eq!(said, "kept bob owner\nremoved bob\n");
+
+    let (said, removed) = removing_bob("bob,carol");
+    assert_eq!(removed, "bob porthmos\nbob porthmos-operator\nbob porthmos-owner\n");
+    assert_eq!(said, "ungrouped bob\nremoved bob\n");
+}
