@@ -20,6 +20,7 @@ use crate::health_view::{
     ActionState, HISTORY, HealthState, Reveal, Sample, Warning, action_state, disks_shown, fraction, interfaces_shown,
     is_kernel_thread, memory_used, percent_text, swap_used, warnings,
 };
+use crate::services_view::source_text;
 use crate::theme::Palette;
 use crate::view::format::rate_text;
 use crate::workspace::HealthSection;
@@ -672,6 +673,7 @@ fn snapshot_page<'a>(
         top = top.push(strip);
     }
     top = top.push(cards(snapshot, &app.health().history, &summary_palette));
+    top = top.push(label(source_text(app.health().from_node), summary_palette.fg_dim));
     let body = column![top, container(columns).height(Length::Fill)].spacing(MD);
     page.push(container(body).padding(MD).width(Length::Fill).height(Length::Fill)).into()
 }

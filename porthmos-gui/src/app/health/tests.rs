@@ -155,15 +155,23 @@ fn snapshot_and_failing_and_unavailable_events_update_the_state_for_that_session
     let shown = harness.app.health_target().unwrap();
     let other = if shown == 3 { 4 } else { 3 };
 
-    harness.feed(Event::Monitor { session: other, state: MonitorState::Snapshot(Box::new(snapshot(&[1]))) });
+    harness.feed(Event::Monitor {
+        session: other,
+        state: MonitorState::Snapshot(Box::new(snapshot(&[1]))),
+        node: false,
+    });
     assert!(harness.app.health().state.is_none());
-    harness.feed(Event::Monitor { session: shown, state: MonitorState::Snapshot(Box::new(snapshot(&[1, 2]))) });
+    harness.feed(Event::Monitor {
+        session: shown,
+        state: MonitorState::Snapshot(Box::new(snapshot(&[1, 2]))),
+        node: false,
+    });
     assert!(
         matches!(&harness.app.health().state, Some(MonitorState::Snapshot(snapshot)) if snapshot.processes.len() == 2)
     );
-    harness.feed(Event::Monitor { session: shown, state: MonitorState::Failing("late".into()) });
+    harness.feed(Event::Monitor { session: shown, state: MonitorState::Failing("late".into()), node: false });
     assert!(matches!(harness.app.health().state, Some(MonitorState::Failing(_))));
-    harness.feed(Event::Monitor { session: shown, state: MonitorState::Unavailable("nope".into()) });
+    harness.feed(Event::Monitor { session: shown, state: MonitorState::Unavailable("nope".into()), node: false });
     assert!(matches!(harness.app.health().state, Some(MonitorState::Unavailable(_))));
 }
 
@@ -187,7 +195,7 @@ fn refresh_sends_exactly_one_paired_refresh_and_keeps_the_snapshot() {
     let mut harness = Harness::new();
     connect(&mut harness, 3, "alpha");
     harness.press(Message::HealthSectionChosen(HealthSection::Overview));
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot(&[1]))) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot(&[1]))), node: false });
     harness.sent();
 
     harness.press(Message::HealthRefresh);
@@ -215,7 +223,7 @@ fn retry_is_the_same_as_refresh_and_never_stops_or_starts_the_monitor() {
     let mut harness = Harness::new();
     connect(&mut harness, 3, "alpha");
     harness.press(Message::HealthSectionChosen(HealthSection::Overview));
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Failing("down".into()) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Failing("down".into()), node: false });
     harness.sent();
 
     harness.press(Message::HealthRetry);
@@ -284,9 +292,9 @@ fn the_timer_slows_down_while_failing_and_speeds_up_on_recovery() {
     connect(&mut harness, 3, "alpha");
     harness.press(Message::HealthSectionChosen(HealthSection::Overview));
 
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Failing("down".into()) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Failing("down".into()), node: false });
     assert_eq!(harness.app.health_tick_interval(), Some(Duration::from_secs(30)));
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot(&[1]))) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot(&[1]))), node: false });
     assert_eq!(harness.app.health_tick_interval(), Some(Duration::from_secs(10)));
 }
 
@@ -306,7 +314,7 @@ fn a_failure_after_a_snapshot_keeps_the_snapshot_and_the_selection() {
     watching(&mut harness, 1000, vec![process_owned_by(1000, 10)]);
     harness.press(Message::HealthProcessSelected(10));
 
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Failing("down".into()) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Failing("down".into()), node: false });
 
     assert_eq!(harness.app.health().snapshot().map(|snapshot| snapshot.processes.len()), Some(1));
     assert_eq!(harness.app.health().selected, Some(10));
@@ -317,7 +325,7 @@ fn process_actions_open_nothing_while_failing_and_work_again_after_a_snapshot() 
     let mut harness = Harness::new();
     watching(&mut harness, 1000, vec![process_owned_by(1000, 10)]);
     harness.press(Message::HealthProcessSelected(10));
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Failing("down".into()) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Failing("down".into()), node: false });
 
     harness.press(Message::HealthTerminateRequested);
     harness.press(Message::HealthKillRequested);
@@ -327,7 +335,7 @@ fn process_actions_open_nothing_while_failing_and_work_again_after_a_snapshot() 
     let recovered = process_owned_by(1000, 10);
     let mut snapshot = snapshot(&[]);
     snapshot.processes = vec![recovered];
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot)) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot)), node: false });
     harness.press(Message::HealthTerminateRequested);
     assert!(harness.app.modal().is_some());
 }
@@ -337,7 +345,11 @@ fn selecting_a_process_toggles_and_filter_and_sort_are_kept() {
     let mut harness = Harness::new();
     connect(&mut harness, 3, "alpha");
     harness.press(Message::HealthSectionChosen(HealthSection::Overview));
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot(&[10, 20]))) });
+    harness.feed(Event::Monitor {
+        session: 3,
+        state: MonitorState::Snapshot(Box::new(snapshot(&[10, 20]))),
+        node: false,
+    });
 
     harness.press(Message::HealthProcessSelected(20));
     assert_eq!(harness.app.health().selected, Some(20));
@@ -345,7 +357,7 @@ fn selecting_a_process_toggles_and_filter_and_sort_are_kept() {
     assert_eq!(harness.app.health().selected, None);
     harness.press(Message::HealthSortChosen(porthmos_core::ProcessSort::Memory));
     harness.press(Message::HealthFilterChanged("nginx".into()));
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot(&[10]))) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot(&[10]))), node: false });
 
     assert_eq!(harness.app.health().sort, porthmos_core::ProcessSort::Memory);
     assert_eq!(harness.app.health().filter, "nginx");
@@ -398,7 +410,7 @@ fn watching(harness: &mut Harness, connection_uid: u32, processes: Vec<porthmos_
     let mut snapshot = snapshot(&[]);
     snapshot.uid = connection_uid;
     snapshot.processes = processes;
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot)) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot)), node: false });
     harness.sent();
 }
 
@@ -557,7 +569,7 @@ fn a_process_that_vanishes_while_the_dialog_is_open_still_sends_and_the_engine_r
     harness.press(Message::HealthProcessSelected(10));
     harness.press(Message::HealthTerminateRequested);
 
-    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot(&[]))) });
+    harness.feed(Event::Monitor { session: 3, state: MonitorState::Snapshot(Box::new(snapshot(&[]))), node: false });
     harness.press(Message::ModalAccepted);
 
     let sent = harness.sent();

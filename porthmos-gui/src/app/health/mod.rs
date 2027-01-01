@@ -76,8 +76,8 @@ impl App {
         }
     }
 
-    pub(in crate::app) fn health_arrived(&mut self, session: SessionId, state: MonitorState) {
-        self.health.apply(session, state);
+    pub(in crate::app) fn health_arrived(&mut self, session: SessionId, state: MonitorState, node: bool) {
+        self.health.apply(session, state, node);
     }
 
     pub(in crate::app) fn health_session_chosen(&mut self, name: String) {

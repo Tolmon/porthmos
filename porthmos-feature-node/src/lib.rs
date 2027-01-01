@@ -6,6 +6,7 @@ mod apps;
 mod changes;
 mod checks;
 mod feature;
+mod health;
 mod history;
 mod probe;
 mod services;
@@ -17,6 +18,7 @@ pub use apps::{App, AppChange, AppEntry, AppPort, AppProject, AppSpec, Apps, app
 pub use changes::{Announced, HeldRoute, Routes, events, routes};
 pub use checks::{Checks, checks};
 pub use feature::NodeFeature;
+pub use health::health;
 pub use history::{Figures, History, Point, Range, Usage, history};
 pub use porthmos_api::Event;
 pub use porthmos_api::checks::{Check, Report, State as CheckState};

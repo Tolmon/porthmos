@@ -246,6 +246,7 @@ pub(crate) struct EngineParts {
     pub(crate) bookmarks: Bookmarks,
     pub(crate) features: Vec<Box<dyn porthmos_kernel::Feature>>,
     pub(crate) node_services: Option<porthmos_server_tools::NodeServices>,
+    pub(crate) node_health: Option<porthmos_server_tools::NodeHealth>,
     pub(crate) snippets: crate::config::snippets::Snippets,
     pub(crate) secrets: Secrets,
     pub(crate) redaction: crate::config::RedactionSettings,
@@ -299,7 +300,11 @@ impl Engine {
         });
         let mut features = parts.features;
         let listed_containers = porthmos_server_tools::Listing::default();
-        features.push(Box::new(ServerTools::new(listed_containers.clone()).with_node_services(parts.node_services)));
+        features.push(Box::new(
+            ServerTools::new(listed_containers.clone())
+                .with_node_services(parts.node_services)
+                .with_node_health(parts.node_health),
+        ));
         let shown = internal.clone();
         let files = Files::new(porthmos_files::feature::Setup {
             local_fs: host.local_fs.clone(),

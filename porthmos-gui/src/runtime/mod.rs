@@ -133,6 +133,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     let (core, receiver) = Core::builder()
         .secrets(secrets)
         .node_services(porthmos_feature_node::services)
+        .node_health(porthmos_feature_node::health)
         .feature(Box::new(clusters))
         .feature(Box::new(hetzner))
         .feature(Box::new(authority))

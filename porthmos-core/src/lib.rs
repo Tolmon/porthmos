@@ -310,6 +310,7 @@ pub struct CoreBuilder {
     secrets: Option<secrets::Secrets>,
     features: Vec<Box<dyn porthmos_kernel::Feature>>,
     node_services: Option<porthmos_server_tools::NodeServices>,
+    node_health: Option<porthmos_server_tools::NodeHealth>,
     #[cfg(feature = "update")]
     updater: Option<Arc<dyn update::Updater>>,
     #[cfg(feature = "update")]
@@ -328,6 +329,12 @@ impl CoreBuilder {
     /// How to ask a server's Node for its services; without it they are read over the shell only.
     pub fn node_services(mut self, node_services: porthmos_server_tools::NodeServices) -> Self {
         self.node_services = Some(node_services);
+        self
+    }
+
+    /// How to ask a server's Node for its health; without it the server is probed over the shell only.
+    pub fn node_health(mut self, node_health: porthmos_server_tools::NodeHealth) -> Self {
+        self.node_health = Some(node_health);
         self
     }
 
@@ -413,6 +420,7 @@ impl CoreBuilder {
             bookmarks,
             features: self.features,
             node_services: self.node_services,
+            node_health: self.node_health,
             snippets,
             secrets: self.secrets.unwrap_or_else(secrets::Secrets::native),
             redaction: self.settings.redaction,

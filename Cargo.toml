@@ -100,3 +100,17 @@ porthmos-core = { path = "porthmos-core" }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Until porthmos-common has the next tag, which replaces this whole table. The doubled slash makes Cargo
+# take it for another source, also for the crates the other libraries pull in.
+[patch."https://github.com/Tolmon/porthmos-common"]
+porthmos-api = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }
+porthmos-audit = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }
+porthmos-blueprint = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }
+porthmos-ca = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }
+porthmos-error = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }
+porthmos-exec = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }
+porthmos-manifest = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }
+porthmos-ops = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }
+porthmos-redact = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }
+porthmos-shell-risk = { git = "https://github.com/Tolmon//porthmos-common", rev = "ea0f4475" }

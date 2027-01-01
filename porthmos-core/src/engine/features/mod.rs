@@ -42,7 +42,7 @@ fn server_tools_event(output: server_tools::Output) -> Event {
         Output::Connectivity { session, check, outcome } => Event::Connectivity { session, check, outcome },
         Output::Services { session, state, node } => Event::Services { session, state, node },
         Output::ServiceStatus { session, unit, text } => Event::ServiceStatus { session, unit, text },
-        Output::Monitor { session, state } => Event::Monitor { session, state },
+        Output::Monitor { session, state, node } => Event::Monitor { session, state, node },
         Output::ProcessEnded { session, pid } => Event::ProcessEnded { session, pid },
         Output::Containers { session, state } => Event::Containers { session, state },
         Output::ContainerDetails { session, container, details } => {

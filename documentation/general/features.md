@@ -194,7 +194,12 @@ not supported yet.
   process list. Empty mounts, idle interfaces and kernel threads are hidden
   until you ask for them. Select a process to terminate it, force kill it or
   change its priority; `Delete` terminates it. The Live control (Off, 2 s,
-  10 s) refreshes the page by itself and is off until you choose it.
+  10 s) refreshes the page by itself and is off until you choose it. Where a
+  Porthmos Node answers and your role on it is operator or higher, the page
+  shows what the Node last read, a few seconds old; changes to processes still
+  go over SSH. The server is asked over SSH instead whenever the Node would show
+  less, such as when it removed a secret from a command line. The page says
+  which of the two it shows.
 - **Services** — filter by All, Running, Stopped or Failed, with counts, in
   groups: failed, running, stopped but starting at boot, stopped and off at
   boot. Select a service to see its details, restart, reload, start or stop it,

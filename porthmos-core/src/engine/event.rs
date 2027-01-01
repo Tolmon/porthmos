@@ -434,6 +434,8 @@ pub enum Event {
     Monitor {
         session: SessionId,
         state: MonitorState,
+        /// The server\'s Node gave this snapshot.
+        node: bool,
     },
     ProcessEnded {
         session: SessionId,

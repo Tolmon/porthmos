@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -19,24 +19,39 @@ use porthmos_monitor::{
 use porthmos_protocol::exec_failure;
 use tokio::time::{Instant, timeout};
 
-use super::{MonitorState, Output, ServerTools, TaskEvent, emit, is_open, runner, send};
+use super::{MonitorState, NodeHealth, Output, ServerTools, TaskEvent, emit, is_open, runner, send};
 use crate::{
     fetch::{FAILURES_BEFORE_NOTICE, Fetches, first_line, run_change},
     i18n,
 };
 
 const PAIR_GAP: Duration = Duration::from_secs(1);
+/// How long the Node may take before the server is asked itself.
+const NODE_TIMEOUT: Duration = Duration::from_secs(5);
+/// After a change to a process the server itself is asked for this long, until the Node has read it again.
+const NODE_SETTLES: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
 pub(super) enum MonitorUpdate {
-    Snapshot { snapshot: Box<HealthSnapshot>, sample: Sample, at: Instant, last: bool },
+    Snapshot {
+        snapshot: Box<HealthSnapshot>,
+        sample: Sample,
+        at: Instant,
+        last: bool,
+    },
+    /// A snapshot the server's Node gave, read at `at`.
+    Node {
+        snapshot: Box<HealthSnapshot>,
+        at: Instant,
+    },
     Unavailable(Message),
     Failed(String),
 }
 
 pub(super) struct Taken {
     snapshot: HealthSnapshot,
-    sample: Sample,
+    /// What the next probe's rates are measured from; a Node's snapshot has none.
+    sample: Option<Sample>,
     at: Instant,
 }
 
@@ -44,6 +59,11 @@ pub(super) struct Taken {
 pub(super) struct MonitorRun {
     pub(super) fetches: Fetches<Taken>,
     cancels: HashMap<SessionId, Arc<AtomicBool>>,
+    pub(super) node_health: Option<NodeHealth>,
+    /// Sessions whose Node did not answer: not asked again until the page is reopened.
+    without_node: HashSet<SessionId>,
+    /// When a process was last changed from here; the Node's reading may be from before.
+    changed: HashMap<SessionId, Instant>,
 }
 
 enum Change {
@@ -84,10 +104,26 @@ async fn probe(runner: &Arc<dyn Exec>, previous: Option<&(Sample, Instant)>, las
     judge(ran, &token, previous.map(|(sample, _)| sample), elapsed, started, last)
 }
 
+async fn from_node(node_health: NodeHealth, runner: Arc<dyn Exec>) -> Option<MonitorUpdate> {
+    let (snapshot, age) = timeout(NODE_TIMEOUT, node_health(runner)).await.ok()??;
+    let at = Instant::now().checked_sub(age)?;
+    Some(MonitorUpdate::Node { snapshot: Box::new(snapshot), at })
+}
+
 async fn fetch(
-    runner: Arc<dyn Exec>, session: SessionId, generation: u64, outbox: Outbox, cancel: Arc<AtomicBool>, pair: bool,
-    previous: Option<(Sample, Instant)>,
+    runner: Arc<dyn Exec>, node_health: Option<NodeHealth>, session: SessionId, generation: u64, outbox: Outbox,
+    cancel: Arc<AtomicBool>, (pair, previous): (bool, Option<(Sample, Instant)>),
 ) {
+    if let Some(node_health) = node_health {
+        let update = from_node(node_health, runner.clone()).await;
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        match update {
+            Some(update) => return send(&outbox, TaskEvent::Monitor { session, generation, update }),
+            None => send(&outbox, TaskEvent::WithoutNodeHealth { session, generation }),
+        }
+    }
     let mut previous = previous;
     let mut first_of_pair = pair;
     loop {
@@ -128,6 +164,8 @@ impl ServerTools {
 
     pub(super) fn stop_monitor(&mut self, session: SessionId) {
         self.monitor_run.fetches.stop(session);
+        self.monitor_run.without_node.remove(&session);
+        self.monitor_run.changed.remove(&session);
         if let Some(cancel) = self.monitor_run.cancels.remove(&session) {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -137,7 +175,7 @@ impl ServerTools {
         let unavailable = self.monitor_run.fetches.slot(session).and_then(|slot| slot.unavailable.clone());
         let replayed = unavailable.is_some();
         if let Some(message) = unavailable {
-            emit(context, Output::Monitor { session, state: MonitorState::Unavailable(message) });
+            emit(context, Output::Monitor { session, state: MonitorState::Unavailable(message), node: false });
         }
         replayed
     }
@@ -152,22 +190,22 @@ impl ServerTools {
         }
         let Some(runner) = runner else {
             let message = Message::new(i18n::text("monitor.unavailable_no_runner"));
-            emit(context, Output::Monitor { session, state: MonitorState::Unavailable(message) });
+            emit(context, Output::Monitor { session, state: MonitorState::Unavailable(message), node: false });
             return;
         };
         let Some(generation) = self.monitor_run.fetches.begin(session) else {
             return;
         };
-        let previous = self
-            .monitor_run
-            .fetches
-            .slot(session)
-            .and_then(|slot| slot.latest.as_ref())
-            .filter(|_| !pair)
-            .map(|taken| (taken.sample.clone(), taken.at));
+        let latest = self.monitor_run.fetches.slot(session).and_then(|slot| slot.latest.as_ref());
+        // After a Node's snapshot there is nothing to measure rates from, so the probe is taken twice.
+        let pair = pair || latest.is_some_and(|taken| taken.sample.is_none());
+        let previous = latest.filter(|_| !pair).and_then(|taken| Some((taken.sample.clone()?, taken.at)));
+        let settled = self.monitor_run.changed.get(&session).is_none_or(|changed| changed.elapsed() >= NODE_SETTLES);
+        let node_health =
+            self.monitor_run.node_health.filter(|_| settled && !self.monitor_run.without_node.contains(&session));
         let outbox = context.outbox();
         let cancel = context.tasks().spawn("monitor-fetch", Scope::Session(session), move |cancel| {
-            fetch(runner, session, generation, outbox, cancel, pair, previous)
+            fetch(runner, node_health, session, generation, outbox, cancel, (pair, previous))
         });
         self.monitor_run.cancels.insert(session, cancel);
     }
@@ -183,12 +221,18 @@ impl ServerTools {
         let Some(slot) = slot else {
             return;
         };
+        let node = matches!(update, MonitorUpdate::Node { .. });
         let (state, notice) = match update {
+            MonitorUpdate::Node { snapshot, at } => {
+                slot.failures = 0;
+                slot.latest = Some(Taken { snapshot: (*snapshot).clone(), sample: None, at });
+                (MonitorState::Snapshot(snapshot), None)
+            }
             MonitorUpdate::Snapshot { snapshot, sample, at, last } => {
                 if last {
                     slot.failures = 0;
                 }
-                slot.latest = Some(Taken { snapshot: (*snapshot).clone(), sample, at });
+                slot.latest = Some(Taken { snapshot: (*snapshot).clone(), sample: Some(sample), at });
                 (MonitorState::Snapshot(snapshot), None)
             }
             MonitorUpdate::Unavailable(message) => {
@@ -207,7 +251,13 @@ impl ServerTools {
         if let Some(message) = notice {
             context.report(Severity::Warning, message);
         }
-        emit(context, Output::Monitor { session, state });
+        emit(context, Output::Monitor { session, state, node });
+    }
+
+    pub(super) fn without_node_health(&mut self, session: SessionId, generation: u64) {
+        if self.monitor_run.fetches.current(session, generation).is_some() {
+            self.monitor_run.without_node.insert(session);
+        }
     }
 
     pub(super) fn signal_process(
@@ -258,6 +308,7 @@ impl ServerTools {
             context.report(Severity::Warning, i18n::text("monitor.unavailable_no_runner"));
             return;
         };
+        self.monitor_run.changed.insert(session, Instant::now());
         let success = match &change {
             Change::Signal(signal) => {
                 let word = match signal {

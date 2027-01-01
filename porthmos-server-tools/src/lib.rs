@@ -8,8 +8,8 @@ pub mod feature;
 pub mod fetch;
 
 pub use feature::{
-    ContainerChildren, ContainersState, ID, Listing, LogId, LogState, MonitorState, NodeServices, OpenedFiles, Output,
-    PortsState, Request, ServerTools, ServicesState,
+    ContainerChildren, ContainersState, ID, Listing, LogId, LogState, MonitorState, NodeHealth, NodeServices,
+    OpenedFiles, Output, PortsState, Request, ServerTools, ServicesState,
 };
 
 use porthmos_i18n as i18n;
