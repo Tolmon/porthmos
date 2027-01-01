@@ -386,9 +386,15 @@ not supported yet.
   which servers were reached; one that was not refuses when the certificate
   expires, at most 24 hours later. Revoke the same name again to retry. There is
   no way back: use a new name. Your own user on this computer cannot be revoked
-  from it. Revoking does not end open sessions, remove groups or touch
-  `authorized_keys`, and it goes by name, so a revoked person's key can be
-  certified again under another one. Only servers trusted from this version on
+  from it. On each server reached, an SSH connection that the server's journal
+  shows was opened with a revoked certificate is then closed; other logins by
+  the same person, and programs they left running, are not. Revoking a whole
+  user also removes their name from every account's list there. An account
+  that listed nobody else leaves the `porthmos`, `porthmos-operator` and
+  `porthmos-owner` groups, unless it is root, the account you are connected
+  with or, for `porthmos-owner`, its only member. No account, file or
+  `authorized_keys` line is removed. Revoking goes by name, so a revoked
+  person's key can be certified again under another one. Only servers trusted from this version on
   are listed; trust the older ones again.
 
 ## Agent

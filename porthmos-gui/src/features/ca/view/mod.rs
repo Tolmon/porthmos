@@ -131,6 +131,13 @@ fn revoked_on<'a>(revocation: &Revocation, palette: &Palette) -> Element<'a, Mes
         };
         let text = format!("{mark} {} \u{b7} {said}", server.server);
         list = list.push(wrapped_label(text, color));
+        for done in &server.done {
+            list = list.push(wrapped_label(printable(done), palette.fg_dim));
+        }
+        if let Some(why) = &server.unfinished {
+            let text = i18n::text_with("gui.ca.unfinished", &[("why", &printable(why))]);
+            list = list.push(wrapped_label(text, palette.err));
+        }
     }
     list.push(wrapped_label(i18n::text("gui.ca.revocation_note"), palette.fg_dim)).into()
 }

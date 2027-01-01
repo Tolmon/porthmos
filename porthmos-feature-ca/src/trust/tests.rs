@@ -242,3 +242,48 @@ fn the_undo_restores_the_sshd_settings_and_the_list_they_name_exists() {
     assert_eq!(std::fs::read_to_string(format!("{root}/conf")).unwrap(), before);
     assert!(std::path::Path::new(&list).exists(), "sshd would refuse every key");
 }
+
+#[tokio::test]
+async fn the_accounts_of_a_trusting_server_are_read_and_an_untrusting_one_has_none() {
+    let exec = server("trusted\nanna porthmos-user:anna\n");
+    // The fake answers this read, which also says "echo trusted", with `seen`.
+    let listed_there = listed(exec.as_ref()).await.unwrap();
+    assert_eq!(listed_there, Some(vec![("anna".into(), "porthmos-user:anna".into())]));
+    assert_eq!(listed(server("").as_ref()).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn cleanup_reports_what_was_done_and_left() {
+    let exec = FakeExec::new();
+    exec.respond_with(|command| {
+        let porthmos_exec::Invocation::Shell(line) = &command.invocation else {
+            return Ok(exit(0, "ID=debian\n"));
+        };
+        let said = if line.contains("journalctl") {
+            "ended\nended\n"
+        } else {
+            "kept ops shared\nungrouped carol\nremoved carol\nremoved ops\nkept boss owner\n"
+        };
+        Ok(exit(0, said))
+    });
+    let cleanup = Cleanup { ca_key: CA, serials: &[7, 9], user: Some("carol"), login: "porthmos" };
+    let cleaned = clean_server(exec.as_ref(), &cleanup).await.unwrap();
+    assert_eq!(cleaned.ended, 2);
+    assert_eq!(cleaned.removed, ["carol", "ops"]);
+    assert_eq!(cleaned.ungrouped, ["carol"]);
+    assert_eq!(cleaned.kept, [("ops".into(), Kept::Shared), ("boss".into(), Kept::LastOwner)]);
+    let scripts = lines(&exec);
+    assert!(scripts[0].contains("serials='7 9'") && scripts[1].contains("porthmos-user:carol"));
+}
+
+#[tokio::test]
+async fn a_device_touches_no_account_and_a_name_that_is_not_plain_touches_nothing() {
+    let exec = server("");
+    let cleanup = Cleanup { ca_key: CA, serials: &[7], user: None, login: "porthmos" };
+    clean_server(exec.as_ref(), &cleanup).await.unwrap();
+    assert!(!lines(&exec)[0].contains("gpasswd"));
+    let exec = server("");
+    let cleanup = Cleanup { user: Some("a'; reboot"), ..cleanup };
+    assert!(clean_server(exec.as_ref(), &cleanup).await.is_err());
+    assert!(lines(&exec).is_empty());
+}

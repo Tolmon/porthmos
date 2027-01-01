@@ -59,6 +59,10 @@ pub struct ServerResult {
     pub server: String,
     /// Why it was not reached; `None` when the server now refuses the certificates.
     pub problem: Option<String>,
+    /// What else was done there, and what was deliberately left.
+    pub done: Vec<String>,
+    /// Why ending sessions and removing access failed on a server that was reached.
+    pub unfinished: Option<String>,
 }
 
 /// A certificate for someone else's key, to give back to them.

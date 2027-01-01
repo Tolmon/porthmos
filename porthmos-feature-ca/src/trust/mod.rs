@@ -8,7 +8,7 @@ use std::future::Future;
 
 use porthmos_blueprint::{Blueprint, Checks, SSH_CA, apply, plan};
 use porthmos_exec::{Command, Exec, Privilege};
-use ssh_key::PublicKey;
+use ssh_key::{HashAlg, PublicKey};
 
 use crate::store::valid_name;
 
@@ -265,6 +265,178 @@ where
     }
     let change = format!("set -e; umask 022; i={INPUTS}\n{}", add_revoked(serials));
     guarded(exec, true, change, login).await.map(drop)
+}
+
+/// Who the server's accounts accept, as `(account, principal)`; `None` when it does not trust an authority.
+pub async fn listed(exec: &dyn Exec) -> Result<Option<Vec<(String, String)>>, TrustError> {
+    let seen = root(
+        exec,
+        format!(
+            "[ -e {CONFIG} ] || exit 0; echo trusted\n\
+             for p in {SSHD_FILES}/principals/*; do\n\
+             [ ! -f \"$p\" ] || awk -v a=\"${{p##*/}}\" '{{ print a, $0 }}' \"$p\"\n\
+             done"
+        ),
+    )
+    .await
+    .map_err(TrustError::Undone)?;
+    let mut lines = seen.lines();
+    let pair = |line: &str| line.split_once(' ').map(|(account, name)| (account.to_string(), name.to_string()));
+    Ok((lines.next() == Some("trusted")).then(|| lines.filter_map(pair).collect()))
+}
+
+/// What is left to take from revoked holders once the server refuses their certificates.
+pub struct Cleanup<'a> {
+    pub ca_key: &'a str,
+    /// Every serial revoked so far: a session opened with one of them is ended.
+    pub serials: &'a [u64],
+    /// The user revoked as a whole; `None` when only a device is.
+    pub user: Option<&'a str>,
+    /// The account the desktop is connected with.
+    pub login: &'a str,
+}
+
+/// Why an account that accepted the revoked user stays in a Porthmos group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// Others log in to it too.
+    Shared,
+    Root,
+    /// The desktop is connected with it.
+    Login,
+    /// It is the only member of `porthmos-owner`.
+    LastOwner,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Cleaned {
+    /// SSH connections closed because a revoked certificate opened them.
+    pub ended: usize,
+    /// The accounts that no longer list the user.
+    pub removed: Vec<String>,
+    /// The accounts, the user's alone, taken out of Porthmos groups.
+    pub ungrouped: Vec<String>,
+    pub kept: Vec<(String, Kept)>,
+}
+
+/// Takes a revoked user off the accounts' lists. An account that listed nobody else also leaves the Porthmos
+/// groups, before its list changes, so that a failure can be tried again. No account or file of a user is removed.
+fn remove_user(user: &str, login: &str) -> String {
+    let line = format!("{}{user}", porthmos_ca::USER_PREFIX);
+    format!(
+        "for p in {SSHD_FILES}/principals/*; do\n\
+         [ -f \"$p\" ] && grep -qxF '{line}' \"$p\" || continue\n\
+         a=${{p##*/}}; left=\n\
+         for g in porthmos porthmos-operator porthmos-owner; do\n\
+         m=$(getent group $g | cut -d: -f4)\n\
+         case \",$m,\" in *\",$a,\"*) ;; *) continue ;; esac\n\
+         if grep -qvxF '{line}' \"$p\"; then echo \"kept $a shared\"; break\n\
+         elif [ \"$(id -u \"$a\")\" = 0 ]; then echo \"kept $a root\"; break\n\
+         elif [ \"$a\" = '{login}' ] || [ \"$a\" = \"${{SUDO_USER:-}}\" ]; then echo \"kept $a login\"; break\n\
+         elif [ $g = porthmos-owner ] && [ \"$m\" = \"$a\" ]; then echo \"kept $a owner\"; continue; fi\n\
+         gpasswd -d \"$a\" $g >/dev/null; left=1\n\
+         done\n\
+         [ -z \"$left\" ] || echo \"ungrouped $a\"\n\
+         for f in \"{INPUTS}/principals/$a\" \"$p\"; do\n\
+         [ -f \"$f\" ] || continue\n\
+         n=/etc/porthmos/principals.new\n\
+         grep -vxF '{line}' \"$f\" > $n || [ $? = 1 ]\n\
+         if [ -s $n ]; then chmod 644 $n; mv $n \"$f\"; else rm -f $n \"$f\"; fi\n\
+         done\n\
+         echo \"removed $a\"\n\
+         done"
+    )
+}
+
+/// Closes the SSH connections that a revoked certificate opened. Only sshd's own login record names a session's
+/// certificate, so a connection is closed when this boot's journal says that very process accepted a revoked serial
+/// of this authority: one that started before the record was written, not a later one with the same number. Every
+/// other session is left alone, those of the same account too.
+///
+/// shortcut: a login the journal no longer holds, or was told not to log (`LogLevel` below INFO), is not found.
+fn end_sessions(fingerprint: &str, serials: &[u64]) -> String {
+    let serials: Vec<String> = serials.iter().map(u64::to_string).collect();
+    let serials = serials.join(" ");
+    format!(
+        "mine=' '; p=$$\n\
+         while [ \"$p\" -gt 1 ]; do mine=\"$mine$p \"; p=$(awk '/^PPid:/ {{ print $2 }}' /proc/$p/status); done\n\
+         hz=$(getconf CLK_TCK)\n\
+         log=$(mktemp); trap 'rm -f \"$log\"' EXIT\n\
+         journalctl -q -b -o export _UID=0 _COMM=sshd-session + _UID=0 _COMM=sshd > \"$log\"\n\
+         found=$(awk -v serials='{serials}' -v ca='{fingerprint}' '\n\
+         BEGIN {{ split(serials, list, \" \"); for (i in list) revoked[list[i]] = 1 }}\n\
+         /^__MONOTONIC_TIMESTAMP=/ {{ t = substr($0, 23) }}\n\
+         /^_PID=/ {{ p = substr($0, 6) }}\n\
+         /^MESSAGE=Accepted / {{ m = substr($0, 9) }}\n\
+         /^$/ {{ if (m != \"\") {{ at[p] = t; said[p] = m }} m = \"\" }}\n\
+         END {{ for (p in said) {{\n\
+         m = said[p]\n\
+         if (m !~ /^Accepted publickey for [^ ]+ from [^ ]+ port [0-9]+ ssh2: [A-Z0-9-]+-CERT /) continue\n\
+         if (substr(m, length(m) - length(ca)) != \" \" ca || !match(m, /\\(serial [0-9]+\\) CA [^ ]+ [^ ]+$/)) continue\n\
+         split(substr(m, RSTART + 8), word, \")\")\n\
+         if (word[1] in revoked) print p, at[p]\n\
+         }} }}' \"$log\")\n\
+         echo \"$found\" | while read -r p at; do\n\
+         [ -n \"$p\" ] && [ -r /proc/$p/stat ] || continue\n\
+         case $mine in *\" $p \"*) continue ;; esac\n\
+         case $(cat /proc/$p/comm) in sshd | sshd-session) ;; *) continue ;; esac\n\
+         began=$(sed 's/.*) //' /proc/$p/stat | awk '{{ print $20 }}')\n\
+         [ -n \"$began\" ] && [ \"$at\" -ge $((began * 1000000 / hz)) ] || continue\n\
+         ! kill $p 2>/dev/null || echo ended\n\
+         done"
+    )
+}
+
+/// Run only on a server that already refuses the revoked certificates, so that an ended session cannot come back.
+pub async fn clean_server(exec: &dyn Exec, cleanup: &Cleanup<'_>) -> Result<Cleaned, String> {
+    let Cleanup { ca_key, serials, user, login } = *cleanup;
+    // These are pasted into a root shell, as in `trust_server`.
+    let plain = key_line(ca_key).as_deref() == Some(ca_key);
+    if !plain || !user.is_none_or(valid_name) {
+        return Err("not a plain key or user".into());
+    }
+    let key = PublicKey::from_openssh(ca_key).map_err(|error| error.to_string())?;
+    let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+    // An account name that could not be one of a server's is left out rather than quoted.
+    let login = if valid_account(login) { login } else { "" };
+    // Two commands, so that a failure of one does not keep the other from running.
+    let mut scripts = Vec::new();
+    if !serials.is_empty() {
+        scripts.push(end_sessions(&fingerprint, serials));
+    }
+    if let Some(user) = user {
+        scripts.push(remove_user(user, login));
+    }
+    let (mut said, mut failed) = (String::new(), Vec::new());
+    for script in scripts {
+        match root(exec, format!("set -e; umask 022\n{script}")).await {
+            Ok(output) => said.push_str(&output),
+            Err(why) => failed.push(why),
+        }
+    }
+    if !failed.is_empty() {
+        return Err(failed.join("\n"));
+    }
+    let mut cleaned = Cleaned::default();
+    for line in said.lines() {
+        let mut words = line.split(' ');
+        match (words.next(), words.next(), words.next()) {
+            (Some("ended"), ..) => cleaned.ended += 1,
+            (Some("removed"), Some(account), _) => cleaned.removed.push(account.into()),
+            (Some("ungrouped"), Some(account), _) => cleaned.ungrouped.push(account.into()),
+            (Some("kept"), Some(account), Some(why)) => {
+                let why = match why {
+                    "root" => Kept::Root,
+                    "login" => Kept::Login,
+                    "owner" => Kept::LastOwner,
+                    _ => Kept::Shared,
+                };
+                cleaned.kept.push((account.into(), why));
+            }
+            _ => {}
+        }
+    }
+    Ok(cleaned)
 }
 
 #[cfg(test)]

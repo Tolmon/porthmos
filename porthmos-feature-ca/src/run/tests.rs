@@ -114,3 +114,24 @@ async fn creating_and_issuing_run_as_tasks_and_publish_the_result() {
     let results = state.revocation.unwrap().servers;
     assert!(matches!(&results[..], [one] if one.problem.is_some()), "{results:?}");
 }
+
+#[test]
+fn the_test_login_uses_someone_the_server_still_accepts() {
+    let server = Server {
+        connection: "web".into(),
+        host: "web.test".into(),
+        port: 22,
+        account: "deploy".into(),
+        user: "anna".into(),
+    };
+    let listed = |lines: &[(&str, &str)]| -> Vec<(String, String)> {
+        lines.iter().map(|(account, user)| (account.to_string(), format!("porthmos-user:{user}"))).collect()
+    };
+    let revoked = vec!["anna".to_string()];
+    let pick = |lines: &[(&str, &str)]| test_as(&listed(lines), &server, &revoked);
+    let pair = |account: &str, user: &str| Some((account.to_string(), user.to_string()));
+    assert_eq!(pick(&[("deploy", "anna"), ("deploy", "bob")]), pair("deploy", "bob"));
+    assert_eq!(pick(&[("deploy", "anna"), ("root", "bob")]), pair("root", "bob"), "not the revoked one");
+    assert_eq!(pick(&[("deploy", "anna")]), pair("deploy", "anna"), "while it is still listed");
+    assert_eq!(pick(&[]), None);
+}
