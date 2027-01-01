@@ -7,10 +7,10 @@ use iced::Task;
 use porthmos_core::i18n::label as tr;
 use porthmos_core::{AuditRecord, AuditStatus, Command, Envelope, i18n};
 use porthmos_feature_plans::{
-    BUILT_IN, Blueprint, ID as PLANS_ID, MAX_BYTES, Part, PlanCommand, PlanState, Step, cluster,
+    BUILT_IN, Blueprint, ID as PLANS_ID, MAX_BYTES, Part, PlanCommand, PlanState, Step, cluster, manifest::Draft,
 };
 
-use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
+use super::{Enter, FeatureAction, FeatureId, FeatureView, ModalContent, Page, RailEntry, RailGroup, Shell};
 use crate::icons::Icon;
 use crate::theme::Palette;
 
@@ -160,7 +160,7 @@ pub struct Plans {
 }
 
 impl Plans {
-    fn choose(&mut self, shell: &Shell<'_, ()>, blueprint: Box<Blueprint>) {
+    fn choose(&mut self, shell: &Shell<'_, Box<Draft>>, blueprint: Box<Blueprint>) {
         self.read(shell);
         let Some(connection) = self.connection.clone() else {
             return;
@@ -171,7 +171,9 @@ impl Plans {
 
     /// Shows the plan of a built-in blueprint for `connection`, as if both were chosen on the page. A plan that
     /// is running stays on screen instead.
-    pub(crate) fn open_built_in(&mut self, shell: &mut Shell<'_, ()>, connection: String, name: &str) -> Task<Message> {
+    pub(crate) fn open_built_in(
+        &mut self, shell: &mut Shell<'_, Box<Draft>>, connection: String, name: &str,
+    ) -> Task<Message> {
         if !self.busy() {
             self.read(shell);
             self.connection = Some(connection);
@@ -195,7 +197,7 @@ impl Plans {
     }
 
     /// Keeps the choice of server valid: the open ones, starting from the active tab.
-    fn read(&mut self, shell: &Shell<'_, ()>) {
+    fn read(&mut self, shell: &Shell<'_, Box<Draft>>) {
         self.connections = shell.open.clone();
         if self.connection.as_ref().is_none_or(|name| !self.connections.contains(name)) {
             self.connection = shell.active.clone().or_else(|| self.connections.first().cloned());
@@ -212,7 +214,7 @@ impl Plans {
         self.history.read(records, status);
     }
 
-    fn send(shell: &mut Shell<'_, ()>, command: PlanCommand) {
+    fn send(shell: &mut Shell<'_, Box<Draft>>, command: PlanCommand) {
         shell.send(Command::Feature(Envelope::new(PLANS_ID, command)));
     }
 }
@@ -240,11 +242,12 @@ async fn pick() -> Option<Result<Box<Blueprint>, String>> {
 
 impl FeatureView for Plans {
     type Message = Message;
-    type Modal = ();
+    /// A change to the manifest, shown before it is committed.
+    type Modal = Box<Draft>;
 
     const ID: FeatureId = PLANS_ID;
 
-    fn event(&mut self, shell: &mut Shell<'_, ()>, event: &Envelope) -> Task<Message> {
+    fn event(&mut self, shell: &mut Shell<'_, Self::Modal>, event: &Envelope) -> Task<Message> {
         self.read(shell);
         if let Some(state) = event.payload::<PlanState>()
             && let Some(chosen) = self.chosen.as_mut()
@@ -258,7 +261,7 @@ impl FeatureView for Plans {
         Task::none()
     }
 
-    fn update(&mut self, shell: &mut Shell<'_, ()>, message: Message) -> Task<Message> {
+    fn update(&mut self, shell: &mut Shell<'_, Self::Modal>, message: Message) -> Task<Message> {
         self.read(shell);
         match message {
             Message::Connection(name) => self.connection = Some(name),
@@ -291,7 +294,13 @@ impl FeatureView for Plans {
             }
             Message::Close => {}
             Message::Entries(at) => self.history.toggle(at),
-            Message::Manifest(message) => return self.manifest.update(message).map(Message::Manifest),
+            Message::Manifest(message) => {
+                let (task, ask) = self.manifest.update(message);
+                if let Some(draft) = ask {
+                    shell.modal(draft);
+                }
+                return task.map(Message::Manifest);
+            }
             message => {
                 let Some(chosen) = self.chosen.as_mut() else {
                     return Task::none();
@@ -348,6 +357,26 @@ impl FeatureView for Plans {
         Task::none()
     }
 
+    fn modal<'a>(&'a self, draft: &'a Box<Draft>, palette: &'a Palette) -> Option<ModalContent<'a, Message>> {
+        let content = manifest::confirm(draft, palette);
+        Some(ModalContent {
+            title: content.title,
+            body: content.body.map(Message::Manifest),
+            accept: content.accept,
+            cancel: content.cancel,
+            cautious: content.cautious,
+            width: content.width,
+        })
+    }
+
+    fn modal_accepted(&mut self, _shell: &mut Shell<'_, Self::Modal>, draft: Box<Draft>) -> Task<Message> {
+        self.manifest.commit(draft).map(Message::Manifest)
+    }
+
+    fn modal_enter(&self, draft: &Box<Draft>) -> Enter {
+        manifest::enter(draft)
+    }
+
     fn rail_entry(&self) -> Option<RailEntry> {
         let title = i18n::text("gui.plans.title");
         Some(RailEntry { group: RailGroup::Server, priority: 40, title, action: SHOW })
@@ -367,7 +396,7 @@ impl FeatureView for Plans {
         &[FeatureAction { name: SHOW, title: || tr("Show plans") }]
     }
 
-    fn run_action(&mut self, shell: &mut Shell<'_, ()>, name: &'static str) -> Task<Message> {
+    fn run_action(&mut self, shell: &mut Shell<'_, Self::Modal>, name: &'static str) -> Task<Message> {
         if name == SHOW {
             self.read(shell);
             shell.show(PLANS_ID);

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use tempfile::TempDir;
 
-use super::*;
+use super::{commit as commit_draft, *};
 
 const PROJECT: &str = "format = 1\nname = \"shop\"\nhosts = [\"web1\"]\n\n[environments.dev]\n\n[environments.prod]\n";
 const DEV: &str = "# the shop\n[apps.web]\nimage = \"shop:1\"\nhosts = [\"web1\"]\nports = [8080] # http\n";
@@ -32,6 +32,33 @@ fn repository() -> (TempDir, PathBuf) {
     }
     fs::write(path.join("project.toml"), PROJECT).unwrap();
     fs::write(path.join("env/dev.toml"), DEV).unwrap();
+    commit(&path);
+    (temporary, path)
+}
+
+fn add_route(
+    repository: &Path, environment: &str, host: &str, app: &str, port: NonZeroU16, tls: Tls,
+) -> Result<Snapshot, Problem> {
+    let (environment, host, app) = (environment.into(), host.into(), app.into());
+    change(repository, Change::AddRoute { environment, host, app, port, tls })
+}
+
+fn change(repository: &Path, change: Change) -> Result<Snapshot, Problem> {
+    commit_draft(repository, &prepare(repository, change)?)
+}
+
+fn remove_route(host: &str) -> Change {
+    Change::RemoveRoute { environment: "dev".into(), host: host.into() }
+}
+
+fn dev(repository: &Path) -> String {
+    fs::read_to_string(repository.join("env/dev.toml")).unwrap()
+}
+
+/// Commits `text` as the dev environment.
+fn with_dev(text: &str) -> (TempDir, PathBuf) {
+    let (temporary, path) = repository();
+    fs::write(path.join("env/dev.toml"), text).unwrap();
     commit(&path);
     (temporary, path)
 }
@@ -119,4 +146,108 @@ fn a_committed_symlink_is_refused() {
     std::os::unix::fs::symlink("/etc/hostname", path.join("env/dev.toml")).unwrap();
     commit(&path);
     assert!(matches!(read(&path), Err(Problem::Other(text)) if text.contains("regular file")));
+}
+
+const ROUTED: &str = r#"# the shop
+[apps.web]
+image = "shop:1"
+hosts = ["web1"]
+ports = [8080] # http
+
+# the public site
+[routes."a.example.com"]
+app = "web"
+# the plain port
+port = 8080
+
+# the old name, still used
+[routes."b.example.com"]
+app = "web"
+port = 8080
+"#;
+
+#[test]
+fn removing_a_route_is_one_commit_that_takes_its_lines_and_no_comment() {
+    let (temporary, path) = with_dev(ROUTED);
+    let draft = prepare(&path, remove_route("a.example.com")).unwrap();
+    assert_eq!((dev(&path).as_str(), count(&path).as_str()), (ROUTED, "2"), "preparing writes nothing");
+    assert_eq!(draft.message, "Remove route a.example.com from dev");
+    assert!(draft.diff.starts_with("@@") && draft.diff.contains("\n-[routes.\"a.example.com\"]"), "{}", draft.diff);
+
+    let snapshot = commit_draft(&path, &draft).unwrap();
+    assert_eq!(count(&path), "3");
+    let block = "[routes.\"a.example.com\"]\napp = \"web\"\n# the plain port\nport = 8080\n\n";
+    assert_eq!(dev(&path), ROUTED.replace(block, "# the plain port\n\n"));
+    assert_eq!(snapshot.manifest.environments["dev"].routes.keys().collect::<Vec<_>>(), ["b.example.com"]);
+    git(temporary.path(), &["clone", "-q", "manifest", "clone"]).unwrap();
+    assert_eq!(at(&temporary.path().join("clone"), &snapshot.commit).unwrap(), snapshot);
+
+    change(&path, remove_route("b.example.com")).unwrap();
+    assert!(dev(&path).contains("# the old name, still used"), "{}", dev(&path));
+}
+
+#[test]
+fn a_route_written_in_another_shape_is_removed_alone_or_not_at_all() {
+    let app = "[apps.web]\nimage = \"shop:1\"\nhosts = [\"web1\"]\n";
+    let dotted = format!(
+        "{app}\n[routes]\n\"a.example.com\".app = \"web\"\n\"a.example.com\".port = 80\n\
+         \"b.example.com\" = {{ app = \"web\", port = 80 }}\n"
+    );
+    let (_temporary, path) = with_dev(&dotted);
+    change(&path, remove_route("a.example.com")).unwrap();
+    change(&path, remove_route("b.example.com")).unwrap();
+    assert_eq!(dev(&path), format!("{app}\n[routes]\n"));
+
+    let inline = format!(
+        "routes = {{ \"a.example.com\" = {{ app = \"web\", port = 80 }}, \"b.example.com\" = {{ app = \"web\", \
+         port = 80 }} }}\n{app}"
+    );
+    let (_temporary, path) = with_dev(&inline);
+    assert_eq!(prepare(&path, remove_route("a.example.com")), Err(Problem::ByHand));
+    assert_eq!(dev(&path), inline);
+}
+
+#[test]
+fn what_is_not_committed_is_never_written_over() {
+    let (_temporary, path) = with_dev(ROUTED);
+    let draft = prepare(&path, remove_route("a.example.com")).unwrap();
+
+    let edited = format!("{ROUTED}# not yet committed\n");
+    fs::write(path.join("env/dev.toml"), &edited).unwrap();
+    assert_eq!(commit_draft(&path, &draft), Err(Problem::Uncommitted));
+    assert_eq!(prepare(&path, remove_route("a.example.com")), Err(Problem::Uncommitted));
+    assert_eq!(dev(&path), edited);
+
+    // git says nothing of this file, and it is still the person's.
+    git(&path, &["update-index", "--assume-unchanged", "env/dev.toml"]).unwrap();
+    assert_eq!(commit_draft(&path, &draft), Err(Problem::Uncommitted));
+    assert_eq!(dev(&path), edited);
+    git(&path, &["update-index", "--no-assume-unchanged", "env/dev.toml"]).unwrap();
+
+    commit(&path);
+    assert_eq!(commit_draft(&path, &draft), Err(Problem::Moved));
+    assert_eq!((dev(&path), count(&path)), (edited, "3".to_string()));
+}
+
+#[test]
+fn an_ignored_environment_file_is_not_written_over() {
+    let (_temporary, path) = repository();
+    fs::write(path.join(".gitignore"), "env/prod.toml\n").unwrap();
+    commit(&path);
+    fs::write(path.join("env/prod.toml"), DEV).unwrap();
+    assert_eq!(add_route(&path, "prod", "a.example.com", "web", port(), Tls::Off), Err(Problem::Uncommitted));
+    assert_eq!(fs::read_to_string(path.join("env/prod.toml")).unwrap(), DEV);
+}
+
+#[test]
+fn an_unknown_key_or_windows_line_endings_stop_every_change() {
+    let unknown = format!("{ROUTED}replicas = 2\n");
+    let (_temporary, path) = with_dev(&unknown);
+    assert!(matches!(prepare(&path, remove_route("a.example.com")), Err(Problem::Other(_))));
+    assert_eq!(dev(&path), unknown);
+
+    let windows = ROUTED.replace('\n', "\r\n");
+    let (_temporary, path) = with_dev(&windows);
+    assert_eq!(prepare(&path, remove_route("a.example.com")), Err(Problem::LineEndings));
+    assert_eq!(dev(&path), windows);
 }

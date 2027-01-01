@@ -5,17 +5,19 @@
 
 use std::{
     fs,
-    io::Write,
+    io::{ErrorKind, Write},
     num::NonZeroU16,
+    ops::Range,
     path::Path,
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
 };
 
 pub use porthmos_manifest::{App, Environment, Manifest, Tls};
 use porthmos_manifest::{
-    MAX_FILE_BYTES, load, open, save,
-    toml_edit::{DocumentMut, Item, Table, value},
+    MAX_FILE_BYTES, load, save,
+    toml_edit::{Document, DocumentMut, Item, Key, Table, value},
 };
+use tempfile::TempDir;
 
 /// What one commit says should exist.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,10 +36,53 @@ pub enum Problem {
     Detached,
     /// Manifest files have changes that are not committed; they are the person's to commit.
     Uncommitted,
+    /// Another commit was made since the change was shown.
+    Moved,
     /// Some environment already routes this host.
     RouteExists,
+    /// The file has Windows line endings in git, and writing it would rewrite every line.
+    LineEndings,
+    /// The entry shares its lines with others, so removing it could take more than it.
+    ByHand,
     /// What git or the manifest's validation said.
     Other(String),
+}
+
+/// One change to one environment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    AddRoute { environment: String, host: String, app: String, port: NonZeroU16, tls: Tls },
+    RemoveRoute { environment: String, host: String },
+}
+
+impl Change {
+    pub fn environment(&self) -> &str {
+        match self {
+            Change::AddRoute { environment, .. } | Change::RemoveRoute { environment, .. } => environment,
+        }
+    }
+
+    fn message(&self) -> String {
+        match self {
+            Change::AddRoute { environment, host, .. } => format!("Add route {host} to {environment}"),
+            Change::RemoveRoute { environment, host } => format!("Remove route {host} from {environment}"),
+        }
+    }
+}
+
+/// A change that was worked out and not yet made: what the person is shown before it is committed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Draft {
+    pub change: Change,
+    /// The file it changes, from the top of the repository.
+    pub file: String,
+    /// The commit message.
+    pub message: String,
+    /// The changed lines of the file, as `git diff` writes them.
+    pub diff: String,
+    /// The commit it was worked out from, and the file's new text.
+    commit: String,
+    after: String,
 }
 
 /// The most manifest files read from a commit; each directory is further bounded by [`load`].
@@ -51,6 +96,13 @@ pub fn read(repository: &Path) -> Result<Snapshot, Problem> {
 
 /// The plan of `revision`, from its committed files only: the checkout is not looked at.
 pub fn at(repository: &Path, revision: &str) -> Result<Snapshot, Problem> {
+    let (commit, files) = committed(repository, revision)?;
+    let manifest = load(files.path()).map_err(invalid)?;
+    Ok(Snapshot { commit, manifest })
+}
+
+/// The full id of `revision` and a temporary directory with its manifest files.
+fn committed(repository: &Path, revision: &str) -> Result<(String, TempDir), Problem> {
     // git would otherwise answer for a repository further up.
     if !repository.join(".git").exists() {
         return Err(Problem::NotARepository);
@@ -88,69 +140,210 @@ pub fn at(repository: &Path, revision: &str) -> Result<Snapshot, Problem> {
         let mut file = fs::File::create(target).map_err(other)?;
         file.write_all(&git(repository, &["cat-file", "blob", object])?).map_err(other)?;
     }
-    let manifest = load(files.path()).map_err(invalid)?;
-    Ok(Snapshot { commit, manifest })
+    Ok((commit, files))
 }
 
-/// Adds a route to `env/<environment>.toml` and commits that file alone. On an error the repository is as it was.
-pub fn add_route(
-    repository: &Path, environment: &str, host: &str, app: &str, port: NonZeroU16, tls: Tls,
-) -> Result<Snapshot, Problem> {
-    let before = read(repository)?;
+/// Works out `change` and checks that the manifest stays valid with it. Nothing in the repository is written.
+pub fn prepare(repository: &Path, change: Change) -> Result<Draft, Problem> {
+    let (commit, files) = committed(repository, "HEAD")?;
+    let before = load(files.path()).map_err(invalid)?;
+    let environment = change.environment().to_string();
+    if !before.environments.contains_key(&environment) {
+        return Err(refused("no such environment"));
+    }
+    if let Change::AddRoute { host, .. } = &change
+        && before.environments.values().any(|environment| environment.routes.contains_key(host))
+    {
+        return Err(Problem::RouteExists);
+    }
+    let file = format!("env/{environment}.toml");
+    let original = fs::read_to_string(files.path().join(&file)).ok();
+    if original.as_deref().is_some_and(|text| text.contains('\r')) {
+        return Err(Problem::LineEndings);
+    }
+    unchanged(repository, &file, original.as_deref())?;
+
+    let text = original.clone().unwrap_or_default();
+    let document = edited(&text, &change)?;
+    // An environment has no file while it is empty.
+    fs::create_dir_all(files.path().join("env")).map_err(other)?;
+    let after = save(files.path(), &file, &document).map_err(invalid)?;
+    if let Some(expected) = removed(&before, &change)
+        && expected != after
+    {
+        return Err(Problem::ByHand);
+    }
+    let after = fs::read_to_string(files.path().join(&file)).map_err(other)?;
+    let diff = diff(files.path(), &text, &after)?;
+    let message = change.message();
+    Ok(Draft { change, file, message, diff, commit, after })
+}
+
+/// Writes the draft's file and commits that file alone. On an error the repository is as it was.
+pub fn commit(repository: &Path, draft: &Draft) -> Result<Snapshot, Problem> {
+    let (head, files) = committed(repository, "HEAD")?;
+    if head != draft.commit {
+        return Err(Problem::Moved);
+    }
+    let file = draft.file.as_str();
+    let committed = fs::read_to_string(files.path().join(file)).ok();
+    unchanged(repository, file, committed.as_deref())?;
+    let target = repository.join(file);
+    let original = fs::read(&target).ok();
+    fs::create_dir_all(repository.join("env")).map_err(other)?;
+    let document = draft.after.parse::<DocumentMut>().map_err(|_| refused("not valid TOML"))?;
+    save(repository, file, &document).map_err(invalid)?;
+
+    let done = git(repository, &["add", "--", file])
+        .and_then(|_| git(repository, &["commit", "-q", "-m", &draft.message, "--", file]));
+    if let Err(problem) = done {
+        // The file had no changes of the person's before this, so putting it back loses nothing.
+        match original {
+            Some(text) => fs::write(&target, text).map_err(other)?,
+            None => fs::remove_file(&target).map_err(other)?,
+        }
+        git(repository, &["reset", "-q", "--", file])?;
+        return Err(problem);
+    }
+    read(repository)
+}
+
+/// Refuses unless a branch is checked out and the manifest files are as committed.
+fn unchanged(repository: &Path, file: &str, committed: Option<&str>) -> Result<(), Problem> {
     git(repository, &["symbolic-ref", "-q", "HEAD"]).map_err(|_| Problem::Detached)?;
     let mut status = vec!["status", "--porcelain", "--untracked-files=all", "--"];
     status.extend(PATHS);
     if !git(repository, &status)?.is_empty() {
         return Err(Problem::Uncommitted);
     }
-    if before.manifest.environments.values().any(|environment| environment.routes.contains_key(host)) {
-        return Err(Problem::RouteExists);
-    }
-    if !before.manifest.environments.contains_key(environment) {
-        return Err(refused("no such environment"));
-    }
-
-    let file = format!("env/{environment}.toml");
-    let target = repository.join(&file);
-    let original = fs::read(&target).ok();
-    // An environment has no file while it is empty.
-    let mut document = if original.is_some() {
-        open(repository, &file).map_err(invalid)?
-    } else {
-        fs::create_dir_all(repository.join("env")).map_err(other)?;
-        DocumentMut::new()
+    // `status` says nothing of an ignored file, or of one marked as unchanged; writing would still replace it.
+    let present = match fs::read_to_string(repository.join(file)) {
+        Ok(text) => Some(text.replace("\r\n", "\n")),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(other(error)),
     };
-    let routes = document.entry("routes").or_insert_with(|| {
+    if present.as_deref() != committed {
+        return Err(Problem::Uncommitted);
+    }
+    Ok(())
+}
+
+/// The file's text with the change.
+fn edited(text: &str, change: &Change) -> Result<DocumentMut, Problem> {
+    let mut document = text.parse::<DocumentMut>().map_err(|_| refused("not valid TOML"))?;
+    match change {
+        Change::AddRoute { host, app, port, tls, .. } => {
+            let mut route = Table::new();
+            route["app"] = value(app.as_str());
+            route["port"] = value(i64::from(port.get()));
+            route["tls"] = value(match tls {
+                Tls::Auto => "auto",
+                Tls::Off => "off",
+            });
+            insert(&mut document, "routes", host, route)?;
+        }
+        Change::RemoveRoute { host, .. } => {
+            let text = without(text, "routes", host)?;
+            document = text.parse().map_err(|_| Problem::ByHand)?;
+        }
+    }
+    Ok(document)
+}
+
+/// What a removal should leave: exactly the manifest without that entry.
+fn removed(before: &Manifest, change: &Change) -> Option<Manifest> {
+    let mut expected = before.clone();
+    let environment = expected.environments.get_mut(change.environment())?;
+    match change {
+        Change::RemoveRoute { host, .. } => environment.routes.remove(host).map(drop)?,
+        Change::AddRoute { .. } => return None,
+    }
+    Some(expected)
+}
+
+fn insert(document: &mut DocumentMut, kind: &str, name: &str, entry: Table) -> Result<(), Problem> {
+    let entries = document.entry(kind).or_insert_with(|| {
         let mut table = Table::new();
         table.set_implicit(true);
         Item::Table(table)
     });
-    let mut route = Table::new();
-    route["app"] = value(app);
-    route["port"] = value(i64::from(port.get()));
-    route["tls"] = value(match tls {
-        Tls::Auto => "auto",
-        Tls::Off => "off",
-    });
-    routes.as_table_like_mut().ok_or_else(|| refused("`routes` is not a table"))?.insert(host, Item::Table(route));
-    save(repository, &file, &document).map_err(invalid)?;
+    let entries = entries.as_table_like_mut().ok_or_else(|| refused(&format!("`{kind}` is not a table")))?;
+    entries.insert(name, Item::Table(entry));
+    Ok(())
+}
 
-    let message = format!("Add route {host} to {environment}");
-    let committed = git(repository, &["add", "--", &file])
-        .and_then(|_| git(repository, &["commit", "-q", "-m", &message, "--", &file]));
-    if let Err(problem) = committed {
-        // The file had no changes of the person's before this, so putting it back loses nothing.
-        match original {
-            Some(text) => fs::write(&target, text).map_err(other)?,
-            None => fs::remove_file(&target).map_err(other)?,
+/// `text` without the lines that write `kind.name`: its headers, keys and values. Lines that are only a comment
+/// stay, even inside the block.
+fn without(text: &str, kind: &str, name: &str) -> Result<String, Problem> {
+    let document = Document::parse(text).map_err(|_| refused("not valid TOML"))?;
+    let entries = document.get(kind).and_then(Item::as_table_like).ok_or_else(|| refused("no such entry"))?;
+    let (key, item) = entries.get_key_value(name).ok_or_else(|| refused("no such entry"))?;
+    let mut spans = Vec::new();
+    written(key, item, &mut spans);
+    let mut kept = String::new();
+    let (mut start, mut cut) = (0, false);
+    for line in text.split_inclusive('\n') {
+        let end = start + line.len();
+        if spans.iter().any(|span| span.start < end && span.end > start) {
+            cut = true;
+        } else {
+            let blank = line.trim().is_empty();
+            // Of the blank lines around what was taken, one is enough.
+            if !(cut && blank && (kept.is_empty() || kept.ends_with("\n\n"))) {
+                kept.push_str(line);
+                cut &= blank;
+            }
         }
-        git(repository, &["reset", "-q", "--", &file])?;
-        return Err(problem);
+        start = end;
     }
-    read(repository)
+    if cut && kept.ends_with("\n\n") {
+        kept.pop();
+    }
+    Ok(kept)
+}
+
+/// The byte ranges that write `key` and what it holds.
+fn written(key: &Key, item: &Item, spans: &mut Vec<Range<usize>>) {
+    spans.extend(key.span());
+    if let Some(table) = item.as_table() {
+        // A header's line; the body's lines are those of its keys.
+        spans.extend(table.span().map(|span| span.start..span.start + 1));
+        for (name, item) in table.iter() {
+            if let Some((key, _)) = table.get_key_value(name) {
+                written(key, item, spans);
+            }
+        }
+    } else {
+        spans.extend(item.span());
+    }
+}
+
+/// The hunks of `git diff` between the two texts, written into `directory` to be compared.
+fn diff(directory: &Path, before: &str, after: &str) -> Result<String, Problem> {
+    fs::write(directory.join("before"), before).map_err(other)?;
+    fs::write(directory.join("after"), after).map_err(other)?;
+    let arguments = ["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", "before", "after"];
+    let output = run(directory, &arguments)?;
+    // It ends with 1 when the two differ.
+    if output.status.code() != Some(1) {
+        return Err(refused("there is nothing to change"));
+    }
+    let said = String::from_utf8_lossy(&output.stdout);
+    Ok(said.find("\n@@").map_or(String::new(), |at| said[at + 1..].to_string()))
 }
 
 fn git(repository: &Path, arguments: &[&str]) -> Result<Vec<u8>, Problem> {
+    let output = run(repository, arguments)?;
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        // A refused commit may explain itself on either stream.
+        let said = if output.stderr.is_empty() { output.stdout } else { output.stderr };
+        Err(refused(String::from_utf8_lossy(&said).trim()))
+    }
+}
+
+fn run(repository: &Path, arguments: &[&str]) -> Result<Output, Problem> {
     let mut command = Command::new("git");
     command
         .current_dir(repository)
@@ -170,14 +363,7 @@ fn git(repository: &Path, arguments: &[&str]) -> Result<Vec<u8>, Problem> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let output = command.output().map_err(|error| refused(&format!("could not run git: {error}")))?;
-    if output.status.success() {
-        Ok(output.stdout)
-    } else {
-        // A refused commit may explain itself on either stream.
-        let said = if output.stderr.is_empty() { output.stdout } else { output.stderr };
-        Err(refused(String::from_utf8_lossy(&said).trim()))
-    }
+    command.output().map_err(|error| refused(&format!("could not run git: {error}")))
 }
 
 fn refused(text: &str) -> Problem {
