@@ -10,7 +10,10 @@ use porthmos_ssh::{ConnectOptions, test_certificate_login};
 use crate::{
     CaCommand, CaState, Done, HandedCertificate, ID, Revocation, ServerResult, TrustRequest,
     store::{Holder, Server, Store, own_user},
-    trust::{Cleaned, Cleanup, Kept, Trust, TrustError, clean_server, key_line, listed, revoke_server, trust_server},
+    trust::{
+        Cleaned, Cleanup, Kept, Trust, TrustError, clean_server, key_line, listed, record_revoked, revoke_server,
+        trust_server,
+    },
 };
 
 /// The test certificate is used at once.
@@ -278,10 +281,15 @@ impl Revoking {
             Ok(pushed) => pushed,
             Err(problem) => (Err(problem), String::new()),
         };
-        trail("ssh_ca.revoke", pushed.is_ok(), &format!("serials={}", self.serials.len()));
-        if let Err(problem) = pushed {
-            result.problem = Some(problem);
-            return;
+        trail("ssh_ca.revoke", pushed == Ok(true), &format!("serials={}", self.serials.len()));
+        match pushed {
+            Ok(true) => {}
+            // Nobody to log in as there, but sessions may still be open.
+            Ok(false) => result.problem = Some(i18n::text("ca.not_sent")),
+            Err(problem) => {
+                result.problem = Some(problem);
+                return;
+            }
         }
         let cleanup = Cleanup { ca_key: &ca_key, serials: &self.serials, user: self.whole.as_deref(), login: &login };
         let cleaned = clean_server(exec.as_ref(), &cleanup).await;
@@ -296,12 +304,13 @@ impl Revoking {
         }
     }
 
-    /// Puts the serials on the server's list. Also returns the CA's public key.
+    /// Puts the serials on the server's list; `false` when they could only be saved for later. Also returns the CA's
+    /// public key.
     async fn push(
         &self, server: &Server, exec: &dyn Exec, target: Target,
-    ) -> Result<(Result<(), String>, String), String> {
+    ) -> Result<(Result<bool, String>, String), String> {
         let listed = listed(exec).await.map_err(explain)?;
-        // Once the last user is removed no certificate is accepted there, and trusting again sends the list.
+        // Once the last user is removed no certificate is accepted there.
         let nobody = listed.as_ref().is_some_and(Vec::is_empty);
         let (account, user) = test_as(&listed.unwrap_or_default(), server, &self.revoked)
             .unwrap_or_else(|| (server.account.clone(), server.user.clone()));
@@ -309,11 +318,12 @@ impl Revoking {
         let ca_key = blocking(move || test_certificate(&signer, &ca, user)).await?;
         let ca_key = key_line(&ca_key).ok_or_else(|| i18n::text("ca.bad_key"))?;
         let outcome = if nobody {
-            Ok(())
+            record_revoked(exec, &ca_key, &self.serials).await.map(|()| false)
         } else {
             let login = test_login(test_target(target, &account, &self.store));
-            revoke_server(exec, &ca_key, &self.serials, login).await.map_err(explain)
-        };
+            revoke_server(exec, &ca_key, &self.serials, login).await.map(|()| true)
+        }
+        .map_err(explain);
         remove_test_certificate(&self.store);
         Ok((outcome, ca_key))
     }
