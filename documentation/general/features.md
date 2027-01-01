@@ -339,8 +339,12 @@ not supported yet.
   first; if one server is not connected or cannot be checked, nothing is planned.
   The commands are shown once, with the steps each server will run. After you
   approve, the servers of a wave run side by side; if any of them fails, or you
-  stop, no later wave starts. A retry runs the waves again and changes only what
-  is missing. Rolling back goes one server at a time and stops at the first
+  stop, no later wave starts. Before each next wave, the finished wave's servers
+  run the verify commands again and are checked for systemd units that have
+  failed since the rollout began on them; a server that does not answer or does
+  not pass stops the rollout. Nothing is undone by itself. Tick "Wait for me
+  after each wave" to also approve every next wave. A retry runs the waves again
+  and changes only what is missing. Rolling back goes one server at a time and stops at the first
   failure; the servers it did not reach can still be rolled back. Each server has
   its own entry in the Activity list and the audit log.
 - **k3s cluster** — on the Plans page, tick the connected servers that join the

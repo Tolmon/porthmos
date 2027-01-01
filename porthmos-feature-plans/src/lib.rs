@@ -4,6 +4,7 @@
 //! changes before [`PlanCommand::Apply`], which runs the very plan that was shown, on the same connections.
 
 pub mod cluster;
+mod health;
 pub mod manifest;
 mod observe;
 mod run;
@@ -11,6 +12,7 @@ mod run;
 use porthmos_kernel::FeatureId;
 
 pub use cluster::{Node, Part};
+pub use health::{FAILED_UNITS, UNHEALTHY, Unhealthy};
 pub use porthmos_blueprint::{BUILT_IN, Blueprint, MAX_BYTES, Step};
 pub use run::PlansFeature;
 
@@ -23,13 +25,16 @@ pub enum PlanCommand {
     /// order, each on its own server: one for a blueprint, more for a cluster (see [`cluster::cluster`]).
     ///
     /// With `wave`, the parts are a rollout: independent servers taken that many at a time, side by side. A wave
-    /// that fails, or a stop, keeps every later wave from starting.
-    Check { run: u64, parts: Vec<Part>, wave: Option<usize> },
+    /// that fails, or a stop, keeps every later wave from starting. So does a finished wave whose servers do not
+    /// pass the health check (see [`Unhealthy`]); with `pause`, a wave that passes waits for [`Self::Continue`].
+    Check { run: u64, parts: Vec<Part>, wave: Option<usize>, pause: bool },
     /// The person approved the plan: run its needed steps. Also the retry after a failure.
     Apply { run: u64 },
+    /// The person allows the next wave of a paused rollout; the last one is checked again first.
+    Continue { run: u64 },
     /// The person approved the reverse commands of the steps that changed.
     Revert { run: u64 },
-    /// Do not start another step.
+    /// Do not start another step. Ends a paused rollout.
     Stop { run: u64 },
     /// Progress or the end of a task (sent by the feature to itself).
     Internal(Box<run::Internal>),
@@ -41,6 +46,8 @@ pub enum Phase {
     /// The plan waits for approval.
     Planned,
     Applying,
+    /// A wave of a rollout passed its health check and the next one waits for the person.
+    Paused,
     /// Every step is done and verified.
     Done,
     Failed,
@@ -50,7 +57,7 @@ pub enum Phase {
 
 impl Phase {
     pub fn busy(self) -> bool {
-        matches!(self, Phase::Checking | Phase::Applying | Phase::Reverting)
+        matches!(self, Phase::Checking | Phase::Applying | Phase::Paused | Phase::Reverting)
     }
 }
 
@@ -106,5 +113,9 @@ pub struct PlanState {
     /// The cluster's nodes, listed once every step is in place; `None` before that and for a single server,
     /// empty when they could not be listed.
     pub nodes: Option<Vec<Node>>,
+    /// How many servers of a rollout the approved run has finished.
+    pub ran: usize,
+    /// The servers of the last wave that did not pass its health check, by their place among the parts.
+    pub unhealthy: Vec<(usize, Unhealthy)>,
     pub problem: Option<Problem>,
 }

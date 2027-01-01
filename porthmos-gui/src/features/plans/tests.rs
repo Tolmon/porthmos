@@ -25,6 +25,7 @@ fn sent(plans: &mut Plans, message: Message) -> Vec<&'static str> {
                 PlanCommand::Apply { .. } => "apply",
                 PlanCommand::Revert { .. } => "revert",
                 PlanCommand::Stop { .. } => "stop",
+                PlanCommand::Continue { .. } => "continue",
                 PlanCommand::Internal(_) => "internal",
             }),
             _ => None,
@@ -44,6 +45,8 @@ fn state(phase: Phase, steps: Vec<StepState>) -> PlanState {
         can_apply: true,
         can_undo: true,
         nodes: None,
+        ran: 0,
+        unhealthy: Vec::new(),
         problem: None,
     }
 }
@@ -58,6 +61,22 @@ fn nothing_is_sent_until_the_person_approves_each_stage() {
     assert!(sent(&mut plans, Message::ApproveRevert).is_empty(), "undo must be shown first");
     assert!(sent(&mut plans, Message::AskRevert).is_empty());
     assert_eq!(sent(&mut plans, Message::ApproveRevert), ["revert"]);
+}
+
+#[test]
+fn a_paused_rollout_is_held_until_the_person_continues_or_stops() {
+    let mut plans = Plans::default();
+    sent(&mut plans, Message::Bundled(0));
+    assert!(sent(&mut plans, Message::Continue).is_empty(), "nothing is paused before the checks");
+    sent(&mut plans, Message::Check);
+    let count = plans.chosen.as_ref().unwrap().steps.len();
+    let paused = state(Phase::Paused, vec![StepState::Changed; count]);
+    let _ = plans.event(&mut shell(), &Envelope::new(PLANS_ID, paused));
+    assert!(plans.busy());
+    sent(&mut plans, Message::Close);
+    assert!(plans.chosen.is_some());
+    assert_eq!(sent(&mut plans, Message::Continue), ["continue"]);
+    assert_eq!(sent(&mut plans, Message::Stop), ["stop"]);
 }
 
 #[test]

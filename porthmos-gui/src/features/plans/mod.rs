@@ -64,6 +64,10 @@ pub enum Message {
     AllServers(bool),
     /// How many servers a wave of a rollout takes, as typed.
     Wave(String),
+    /// Whether a rollout waits for the person after each wave.
+    Pause(bool),
+    /// Let the next wave of a paused rollout start.
+    Continue,
     /// Show or hide what one server of a rollout said.
     ToggleServer(usize),
     /// Show or hide the audit entries of one plan of the history.
@@ -86,6 +90,7 @@ pub struct Chosen {
     /// The connections ticked to get the blueprint too.
     pub(crate) more: BTreeSet<String>,
     pub(crate) wave: String,
+    pub(crate) pause: bool,
     /// The wave size of a rollout, once its checks were asked for: the servers are then fixed.
     pub(crate) rollout: Option<usize>,
     pub(crate) open_servers: BTreeSet<usize>,
@@ -106,6 +111,7 @@ impl Chosen {
             open: BTreeSet::new(),
             more: BTreeSet::new(),
             wave: DEFAULT_WAVE.into(),
+            pause: false,
             rollout: None,
             open_servers: BTreeSet::new(),
         }
@@ -131,7 +137,8 @@ impl Chosen {
         let first = self.parts[0].clone();
         let others = self.others().into_iter().map(|name| Part { connection: name.clone(), ..first.clone() });
         let parts = std::iter::once(first.clone()).chain(others).collect();
-        *self = Chosen { rollout: Some(size), more: std::mem::take(&mut self.more), ..Chosen::new(parts) };
+        let (more, pause) = (std::mem::take(&mut self.more), self.pause);
+        *self = Chosen { rollout: Some(size), more, pause, ..Chosen::new(parts) };
         true
     }
 
@@ -313,13 +320,16 @@ impl FeatureView for Plans {
                         self.runs += 1;
                         chosen.run = Some(self.runs);
                         let parts = chosen.parts.clone();
-                        let command = PlanCommand::Check { run: self.runs, parts, wave: chosen.rollout };
+                        let (wave, pause) = (chosen.rollout, chosen.pause);
+                        let command = PlanCommand::Check { run: self.runs, parts, wave, pause };
                         Self::send(shell, command);
                     }
                     (Message::Approve, Some(run)) => {
                         chosen.open.clear();
                         Self::send(shell, PlanCommand::Apply { run });
                     }
+                    (Message::Continue, Some(run)) => Self::send(shell, PlanCommand::Continue { run }),
+                    (Message::Pause(pause), None) => chosen.pause = pause,
                     (Message::Stop, Some(run)) => {
                         chosen.stopping = true;
                         Self::send(shell, PlanCommand::Stop { run });
