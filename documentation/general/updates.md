@@ -89,8 +89,9 @@ either is missing, do not install the file.
 
 ### Signing the checksums (maintainers)
 
-The release job signs with two secrets of the `Tolmon` organization, and fails,
-publishing nothing, if one is missing or does not match its public key:
+The release job signs with two secrets of the repository's `release`
+environment, and fails, publishing nothing, if one is missing or does not match
+its public key:
 
 | Secret | Signs | Repositories | Public key |
 | --- | --- | --- | --- |
@@ -99,9 +100,10 @@ publishing nothing, if one is missing or does not match its public key:
 
 To replace a key, run `scripts/release/porthmos-release.sh keygen` on a machine
 you trust, keep an offline backup of the private key, then run
-`gh secret set <name> --org Tolmon --visibility selected --repos <repositories>`
-and commit the public key. Installed apps only update to releases signed with a
-key they already trust.
+`gh secret set <name> --env release --repo Tolmon/<repository>` for each
+repository in the table and commit the public key. The checksum key is also in
+`scripts/install/install.sh`. Installed apps only update to releases signed with
+a key they already trust.
 
 ## Release channels
 

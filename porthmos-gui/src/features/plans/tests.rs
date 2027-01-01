@@ -187,6 +187,7 @@ fn a_route_can_be_added_only_once_the_form_is_complete() {
     let _ = repository.update(manifest::Message::Picked(Some(folder.clone())));
     let app = porthmos_feature_plans::manifest::App {
         image: "shop:1".into(),
+        build: None,
         hosts: vec![],
         ports: vec![],
         env: Default::default(),

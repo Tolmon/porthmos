@@ -299,8 +299,14 @@ not supported yet.
   each create before it is sent and its result, never the token. The page also lists
   the project's servers with their type, location, IPv4 address and status (the
   first 500), and saves one that has no connection yet as an SFTP connection for
-  the user `root`. The list only reads: Porthmos does not delete or switch off
-  servers; do that in the Hetzner Console.
+  the user `root`. A listed server can be deleted: the dialog reads what goes
+  with it (disk and backups) and what stays and may keep costing money (Primary
+  IPs without auto-delete, volumes, Floating IPs, snapshots), and asks for the
+  server's name. A server with delete protection is refused, as is one that
+  changed since the dialog was shown. The delete is sent once; when the reply is
+  lost, the page looks the server up and reports it deleted only when Hetzner no
+  longer has it and the token has not changed. The audit log notes the delete
+  before it is sent and its result. Porthmos does not switch servers off.
 - **Porthmos Node** — the Porthmos Node page asks the Node of a connected
   server what it can do, by running `porthmos-node bridge` over the SSH
   connection: no port is opened, and only silencing an alert changes anything. What the Node lacks is

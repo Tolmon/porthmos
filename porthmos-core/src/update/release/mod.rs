@@ -7,7 +7,7 @@ pub const GUI: Product = Product::new("gui", "porthmos-gui");
 const RELEASES: &str = "https://github.com/Tolmon/porthmos/releases/download";
 
 /// release.yml reads this line to check a signed release against it before publishing; keep it on one line.
-const TRUSTED_PUBLIC_KEYS: &[&str] = &["TmaQh9bUDCWVWseAmj/o7R0lMySIZVLspnTXEwD2l84="];
+const TRUSTED_PUBLIC_KEYS: &[&str] = &["50nkrQ7SrAnDCNTWKyGm1z4Rl1p352kBmrprC6ix94o="];
 
 pub(crate) fn manifest_url(product: Product, running: &Version) -> String {
     format!("{RELEASES}/{}/latest.json", feed_release(product, Channel::of(running)))

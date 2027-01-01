@@ -3,7 +3,7 @@ set -eu
 
 RELEASES="https://github.com/Tolmon/porthmos/releases/download"
 # The key in scripts/release/checksums.pub, which signs SHA256SUMS in every release.
-CHECKSUMS_KEY="vh3iGanrPrTEA6I+lw7na0fcAWdoRU8b9FhLU34N0ko="
+CHECKSUMS_KEY="3j5LHVMCly90QoCrmd/ozzoZViN/qb+3e6N+F2CcpRU="
 
 say() {
   printf '%s\n' "$*"
