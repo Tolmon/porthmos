@@ -3,7 +3,7 @@ resolver = "3"
 members = ["porthmos-*"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Tolmon/porthmos-vfs"
@@ -21,8 +21,8 @@ toml = "1.1.6"
 tracing = "0.1.44"
 unicode-width = "0.2.2"
 windows-sys = "0.61"
-porthmos-vfs = { path = "porthmos-vfs", version = "0.7" }
-porthmos-protocol = { path = "porthmos-protocol", version = "0.7" }
-porthmos-tls = { path = "porthmos-tls", version = "0.7" }
-porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.18.0", version = "0.18.0" }
-porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.18.0", version = "0.18.0" }
+porthmos-vfs = { path = "porthmos-vfs", version = "0.8" }
+porthmos-protocol = { path = "porthmos-protocol", version = "0.8" }
+porthmos-tls = { path = "porthmos-tls", version = "0.8" }
+porthmos-error = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.19.0", version = "0.19.0" }
+porthmos-exec = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.19.0", version = "0.19.0" }
