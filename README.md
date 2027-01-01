@@ -7,7 +7,7 @@ The access layer of [Porthmos](https://github.com/Tolmon/porthmos): SSH connecti
 Depend on it by tag:
 
 ```toml
-porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.19.0" }
+porthmos-ssh = { git = "https://github.com/Tolmon/porthmos-access", tag = "v0.20.0" }
 ```
 
 To work on it together with the desktop, run `scripts/link-access.sh <path-to-this-checkout>` in the desktop repository.
