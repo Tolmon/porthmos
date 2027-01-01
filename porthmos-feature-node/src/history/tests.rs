@@ -33,7 +33,8 @@ fn sample(at: u64) -> String {
          \"memory\":{{\"total\":100,\"available\":40,\"swap_total\":0,\"swap_free\":0}},\
          \"interfaces\":[{{\"name\":\"eth0\",\"rx_per_second\":5,\"tx_per_second\":7}},\
          {{\"name\":\"docker0\",\"rx_per_second\":900}},{{\"name\":\"eth1\",\"rx_per_second\":1}}],\
-         \"containers\":[{{\"name\":\"web\",\"state\":\"running\",\"cpu_millicores\":1500,\"memory_bytes\":9}}]}}"
+         \"containers\":[{{\"name\":\"web\",\"state\":\"running\",\"cpu_millicores\":1500,\"memory_bytes\":9,\"rx_per_second\":11,\"tx_per_second\":13}},\
+         {{\"name\":\"old\",\"state\":\"running\"}}]}}"
     )
 }
 
@@ -53,8 +54,11 @@ async fn the_pages_of_a_range_are_followed_and_added_up() {
     };
     assert_eq!(figures.points[0], point);
     assert_eq!(figures.points[1].at, second);
-    let used = Usage { at: second, cpu_millicores: Some(1500), memory_bytes: Some(9) };
+    let used =
+        Usage { at: second, cpu_millicores: Some(1500), memory_bytes: Some(9), received: Some(11), sent: Some(13) };
     assert_eq!(figures.containers["web"][1], used);
+    // As from a Node that does not record a container's traffic: unknown, not zero.
+    assert_eq!(figures.containers["old"][1], Usage { at: second, ..Usage::default() });
 
     let calls = exec.calls();
     assert_eq!(calls[3].command, Command::new("porthmos-node").arg("bridge"));

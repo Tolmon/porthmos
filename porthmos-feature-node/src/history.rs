@@ -1,5 +1,5 @@
 //! A server's figures over a stretch of time: one `metrics` question and page for each `porthmos-node bridge`, until
-//! the Node has no more. Container traffic is not recorded by the Node, so none is here.
+//! the Node has no more.
 
 use std::collections::BTreeMap;
 
@@ -7,6 +7,7 @@ use porthmos_api::metrics::{self, ContainerState, Sample};
 use porthmos_api::{MAX_MESSAGE_BYTES, Message, decode};
 use porthmos_exec::{Command, Exec};
 use porthmos_ops::Subject;
+use serde_json::Value;
 
 use crate::probe::{bridge, greeting, run};
 
@@ -69,6 +70,9 @@ pub struct Usage {
     /// Thousandths of one CPU.
     pub cpu_millicores: Option<u32>,
     pub memory_bytes: Option<u64>,
+    /// Bytes a second over all of its networks. A Node from before it recorded them sends neither.
+    pub received: Option<u64>,
+    pub sent: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -132,12 +136,15 @@ async fn ask(exec: &dyn Exec, range: Range) -> Option<History> {
                 _ => None,
             };
         };
-        for sample in samples {
+        // shortcut: the pinned porthmos-api drops the container rates, so they are read from the JSON beside it;
+        // read them from `ContainerState` once the pin reaches 0.18.0.
+        let raw: Value = serde_json::from_slice(answer).ok()?;
+        for (index, sample) in samples.into_iter().enumerate() {
             // A stretch is named by its start, which can be before `from`.
             let earliest = from.saturating_sub(range.step());
             if sample.at >= earliest && sample.at <= to && figures.points.last().is_none_or(|last| sample.at > last.at)
             {
-                add(&mut figures, sample);
+                add(&mut figures, sample, &raw["samples"][index]["containers"]);
             }
         }
         match more {
@@ -151,7 +158,8 @@ async fn ask(exec: &dyn Exec, range: Range) -> Option<History> {
     Some(History::Read(figures))
 }
 
-fn add(figures: &mut Figures, sample: Sample) {
+/// `raw` is the sample's container list as sent, in the same order.
+fn add(figures: &mut Figures, sample: Sample, raw: &Value) {
     let interfaces = sample.interfaces.iter().filter(|i| !i.name.starts_with("docker") && !i.name.starts_with("br-"));
     let sum = |rates: &mut dyn Iterator<Item = u64>| rates.reduce(u64::saturating_add);
     let memory = sample.memory.as_ref().filter(|memory| memory.total > 0);
@@ -164,12 +172,16 @@ fn add(figures: &mut Figures, sample: Sample) {
         received: sum(&mut interfaces.clone().filter_map(|i| i.rx_per_second)),
         sent: sum(&mut interfaces.clone().filter_map(|i| i.tx_per_second)),
     });
-    for ContainerState { name, cpu_millicores, memory_bytes, .. } in sample.containers.into_iter().flatten() {
+    let containers = sample.containers.into_iter().flatten().enumerate();
+    for (index, ContainerState { name, cpu_millicores, memory_bytes, .. }) in containers {
         if figures.containers.len() == MAX_CONTAINERS && !figures.containers.contains_key(&name) {
             figures.partial = true;
             continue;
         }
-        figures.containers.entry(name).or_default().push(Usage { at: sample.at, cpu_millicores, memory_bytes });
+        let rate = |field: &str| raw[index][field].as_u64();
+        let (received, sent) = (rate("rx_per_second"), rate("tx_per_second"));
+        let usage = Usage { at: sample.at, cpu_millicores, memory_bytes, received, sent };
+        figures.containers.entry(name).or_default().push(usage);
     }
 }
 

@@ -1428,7 +1428,7 @@ gui:
     nothing_recorded: "Δεν καταγράφηκε τίποτα σε αυτό το διάστημα."
     container: "Container"
     no_containers: "Δεν καταγράφηκαν containers σε αυτό το διάστημα."
-    container_network: "Το Node δεν καταγράφει την κίνηση δικτύου των containers."
+    container_network: "Ένα παλαιότερο Porthmos Node δεν καταγράφει την κίνηση δικτύου των containers. Ένα container που μοιράζεται το δίκτυο του διακομιστή ή άλλου container δεν έχει δικά του στοιχεία."
     title: "Porthmos Node"
     intro: "Τι μπορεί να κάνει το Porthmos Node ενός διακομιστή. Ρωτά το Node μέσω της σύνδεσης SSH και δεν αλλάζει τίποτα εκτός αν σιγάσετε μια ειδοποίηση."
     server: "Διακομιστής"
