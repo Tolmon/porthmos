@@ -1646,6 +1646,7 @@ gui:
     node: "Porthmos Node"
     node_remove: "Remove Porthmos Node"
     k3s_cluster: "k3s cluster"
+    vm_host: "KVM host"
     cluster_needs_servers: "Connect to two or more servers to make a cluster of them; three for a three-node cluster."
     cluster_intro: "The server chosen above becomes the k3s server; tick the agents. Every machine needs its own host name. Where ufw is on, write /etc/porthmos/k3s-nodes on each machine first."
     cluster_address: "Address the agents use to reach the server (IPv4 or host name)"
