@@ -1,6 +1,6 @@
 //! The Node page: the server, a banner that says what is wrong and offers the fix, whether the server can run
 //! virtual machines, and what the Node can do. A second tab holds the server's history, a third the alerts of all
-//! connected servers.
+//! connected servers, a fourth the apps the server's Node deploys.
 
 use iced::widget::{Column, column, container, pick_list, row, scrollable, tooltip};
 use iced::{Element, Length, alignment};
@@ -9,7 +9,7 @@ use porthmos_feature_node::{Host, Node, Part};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 use porthmos_ui::state::{self, Action, Collapse, Kind, State};
 
-use super::{Message, NodePage, Tab, alerts, history};
+use super::{Message, NodePage, Tab, alerts, apps, history};
 use crate::theme::Palette;
 use crate::view::button::{Look, hinted, text_button};
 use crate::view::text_fit::fit;
@@ -223,9 +223,15 @@ fn tabs<'a>(chosen: Tab, palette: &Palette) -> Element<'a, Message> {
         let look = if tab == chosen { Look::Chosen } else { Look::Normal };
         text_button(&word(key), Some(Message::Tab(tab)), look, palette)
     };
-    row![button(Tab::Overview, "overview"), button(Tab::History, "history"), button(Tab::Alerts, "alerts")]
-        .spacing(SM)
-        .into()
+    row![
+        button(Tab::Overview, "overview"),
+        button(Tab::History, "history"),
+        button(Tab::Alerts, "alerts"),
+        button(Tab::Apps, "apps")
+    ]
+    .spacing(SM)
+    .wrap()
+    .into()
 }
 
 pub fn body<'a>(page: &'a NodePage, palette: &'a Palette) -> Element<'a, Message> {
@@ -268,6 +274,7 @@ pub fn body<'a>(page: &'a NodePage, palette: &'a Palette) -> Element<'a, Message
                     let why = words("history_needs", &[("server", &server)]);
                     content = content.push(wrapped_label(why, palette.fg_dim));
                 }
+                Tab::Apps => content = content.push(apps::view(page, node, &server, palette)),
                 // Returned above: it is not about this server.
                 Tab::Alerts => {}
             }

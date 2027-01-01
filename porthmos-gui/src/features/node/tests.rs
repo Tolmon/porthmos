@@ -12,11 +12,11 @@ use super::view::{Availability, Fix, Verdict, availability, banner_of, body, ver
 use super::*;
 use crate::features::Effect;
 
-fn shell() -> Shell<'static, ()> {
+pub(super) fn shell() -> Shell<'static, ()> {
     Shell::new(vec!["web".into(), "db".into()], Some("web".into()), &[])
 }
 
-fn update(page: &mut NodePage, message: Message) -> Vec<Effect<()>> {
+pub(super) fn update(page: &mut NodePage, message: Message) -> Vec<Effect<()>> {
     let mut shell = shell();
     let _: Task<Message> = page.update(&mut shell, message);
     shell.into_effects(|()| ())
@@ -26,7 +26,7 @@ fn old() -> Node {
     Node::Ready { version: "porthmos-node 0.1.0".into(), missing: vec![Part::Logs, Part::Metrics], host: Host::NotYet }
 }
 
-fn answered(node: Node) -> NodePage {
+pub(super) fn answered(node: Node) -> NodePage {
     let mut page = NodePage::default();
     update(&mut page, Message::Refresh);
     let answer = Answered { run: 1, node: Some(node) };
@@ -129,7 +129,7 @@ impl Operation for Texts {
 }
 
 /// What the page draws, off screen, in a window of this width.
-async fn drawn(page: &NodePage, width: f32) -> Vec<(String, iced::Rectangle)> {
+pub(super) async fn drawn(page: &NodePage, width: f32) -> Vec<(String, iced::Rectangle)> {
     let palette = crate::theme::palette_for(&Default::default());
     drawn_element(body(page, &palette), width).await
 }
@@ -198,11 +198,11 @@ fn figures() -> Figures {
     Figures { from: to - day, to, points, containers, partial: false }
 }
 
-fn complete() -> Node {
+pub(super) fn complete() -> Node {
     with(Host::NotYet)
 }
 
-fn command(effects: &[Effect<()>]) -> &NodeCommand {
+pub(super) fn command(effects: &[Effect<()>]) -> &NodeCommand {
     match effects {
         [Effect::Command(Command::Feature(envelope))] => envelope.payload().expect("a command"),
         other => panic!("{other:?}"),
