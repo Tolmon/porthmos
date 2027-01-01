@@ -17,7 +17,7 @@ Each is its own crate, so a build takes only what it names. SFTP and SCP are in 
 Depend on it by tag:
 
 ```toml
-porthmos-vfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.8.0" }
+porthmos-vfs = { git = "https://github.com/Tolmon/porthmos-vfs", tag = "v0.9.0" }
 ```
 
 To work on it together with the desktop, run `scripts/link-vfs.sh <path-to-this-checkout>` in the desktop repository.
