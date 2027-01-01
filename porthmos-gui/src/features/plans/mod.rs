@@ -10,6 +10,7 @@ use porthmos_feature_plans::{
     BUILT_IN, Blueprint, ID as PLANS_ID, MAX_BYTES, Part, PlanCommand, PlanState, Step, cluster, manifest::Draft,
 };
 
+use super::labels::{Id, Label, labels};
 use super::{Enter, FeatureAction, FeatureId, FeatureView, ModalContent, Page, RailEntry, RailGroup, Shell};
 use crate::icons::Icon;
 use crate::theme::Palette;
@@ -62,6 +63,8 @@ pub enum Message {
     More(String, bool),
     /// Tick every other connected server, or none.
     AllServers(bool),
+    /// Tick the connected servers of a group or tag.
+    Pick(Id),
     /// How many servers a wave of a rollout takes, as typed.
     Wave(String),
     /// Whether a rollout waits for the person after each wave.
@@ -155,6 +158,8 @@ impl Chosen {
 #[derive(Default)]
 pub struct Plans {
     pub(crate) connections: Vec<String>,
+    /// Their groups and tags.
+    pub(crate) labels: Vec<Label>,
     pub(crate) connection: Option<String>,
     pub(crate) chosen: Option<Chosen>,
     /// The connections ticked as agents of a new cluster.
@@ -206,6 +211,7 @@ impl Plans {
     /// Keeps the choice of server valid: the open ones, starting from the active tab.
     fn read(&mut self, shell: &Shell<'_, Box<Draft>>) {
         self.connections = shell.open.clone();
+        self.labels = labels(shell.entries, &shell.open);
         if self.connection.as_ref().is_none_or(|name| !self.connections.contains(name)) {
             self.connection = shell.active.clone().or_else(|| self.connections.first().cloned());
         }
@@ -349,6 +355,10 @@ impl FeatureView for Plans {
                     }
                     (Message::AllServers(true), None) => chosen.more = self.connections.iter().cloned().collect(),
                     (Message::AllServers(false), None) => chosen.more.clear(),
+                    (Message::Pick(id), None) => {
+                        let picked = self.labels.iter().filter(|label| label.id == id);
+                        chosen.more.extend(picked.flat_map(|label| label.servers.iter().cloned()));
+                    }
                     (Message::Wave(wave), None) => chosen.wave = wave,
                     (Message::ToggleServer(part), _) => {
                         if !chosen.open_servers.remove(&part) {

@@ -1,9 +1,13 @@
-//! One search over every connected server: Docker containers and listening ports. Each server is only asked for the
-//! two lists the page reads; the text is matched here and never leaves this computer.
+//! One search over every connected server: Docker containers, listening ports and systemd services. Each server is only
+//! asked for the lists the page reads; the text is matched here and never leaves this computer.
 
 use std::collections::HashMap;
 
-use porthmos_feature_resources::{Container, Inspected, InventoryRefusal, Listener, Listing, Part, Refusal};
+use porthmos_feature_resources::{
+    Container, Inspected, InventoryRefusal, Listener, Listing, Part, Refusal, Service, ServiceRefusal, Worked,
+};
+
+use crate::features::labels::Id;
 
 /// Servers read at the same time.
 pub const AT_ONCE: usize = 4;
@@ -18,15 +22,18 @@ pub struct Server {
     /// Each answer arrives on its own.
     pub containers: Option<Result<Vec<Container>, Refusal>>,
     pub ports: Option<Result<Part<Listener>, InventoryRefusal>>,
+    pub services: Option<Result<Vec<Service>, ServiceRefusal>>,
 }
 
 impl Server {
     pub fn done(&self) -> bool {
-        self.containers.is_some() && self.ports.is_some()
+        self.containers.is_some() && self.ports.is_some() && self.services.is_some()
     }
 
     pub fn failed(&self) -> bool {
-        matches!(self.containers, Some(Err(_))) || matches!(self.ports, Some(Err(_)))
+        matches!(self.containers, Some(Err(_)))
+            || matches!(self.ports, Some(Err(_)))
+            || matches!(self.services, Some(Err(_)))
     }
 }
 
@@ -34,11 +41,14 @@ impl Server {
 struct Pending {
     containers: bool,
     ports: bool,
+    services: bool,
 }
 
 #[derive(Default)]
 pub struct Search {
     pub query: String,
+    /// Only the servers of this group or tag are searched; `None` is all of them.
+    pub scope: Option<Id>,
     /// The servers of the latest search; empty when none is shown.
     pub servers: Vec<Server>,
     /// Servers the engine still works on, kept when the results are closed so the limit holds.
@@ -60,7 +70,7 @@ impl Search {
         !self.query.trim().is_empty() && !self.running()
     }
 
-    /// Starts over on the open connections; returns the servers to ask now, for both lists.
+    /// Starts over on the open connections; returns the servers to ask now, for every list.
     pub fn start(&mut self, open: &[String]) -> Vec<(u64, String)> {
         if !self.ready() {
             return Vec::new();
@@ -69,7 +79,13 @@ impl Search {
         for name in open {
             // Two tabs may show one server.
             if !self.servers.iter().any(|known| &known.name == name) {
-                self.servers.push(Server { name: name.clone(), run: None, containers: None, ports: None });
+                self.servers.push(Server {
+                    name: name.clone(),
+                    run: None,
+                    containers: None,
+                    ports: None,
+                    services: None,
+                });
             }
         }
         self.fill()
@@ -85,7 +101,7 @@ impl Search {
                 self.last += 1;
                 let run = RUN | self.last;
                 server.run = Some(run);
-                self.in_flight.insert(run, Pending { containers: true, ports: true });
+                self.in_flight.insert(run, Pending { containers: true, ports: true, services: true });
                 requests.push((run, server.name.clone()));
             }
         }
@@ -114,13 +130,26 @@ impl Search {
         self.free(inspected.run)
     }
 
+    /// And for the services, which come with the server's Node apps; those are not searched.
+    pub fn worked(&mut self, worked: &Worked) -> Vec<(u64, String)> {
+        if !self.in_flight.get_mut(&worked.run).is_some_and(|pending| std::mem::take(&mut pending.services)) {
+            return Vec::new();
+        }
+        if let Some(server) = self.server(worked.run) {
+            let found = worked.found.as_ref().map(|found| found.services.clone());
+            // Nothing at all means the server could not be asked.
+            server.services = Some(found.unwrap_or(Err(ServiceRefusal::Unreadable)));
+        }
+        self.free(worked.run)
+    }
+
     fn server(&mut self, run: u64) -> Option<&mut Server> {
         self.servers.iter_mut().find(|server| server.run == Some(run))
     }
 
-    /// A place is free once both answers of a server are in.
+    /// A place is free once every answer of a server is in.
     fn free(&mut self, run: u64) -> Vec<(u64, String)> {
-        if self.in_flight.get(&run).is_some_and(|pending| !pending.containers && !pending.ports) {
+        if self.in_flight.get(&run).is_some_and(|pending| !pending.containers && !pending.ports && !pending.services) {
             self.in_flight.remove(&run);
         }
         self.fill()
@@ -140,6 +169,12 @@ impl Search {
         let wanted = self.wanted();
         let holds = |text: &str| text.to_lowercase().contains(&wanted);
         containers.iter().filter(|one| holds(&one.name) || holds(&one.image)).collect()
+    }
+
+    /// The services whose name holds the text, ignoring case.
+    pub fn services<'a>(&self, services: &'a [Service]) -> Vec<&'a Service> {
+        let wanted = self.wanted();
+        services.iter().filter(|one| one.name.to_lowercase().contains(&wanted)).collect()
     }
 
     /// The sockets on exactly that port number, or whose program name holds the text, ignoring case.

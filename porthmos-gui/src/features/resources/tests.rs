@@ -177,7 +177,8 @@ fn a_search_reads_a_few_servers_at_a_time_and_keeps_every_failure() {
     // A server gives up its place only when both of its answers are in.
     assert!(search.listed(&Listing { run: first[0].0, result: Err(Refusal::NoAccess) }).is_empty());
     assert!(search.listed(&Listing { run: first[0].0, result: Err(Refusal::NoDocker) }).is_empty(), "twice");
-    let next = search.inspected(&ports(first[0].0, vec![]));
+    assert!(search.inspected(&ports(first[0].0, vec![])).is_empty(), "the services are still on the way");
+    let next = search.worked(&services(first[0].0, &[]));
     assert_eq!(next.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>(), ["s4"]);
     assert_eq!(search.servers[0].containers, Some(Err(Refusal::NoAccess)));
     assert!(search.servers[0].done() && search.servers[0].failed());
@@ -187,12 +188,68 @@ fn a_search_reads_a_few_servers_at_a_time_and_keeps_every_failure() {
     search.query = "web".into();
     assert_eq!(search.start(&open).len(), 0);
     assert!(search.listed(&containers(first[1].0, &[])).is_empty());
-    assert_eq!(search.inspected(&ports(first[1].0, vec![])).len(), 1);
+    assert!(search.inspected(&ports(first[1].0, vec![])).is_empty());
+    assert_eq!(search.worked(&Worked { run: first[1].0, found: None }).len(), 1);
 
     let Listing { result: Ok(found), .. } = containers(0, &["my-WEB", "db"]) else { unreachable!() };
     assert_eq!(search.matches(&found).iter().map(|one| one.name.as_str()).collect::<Vec<_>>(), ["my-WEB"]);
     search.query = "NGINX".into();
     assert_eq!(search.matches(&found).len(), 2, "the image counts too");
+}
+
+fn services(run: u64, names: &[&str]) -> Worked {
+    let service = |name: &&str| Service { name: name.to_string(), active: "active".into(), sub: "running".into() };
+    let services = Ok(names.iter().map(service).collect());
+    Worked { run, found: Some(Workloads { services, apps: Apps::Read { entries: vec![], truncated: false } }) }
+}
+
+#[test]
+fn a_search_can_be_limited_to_a_group_or_tag_of_the_open_servers() {
+    let entry = |name: &str, group: Option<&str>, tags: &[&str]| {
+        let target = porthmos_core::Target {
+            name: name.into(),
+            host: "h".into(),
+            port: 22,
+            username: "u".into(),
+            password: None,
+            options: Default::default(),
+        };
+        let mut entry = porthmos_core::profiles::ConnectionEntry::discovered("sftp", target);
+        entry.group = group.map(str::to_string);
+        entry.tags = tags.iter().map(|tag| tag.to_string()).collect();
+        entry
+    };
+    let entries = [
+        entry("web", Some("prod/eu"), &["Edge"]),
+        entry("db", Some("prod"), &["edge"]),
+        entry("closed", Some("lab"), &["edge"]),
+    ];
+    let open = vec!["web".to_string(), "db".into()];
+    let found = crate::features::labels::labels(&entries, &open);
+    let listed: Vec<(&str, usize)> = found.iter().map(|label| (label.name.as_str(), label.servers.len())).collect();
+    assert_eq!(listed, [("prod", 2), ("prod/eu", 1), ("#Edge", 2)]);
+
+    let mut resources = Resources::default();
+    let mut tell = |message, entries: &[porthmos_core::profiles::ConnectionEntry]| {
+        let mut shell: Shell<'_, ()> = Shell::new(open.clone(), None, entries);
+        let _ = resources.update(&mut shell, message);
+        let servers: Vec<String> = resources.search.servers.iter().map(|server| server.name.clone()).collect();
+        (resources.search.scope.clone(), servers)
+    };
+    tell(Message::Scope(Some((false, "prod/eu".into()))), &entries);
+    tell(Message::Query("x".into()), &entries);
+    assert_eq!(tell(Message::Search, &entries).1, ["web"]);
+    assert_eq!(tell(Message::Query("y".into()), &[]).0, None, "a label no server has is dropped");
+}
+
+#[test]
+fn services_are_found_by_name() {
+    let mut search = search::Search::default();
+    search.query = "SHOP".into();
+    let Some(Workloads { services: Ok(all), .. }) = services(0, &["shop-api.service", "cron.service"]).found else {
+        unreachable!()
+    };
+    assert_eq!(search.services(&all).len(), 1);
 }
 
 fn listener(port: u16, program: Option<&str>) -> Listener {
@@ -220,7 +277,7 @@ fn ports_are_found_by_exact_number_or_program_name() {
 }
 
 #[test]
-fn a_search_asks_for_the_two_lists_only_and_leaves_the_page_alone() {
+fn a_search_asks_for_its_lists_and_leaves_the_page_alone() {
     let mut resources = Resources::default();
     assert_eq!(sent(&mut resources, Message::Refresh), [(1, "web".to_string())]);
     sent(&mut resources, Message::Query("$(reboot)".into()));
@@ -230,6 +287,7 @@ fn a_search_asks_for_the_two_lists_only_and_leaves_the_page_alone() {
         answer(&mut resources, *run);
         assert!(resources.search.running(), "the ports are still on the way");
         let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, ports(*run, vec![])));
+        let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, services(*run, &[])));
     }
     assert!(resources.current().is_none() && resources.inspected().is_none(), "search answers are not the page's");
     assert!(!resources.search.running());
@@ -281,6 +339,14 @@ async fn the_search_results_fit_a_small_window() {
     let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, ports(asked[0].0, listeners)));
     let failed = Inspected { run: asked[1].0, result: Err(InventoryRefusal::Unreadable) };
     let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, failed));
+
+    let found = services(asked[0].0, &["web\u{202e}.service"]);
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, found));
+    resources.labels = vec![crate::features::labels::Label {
+        id: (true, "t".into()),
+        name: format!("#{}", "t".repeat(300)),
+        servers: Default::default(),
+    }];
 
     let unread = "\u{25b2} Ports and certificates could not be read. Try again.".to_string();
     let wanted = [view::progress(&resources.search), "db".into(), "tcp 80".into(), unread, "Close search".into()];

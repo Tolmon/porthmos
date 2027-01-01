@@ -8,6 +8,7 @@ use porthmos_feature_plans::{FAILED_UNITS, Phase, PlanState, Problem, StepState,
 use porthmos_ui::spacing::{MD, SM, XS};
 
 use super::{ADDRESS_WIDTH, NAME_CELLS, STATUS_WIDTH, code, command, commands, reason, undoable, word, words};
+use crate::features::labels;
 use crate::features::plans::{Chosen, Message, Plans};
 use crate::theme::Palette;
 use crate::view::button::{Look, compact_button, text_button};
@@ -73,6 +74,10 @@ pub fn form<'a>(plans: &'a Plans, chosen: &'a Chosen, palette: &Palette) -> Elem
     form = form.push(wrapped_label(word("more_note"), palette.fg));
     let all = |title: &str, on| text_button(&word(title), Some(Message::AllServers(on)), Look::Normal, palette);
     form = form.push(row![all("select_all", true), all("select_none", false)].spacing(SM));
+    if !plans.labels.is_empty() {
+        form = form.push(wrapped_label(word("pick_labels"), palette.fg_dim));
+        form = form.push(labels::buttons(&plans.labels, None, None, Message::Pick, palette));
+    }
     for name in names {
         let ticked = checkbox(chosen.more.contains(name))
             .label(fit(name, NAME_CELLS))
