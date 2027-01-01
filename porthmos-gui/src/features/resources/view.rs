@@ -8,7 +8,7 @@ use porthmos_core::{AuditRecord, AuditStatus};
 use porthmos_feature_resources::{Container, Difference, Owner, Refusal, compare};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
-use super::search::{Answer, Search};
+use super::search::{Search, Server};
 use super::{Message, Resources, SEARCH_INPUT, network};
 use crate::theme::Palette;
 use crate::view::audit;
@@ -21,7 +21,7 @@ const IMAGE_CELLS: usize = 80;
 /// The most changes listed, and the widest what one did may be.
 const CHANGES: usize = 100;
 const CHANGE_CELLS: usize = 200;
-/// The most matches listed for one server, so that none pushes the others out of sight.
+/// The most containers, and the most ports, listed for one server, so that none pushes the others out of sight.
 const MATCHES: usize = 20;
 /// How the owner and the container share a row.
 const OWNER_PORTION: u16 = 2;
@@ -244,8 +244,8 @@ fn search_bar<'a>(search: &Search, palette: &Palette) -> Element<'a, Message> {
 
 /// How far the search is and how many servers could not be read.
 pub fn progress(search: &Search) -> String {
-    let done = search.servers.iter().filter(|(_, answer)| matches!(answer, Answer::Done(_))).count();
-    let failed = search.servers.iter().filter(|(_, answer)| matches!(answer, Answer::Done(Err(_)))).count();
+    let done = search.servers.iter().filter(|server| server.done()).count();
+    let failed = search.servers.iter().filter(|server| server.failed()).count();
     let (done, total) = (done.to_string(), search.servers.len().to_string());
     words("search_progress", &[("done", &done), ("total", &total), ("failed", &failed.to_string())])
 }
@@ -254,31 +254,66 @@ fn results<'a>(search: &Search, palette: &Palette) -> Element<'a, Message> {
     let mut list =
         column![wrapped_label(progress(search), palette.fg), wrapped_label(word("search_scope"), palette.fg_dim),]
             .spacing(SM);
-    for (server, answer) in &search.servers {
-        list = list.push(bold_label(name(server), palette.fg_bright).wrapping(Wrapping::WordOrGlyph));
-        match answer {
-            Answer::Queued => list = list.push(wrapped_label(word("search_queued"), palette.fg_dim)),
-            Answer::Asked(_) => list = list.push(wrapped_label(word("loading"), palette.fg_dim)),
-            Answer::Done(Err(reason)) => {
-                list = list.push(wrapped_label(format!("\u{25b2} {}", word(refusal(*reason))), palette.err));
+    for server in &search.servers {
+        list = list.push(bold_label(name(&server.name), palette.fg_bright).wrapping(Wrapping::WordOrGlyph));
+        list = matched(list, search, server, palette);
+    }
+    list.into()
+}
+
+/// What one server answered, containers first; a list that could not be read says so in its own line.
+fn matched<'a>(
+    mut list: Column<'a, Message>, search: &Search, server: &Server, palette: &Palette,
+) -> Column<'a, Message> {
+    if server.run.is_none() {
+        return list.push(wrapped_label(word("search_queued"), palette.fg_dim));
+    }
+    let failure = |key| wrapped_label(format!("\u{25b2} {}", word(key)), palette.err);
+    match &server.containers {
+        None => list = list.push(wrapped_label(word("loading"), palette.fg_dim)),
+        Some(Err(reason)) => list = list.push(failure(refusal(*reason))),
+        Some(Ok(containers)) => {
+            let matches = search.matches(containers);
+            if matches.is_empty() {
+                list = list.push(wrapped_label(word("search_none"), palette.fg_dim));
             }
-            Answer::Done(Ok(containers)) => {
-                let matches = search.matches(containers);
-                if matches.is_empty() {
-                    list = list.push(wrapped_label(word("search_none"), palette.fg_dim));
-                }
-                for one in matches.iter().take(MATCHES) {
-                    list = list.push(found(one, palette));
-                }
-                if matches.len() > MATCHES {
-                    let (n, total) = (MATCHES.to_string(), matches.len().to_string());
-                    let cut = words("rows_more", &[("n", &n), ("total", &total)]);
-                    list = list.push(wrapped_label(cut, palette.fg_dim));
-                }
+            for one in matches.iter().take(MATCHES) {
+                list = list.push(found(one, palette));
+            }
+            list = cut(list, matches.len(), palette);
+        }
+    }
+    match &server.ports {
+        None => list = list.push(wrapped_label(word("network_loading"), palette.fg_dim)),
+        Some(Err(reason)) => list = list.push(failure(network::refusal(*reason))),
+        Some(Ok(part)) => {
+            for line in network::coverage(part.state) {
+                list = list.push(wrapped_label(line, palette.warn));
+            }
+            let matches = search.listeners(&part.items);
+            if matches.is_empty() {
+                list = list.push(wrapped_label(word("search_no_ports"), palette.fg_dim));
+            }
+            for one in matches.iter().take(MATCHES) {
+                let (title, detail) = network::port(one);
+                list = list.push(entry(&Owner::Unknown, title, detail, palette));
+            }
+            list = cut(list, matches.len(), palette);
+            if search.hidden_programs(&part.items) {
+                list = list.push(wrapped_label(word("search_hidden"), palette.fg_dim));
             }
         }
     }
-    list.into()
+    list
+}
+
+/// Says how many matches are not shown.
+fn cut<'a>(list: Column<'a, Message>, total: usize, palette: &Palette) -> Column<'a, Message> {
+    if total <= MATCHES {
+        return list;
+    }
+    let (n, total) = (MATCHES.to_string(), total.to_string());
+    list.push(wrapped_label(words("rows_more", &[("n", &n), ("total", &total)]), palette.fg_dim))
 }
 
 pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, Message> {

@@ -38,7 +38,7 @@ pub enum Message {
     Environment(String),
     /// The name the manifest gives the shown server.
     Host(String),
-    /// The text to find in the containers of every connected server.
+    /// The text to find in the containers and listening ports of every connected server.
     Query(String),
     Search,
     CloseSearch,
@@ -118,8 +118,10 @@ impl Resources {
 
     fn ask(shell: &mut Shell<'_, ()>, requests: Vec<(u64, String)>) {
         for (run, connection) in requests {
-            let command = ResourcesCommand::List { run, connection };
-            shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
+            let list = ResourcesCommand::List { run, connection: connection.clone() };
+            for command in [list, ResourcesCommand::Inspect { run, connection }] {
+                shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
+            }
         }
     }
 
@@ -174,12 +176,13 @@ impl FeatureView for Resources {
             if listing.run == self.run {
                 self.listing = Some(listing.clone());
             }
-            Self::ask(shell, self.search.answered(listing));
+            Self::ask(shell, self.search.listed(listing));
         }
-        if let Some(inspected) = event.payload::<Inspected>()
-            && inspected.run == self.run
-        {
-            self.inspected = Some(inspected.clone());
+        if let Some(inspected) = event.payload::<Inspected>() {
+            if inspected.run == self.run {
+                self.inspected = Some(inspected.clone());
+            }
+            Self::ask(shell, self.search.inspected(inspected));
         }
         Task::none()
     }
@@ -230,7 +233,7 @@ impl FeatureView for Resources {
     fn actions() -> &'static [FeatureAction] {
         &[
             FeatureAction { name: SHOW, title: || tr("Show resources") },
-            FeatureAction { name: SEARCH, title: || tr("Search containers on all servers") },
+            FeatureAction { name: SEARCH, title: || tr("Search containers and ports on all servers") },
         ]
     }
 

@@ -329,11 +329,13 @@ not supported yet.
   version that was running and its database; changes made on the Node during
   the update are lost. A failure that shows only after the update's check is not
   caught. If going back fails too, the output says where the database copy is.
-- **Container search** — at the top of the Resources page, or with "Search
-  containers on all servers", find containers by name or image on every server
+- **Search across servers** — at the top of the Resources page, or with "Search
+  containers and ports on all servers", find Docker containers by name or image,
+  and listening ports by port number (exact) or program name, on every server
   connected now. Servers are read four at a time and the text is matched on your
-  computer. A server that cannot be read says why, and each server shows at most
-  20 matches. Only Docker containers are searched.
+  computer. What cannot be read says why, and each server shows at most 20
+  containers and 20 ports. A program is found only when your account may see its
+  name.
 - **Staged rollout** — after choosing a blueprint, tick other connected servers
   and set how many make a wave (10 to begin with). The checks run on all of them
   first; if one server is not connected or cannot be checked, nothing is planned.
