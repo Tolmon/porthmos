@@ -16,6 +16,7 @@ use porthmos_kernel::{Context, Envelope, Feature, FeatureId, Outbox, SessionId, 
 use crate::{
     ID, Node, Part, Phase, PlanCommand, PlanState, Problem, StepState,
     cluster::{self, LIST_NODES, WithToken},
+    health::{self, Baseline, UNHEALTHY, Unhealthy},
     observe::{Direction, Observed, Seen, shown},
 };
 
@@ -40,7 +41,9 @@ enum News {
 enum Done {
     Planned(Vec<Plan>, Option<Vec<Node>>),
     /// The reports of one wave's parts, in order; without a rollout a wave is one part.
-    Applied(Vec<Report>, Option<Vec<Node>>),
+    Applied(Vec<Report>, Option<Vec<Node>>, Vec<(usize, Baseline)>),
+    /// The health check of the last wave, and whether the person has already allowed the next one.
+    Checked(Vec<(usize, Unhealthy)>, bool),
     /// What was undone, each with the part it belongs to.
     Reverted(Vec<(usize, Report)>),
 }
@@ -70,6 +73,11 @@ struct Current {
     applied: Vec<(usize, Report)>,
     /// How many parts make a wave; `None` when the parts depend on each other and run as one plan.
     wave: Option<usize>,
+    /// Whether every wave of a rollout waits for the person.
+    pause: bool,
+    /// The units of each server that had failed before this plan first changed it; a retry keeps them, so that
+    /// what the first run broke still counts.
+    baselines: Vec<Option<Baseline>>,
     /// The parts of the approved run that have not started, in order.
     queue: VecDeque<(Observed, Plan)>,
     /// Ties the audit entries of this plan, its retries and its undo together.
@@ -223,11 +231,12 @@ impl PlansFeature {
         if let Some(state) = self.state.as_mut() {
             state.phase = phase;
             state.nodes = None;
+            state.unhealthy.clear();
             state.problem = None;
         }
     }
 
-    fn check(&mut self, context: &Context<'_>, run: u64, parts: Vec<Part>, wave: Option<usize>) {
+    fn check(&mut self, context: &Context<'_>, run: u64, parts: Vec<Part>, wave: Option<usize>, pause: bool) {
         if self.phase().is_some_and(|(_, phase)| phase.busy()) {
             return;
         }
@@ -245,6 +254,8 @@ impl PlansFeature {
             can_apply: false,
             can_undo: false,
             nodes: None,
+            ran: 0,
+            unhealthy: Vec::new(),
             problem: None,
         };
         let wave = wave.map(|size| size.max(1));
@@ -260,9 +271,11 @@ impl PlansFeature {
             })
             .collect();
         // Checking the same plan on the same servers again must not forget what it changed there.
-        let (applied, id) = match self.current.take() {
-            Some(before) if before.parts == parts && !before.applied.is_empty() => (before.applied, before.id),
-            _ => (Vec::new(), new_id()),
+        let (applied, baselines, id) = match self.current.take() {
+            Some(before) if before.parts == parts && !before.applied.is_empty() => {
+                (before.applied, before.baselines, before.id)
+            }
+            _ => (Vec::new(), vec![None; parts.len()], new_id()),
         };
         let servers = match found {
             Ok(servers) => servers,
@@ -276,6 +289,8 @@ impl PlansFeature {
                     plans: Vec::new(),
                     applied,
                     wave,
+                    pause,
+                    baselines,
                     queue: VecDeque::new(),
                     id,
                     stop: Arc::default(),
@@ -288,7 +303,8 @@ impl PlansFeature {
         };
         self.state = Some(state);
         let stop = Arc::new(AtomicBool::new(false));
-        let current = Current { parts, servers, plans: Vec::new(), applied, wave, queue: VecDeque::new(), id, stop };
+        let queue = VecDeque::new();
+        let current = Current { parts, servers, plans: Vec::new(), applied, wave, pause, baselines, queue, id, stop };
         let checked: Vec<_> = (0..current.parts.len())
             .map(|part| {
                 let Part { connection, blueprint, .. } = &current.parts[part];
@@ -353,6 +369,9 @@ impl PlansFeature {
         };
         let (starts, plans) = (current.starts(), current.plans.clone());
         self.set_phase(Phase::Applying);
+        if let Some(state) = self.state.as_mut() {
+            state.ran = 0;
+        }
         let mut work = VecDeque::with_capacity(plans.len());
         for (part, plan) in plans.into_iter().enumerate() {
             let needed = plan.steps().iter().enumerate().filter(|(_, step)| step.needed);
@@ -380,15 +399,84 @@ impl PlansFeature {
         let size = current.wave.unwrap_or(1).min(current.queue.len());
         let work: Vec<_> = current.queue.drain(..size).collect();
         let server = current.cluster().filter(|_| current.queue.is_empty());
+        // Only a wave with another behind it is checked, so only it needs to know what had failed before.
+        let unknown: Vec<(usize, Arc<dyn Exec>)> = (first..first + size)
+            .filter(|_| current.wave.is_some() && !current.queue.is_empty())
+            .filter(|&part| current.baselines[part].is_none())
+            .map(|part| (part, current.exec(part)))
+            .collect();
         if current.wave.is_some() {
             self.approved(context, first..first + size);
         }
         spawn(context, run, async move {
+            let read = join_all(unknown.iter().map(|(part, exec)| async move {
+                health::failed_units(exec.as_ref()).await.ok().map(|units| (*part, units))
+            }));
+            let baselines = read.await.into_iter().flatten().collect();
             let reports = join_all(work.iter().map(|(observed, plan)| apply(observed, plan))).await;
             let ok = reports.iter().all(|report| report.failure().is_none());
             let nodes = if ok { listed(server).await } else { None };
-            Ok(Done::Applied(reports, nodes))
+            Ok(Done::Applied(reports, nodes, baselines))
         });
+    }
+
+    /// Checks the health of the wave that finished last, before the next one.
+    fn gate(&mut self, context: &Context<'_>, run: u64, confirmed: bool) {
+        let (Some(current), Some(state)) = (self.current.as_ref(), self.state.as_ref()) else {
+            return;
+        };
+        let (Some(size), stop) = (current.wave, current.stop.clone()) else {
+            return;
+        };
+        let wave: Vec<_> = (state.ran.saturating_sub(size)..state.ran)
+            .map(|part| {
+                let blueprint = current.parts[part].blueprint.clone();
+                (part, current.exec(part), blueprint, current.baselines[part].clone())
+            })
+            .collect();
+        spawn(context, run, async move {
+            let checked = join_all(wave.iter().map(|(part, exec, blueprint, before)| {
+                let stop = &stop;
+                async move {
+                    let found = health::check(exec.as_ref(), blueprint, before.as_ref(), stop).await;
+                    found.map(|found| (*part, found))
+                }
+            }));
+            Ok(Done::Checked(checked.await.into_iter().flatten().collect(), confirmed))
+        });
+    }
+
+    /// Ends a rollout before its last wave.
+    fn halt(&mut self, code: &'static str) {
+        if let Some(current) = self.current.as_mut() {
+            current.queue.clear();
+        }
+        if let Some(state) = self.state.as_mut() {
+            state.phase = Phase::Failed;
+            state.problem = Some(problem(None, &Error::new(code), ""));
+        }
+    }
+
+    fn resume(&mut self, context: &Context<'_>, run: u64) {
+        if self.phase() != Some((run, Phase::Paused)) {
+            return;
+        }
+        self.set_phase(Phase::Applying);
+        self.gate(context, run, true);
+        self.publish(context);
+    }
+
+    fn stop(&mut self, context: &Context<'_>, run: u64) {
+        let Some((_, phase)) = self.phase().filter(|(id, _)| *id == run) else {
+            return;
+        };
+        if phase == Phase::Paused {
+            self.halt(crate::observe::STOPPED);
+            return self.publish(context);
+        }
+        if let Some(current) = self.current.as_ref() {
+            current.stop.store(true, Ordering::Relaxed);
+        }
     }
 
     fn revert(&mut self, context: &Context<'_>, run: u64) {
@@ -464,10 +552,14 @@ impl PlansFeature {
                 current.plans = plans;
                 keep_changes(state, current);
             }
-            Ok(Done::Applied(reports, nodes)) => {
+            Ok(Done::Applied(reports, nodes, baselines)) => {
+                for (part, units) in baselines {
+                    current.baselines[part] = Some(units);
+                }
                 // The parts that have neither run nor are waiting are these.
                 let first = current.parts.len() - current.queue.len() - reports.len();
                 let ok = reports.iter().all(|report| report.failure().is_none());
+                state.ran = first + reports.len();
                 for (part, report) in (first..).zip(reports) {
                     settle(state, current, part, &report, false);
                     if current.wave.is_some() {
@@ -481,8 +573,12 @@ impl PlansFeature {
                 // A stop between two waves; inside one, the observer holds each server's next step.
                 let stopped = more && current.wave.is_some() && current.stop.load(Ordering::Relaxed);
                 if more && !stopped {
-                    let first = current.parts.len() - current.queue.len();
-                    self.next_wave(context, run, first);
+                    if current.wave.is_some() {
+                        self.gate(context, run, false);
+                    } else {
+                        let first = state.ran;
+                        self.next_wave(context, run, first);
+                    }
                     return self.publish(context);
                 }
                 current.queue.clear();
@@ -493,6 +589,19 @@ impl PlansFeature {
                 state.nodes = nodes;
                 if current.wave.is_none() {
                     audit(&trail, "plan.apply", ok, current);
+                }
+            }
+            Ok(Done::Checked(unhealthy, confirmed)) => {
+                if current.stop.load(Ordering::Relaxed) {
+                    self.halt(crate::observe::STOPPED);
+                } else if !unhealthy.is_empty() {
+                    state.unhealthy = unhealthy;
+                    self.halt(UNHEALTHY);
+                } else if current.pause && !confirmed {
+                    state.phase = Phase::Paused;
+                } else {
+                    let first = state.ran;
+                    self.next_wave(context, run, first);
                 }
             }
             Ok(Done::Reverted(reports)) => {
@@ -518,6 +627,9 @@ impl PlansFeature {
                 }
                 // Undone, or partly undone in a way only a new plan can tell.
                 current.plans.clear();
+                if current.applied.is_empty() {
+                    current.baselines.fill(None);
+                }
             }
             Err(error) => {
                 state.phase = Phase::Failed;
@@ -565,16 +677,11 @@ impl Feature for PlansFeature {
             return;
         };
         match command {
-            PlanCommand::Check { run, parts, wave } => self.check(context, run, parts, wave),
+            PlanCommand::Check { run, parts, wave, pause } => self.check(context, run, parts, wave, pause),
+            PlanCommand::Continue { run } => self.resume(context, run),
             PlanCommand::Apply { run } => self.apply(context, run),
             PlanCommand::Revert { run } => self.revert(context, run),
-            PlanCommand::Stop { run } => {
-                if let Some(current) = self.current.as_ref()
-                    && self.phase().is_some_and(|(id, _)| id == run)
-                {
-                    current.stop.store(true, Ordering::Relaxed);
-                }
-            }
+            PlanCommand::Stop { run } => self.stop(context, run),
             PlanCommand::Internal(internal) => self.news(context, *internal),
         }
     }

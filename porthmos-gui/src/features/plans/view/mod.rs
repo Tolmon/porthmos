@@ -127,6 +127,13 @@ pub fn controls<'a>(plans: &'a Plans, palette: &Palette) -> Vec<Element<'a, Mess
             vec![text_button(&word("stopping"), None, Look::Normal, palette)]
         }
         Phase::Applying | Phase::Reverting => vec![button(word("stop"), Message::Stop, Look::Normal)],
+        Phase::Paused => {
+            let next = chosen.rollout.map_or(1, |size| state.ran.div_ceil(size) + 1);
+            vec![
+                button(word("stop_here"), Message::Stop, Look::Normal),
+                button(words("continue_wave", &[("n", &next.to_string())]), Message::Continue, Look::Primary),
+            ]
+        }
         Phase::Planned if state.needed.contains(&true) => vec![
             button(word("decline"), Message::Close, Look::Normal),
             button(
@@ -521,6 +528,10 @@ fn headline<'a>(chosen: &Chosen, palette: &Palette) -> Element<'a, Message> {
             column![label(words("progress", &values), palette.fg), bar].spacing(XS).into()
         }
         Phase::Done => wrapped_label(format!("\u{2713} {}", word("all_done")), palette.ok).into(),
+        Phase::Paused => match chosen.rollout {
+            Some(size) => rollout::paused(chosen, state, size, palette),
+            None => line("planned"),
+        },
         Phase::Reverting => line("undoing"),
         Phase::Reverted => wrapped_label(format!("\u{21ba} {}", word("all_undone")), palette.fg).into(),
         Phase::Failed => match &state.problem {

@@ -17,10 +17,10 @@ porthmos-manifest.workspace = true
 porthmos-redact.workspace = true
 porthmos-vfs.workspace = true
 tempfile.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 zeroize.workspace = true
 
 [dev-dependencies]
 porthmos-ssh.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 porthmos-core.workspace = true

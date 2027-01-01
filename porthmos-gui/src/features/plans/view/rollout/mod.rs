@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use iced::widget::{checkbox, column, container, row, text, text_input};
 use iced::{Element, Length, alignment};
-use porthmos_feature_plans::{Phase, PlanState, Problem, StepState};
+use porthmos_feature_plans::{FAILED_UNITS, Phase, PlanState, Problem, StepState, UNHEALTHY, Unhealthy};
 use porthmos_ui::spacing::{MD, SM, XS};
 
 use super::{ADDRESS_WIDTH, NAME_CELLS, STATUS_WIDTH, code, command, commands, reason, undoable, word, words};
@@ -19,6 +19,9 @@ fn range(chosen: &Chosen, part: usize) -> Range<usize> {
     let count = chosen.parts[0].blueprint.steps().len();
     part * count..(part + 1) * count
 }
+
+/// How many newly failed units are named for one server.
+const SHOWN_UNITS: usize = 5;
 
 fn server(chosen: &Chosen, part: usize) -> String {
     fit(&chosen.parts[part].connection, NAME_CELLS)
@@ -88,6 +91,14 @@ pub fn form<'a>(plans: &'a Plans, chosen: &'a Chosen, palette: &Palette) -> Elem
     if chosen.wave_size().is_none() {
         form = form.push(wrapped_label(word("wave_invalid"), palette.err));
     }
+    if !chosen.others().is_empty() {
+        let pause = checkbox(chosen.pause)
+            .label(word("pause_waves"))
+            .on_toggle(Message::Pause)
+            .style(crate::view::checkbox::style(palette))
+            .text_size(13.0);
+        form = form.push(pause).push(wrapped_label(word("health_note"), palette.fg_dim));
+    }
     form.into()
 }
 
@@ -151,6 +162,9 @@ fn server_row<'a>(chosen: &'a Chosen, state: &PlanState, part: usize, palette: &
     .spacing(SM)
     .align_y(alignment::Vertical::Center);
     let mut body = column![head].spacing(SM);
+    if let Some((_, why)) = state.unhealthy.iter().find(|(at, _)| *at == part) {
+        body = body.push(wrapped_label(format!("\u{2715} {}", unhealthy(chosen, why)), palette.err));
+    }
     for at in steps.clone() {
         let output = &state.output[at];
         if (open || state.steps[at] == StepState::Failed) && !output.is_empty() {
@@ -168,6 +182,12 @@ pub fn plan<'a>(chosen: &'a Chosen, size: usize, palette: &Palette) -> Element<'
     let Some(state) = &chosen.state else {
         return page.into();
     };
+    let health = column![
+        bold_label(word("health_title"), palette.fg_bright),
+        wrapped_label(word("health_note"), palette.fg_dim),
+        command(word("health_units"), FAILED_UNITS, palette),
+    ];
+    page = page.push(health.spacing(XS));
     let total = chosen.parts.len().div_ceil(size).to_string();
     for wave in 0..chosen.parts.len().div_ceil(size) {
         let title = words("wave", &[("n", &(wave + 1).to_string()), ("total", &total)]);
@@ -178,6 +198,34 @@ pub fn plan<'a>(chosen: &'a Chosen, size: usize, palette: &Palette) -> Element<'
         page = page.push(list.push(divider(palette)));
     }
     page.into()
+}
+
+/// Why one server did not pass, in words; what the server said is bounded and already made safe to show.
+pub fn unhealthy(chosen: &Chosen, why: &Unhealthy) -> String {
+    match why {
+        Unhealthy::NoAnswer => word("health_no_answer"),
+        Unhealthy::Verify(at) => {
+            let title = chosen.parts[0].blueprint.steps().get(*at).map_or("", |step| step.title.as_str());
+            words("health_verify", &[("n", &(at + 1).to_string()), ("step", title)])
+        }
+        Unhealthy::Units(units) => {
+            let mut listed: Vec<String> = units.iter().take(SHOWN_UNITS).map(|unit| fit(unit, NAME_CELLS)).collect();
+            if units.len() > SHOWN_UNITS {
+                listed.push("\u{2026}".into());
+            }
+            words("health_new_units", &[("n", &units.len().to_string()), ("list", &listed.join(", "))])
+        }
+        Unhealthy::UnitsUnread => word("health_unread"),
+    }
+}
+
+/// What a paused rollout waits for.
+pub fn paused<'a>(chosen: &Chosen, state: &PlanState, size: usize, palette: &Palette) -> Element<'a, Message> {
+    let done = state.ran.div_ceil(size);
+    let total = chosen.parts.len().div_ceil(size).to_string();
+    let values = [("n", done.to_string()), ("total", total), ("next", (done + 1).to_string())];
+    let values: Vec<(&str, &str)> = values.iter().map(|(key, value)| (*key, value.as_str())).collect();
+    wrapped_label(format!("\u{2713} {}", words("wave_paused", &values)), palette.fg).into()
 }
 
 /// The servers that failed, and those the rollout never got to.
@@ -192,21 +240,35 @@ pub fn outcome(chosen: &Chosen, state: &PlanState) -> (Vec<usize>, Vec<usize>) {
 pub fn failure<'a>(
     chosen: &Chosen, state: &PlanState, problem: &Problem, size: usize, palette: &Palette,
 ) -> Element<'a, Message> {
-    let (failed, unreached) = outcome(chosen, state);
+    let (failed, mut unreached) = outcome(chosen, state);
+    let sick = problem.code == UNHEALTHY;
+    // Between two waves a retry's later servers still show what the first run did: count what this run reached.
+    let between = problem.step.is_none() && (problem.stopped() || sick);
+    if between {
+        unreached = (state.ran..chosen.parts.len()).collect();
+    }
     let total = chosen.parts.len().div_ceil(size).to_string();
     let reached = chosen.parts.len() - unreached.len();
     let heading = match failed.first() {
         _ if state.needed.is_empty() => word("failed_plan"),
+        _ if sick => words("rollout_unhealthy", &[("n", &state.ran.div_ceil(size).to_string()), ("total", &total)]),
         Some(&part) => words("rollout_failed", &[("n", &(part / size + 1).to_string()), ("total", &total)]),
         None => words("rollout_stopped", &[("n", &reached.div_ceil(size).to_string()), ("total", &total)]),
     };
     let heading = bold_label(format!("\u{2715} {heading}"), palette.err).wrapping(text::Wrapping::Word);
     let mut lines = column![heading.width(Length::Fill)].spacing(SM);
-    let between = problem.stopped() && problem.step.is_none();
-    let why = if between { word("stopped_wave") } else { reason(problem) };
+    let why = match between {
+        true if sick => word("unhealthy_why"),
+        true => word("stopped_wave"),
+        false => reason(problem),
+    };
     lines = lines.push(wrapped_label(why, palette.fg));
     if state.needed.is_empty() {
         return lines.push(code(problem.text.clone(), palette)).into();
+    }
+    for (part, why) in &state.unhealthy {
+        let line = format!("{}: {}", server(chosen, *part), unhealthy(chosen, why));
+        lines = lines.push(wrapped_label(line, palette.err));
     }
     for &part in &failed {
         let steps = range(chosen, part);
