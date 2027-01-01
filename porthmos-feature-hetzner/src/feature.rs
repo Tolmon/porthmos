@@ -9,7 +9,7 @@ use porthmos_kernel::{AppTrail, Context, Envelope, Feature, FeatureId, Outbox, S
 use tokio::sync::Mutex;
 
 use crate::{
-    Answer, Failure, HetznerCommand, ID, Order, Pending, Quote, Refusal, Reply, Server, Setup, Token,
+    Answer, Failure, HetznerCommand, ID, Order, Pending, Quote, Refusal, Reply, Server, ServerList, Setup, Token,
     api::{self, Api, WireServer},
     keys,
     store::Store,
@@ -53,19 +53,19 @@ impl Engine {
 
     async fn setup(&self) -> Setup {
         let keys = self.ssh_dir.as_deref().map(keys::list).unwrap_or_default();
-        let (token, catalog) = match self.store.get().await {
-            Ok(None) => (None, None),
+        let (token, catalog, servers) = match self.store.get().await {
+            Ok(None) => (None, None, None),
             Ok(Some((token, saved))) => {
-                let catalog = match Api::new(&self.base, token) {
-                    Ok(api) => api.catalog().await.map_err(Refusal::from),
-                    Err(refusal) => Err(refusal),
+                let (catalog, servers) = match Api::new(&self.base, token) {
+                    Ok(api) => (api.catalog().await.map_err(Refusal::from), listed(&api).await),
+                    Err(refusal) => (Err(refusal.clone()), Err(refusal)),
                 };
-                (Some(saved), Some(catalog))
+                (Some(saved), Some(catalog), Some(servers))
             }
             // A token that can't be opened can still be forgotten.
-            Err(refusal) => (Some(true), Some(Err(refusal))),
+            Err(refusal) => (Some(true), Some(Err(refusal)), None),
         };
-        Setup { token, keys, catalog, pending: self.store.pending() }
+        Setup { token, keys, catalog, servers, pending: self.store.pending() }
     }
 
     async fn set_token(&self, token: Token) -> Setup {
@@ -204,6 +204,26 @@ fn marker() -> Option<String> {
     let mut bytes = [0u8; 8];
     getrandom::fill(&mut bytes).ok()?;
     Some(format!("{:016x}", u64::from_le_bytes(bytes)))
+}
+
+/// Every text is scrubbed of the token and cut short before it leaves the engine.
+async fn listed(api: &Api) -> Result<ServerList, Refusal> {
+    let (found, more) = api.servers().await?;
+    let servers = found
+        .into_iter()
+        .map(|wire| {
+            let found = server(wire, None);
+            Server {
+                name: api.scrubbed(&found.name),
+                status: api.scrubbed(&found.status),
+                ipv4: api.scrubbed(&found.ipv4),
+                server_type: api.scrubbed(&found.server_type),
+                location: api.scrubbed(&found.location),
+                ..found
+            }
+        })
+        .collect();
+    Ok(ServerList { servers, more })
 }
 
 fn server(wire: WireServer, identity: Option<PathBuf>) -> Server {

@@ -14,6 +14,8 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REPLY_BYTES: usize = 8 * 1024 * 1024;
 const PAGE_SIZE: u32 = 50;
 const MAX_PAGES: u64 = 40;
+/// The server list is drawn whole, so it stops sooner.
+const MAX_SERVER_PAGES: u64 = 10;
 const MAX_MESSAGE_CHARS: usize = 300;
 pub(crate) const MARKER_LABEL: &str = "porthmos-request";
 
@@ -240,6 +242,13 @@ impl Api {
     async fn list<T: DeserializeOwned>(
         &self, path: &str, field: &str, query: &[(&str, &str)],
     ) -> Result<Vec<T>, Error> {
+        Ok(self.pages(path, field, query, MAX_PAGES).await?.0)
+    }
+
+    /// At most `max_pages` pages of a list, and whether there was more than that.
+    async fn pages<T: DeserializeOwned>(
+        &self, path: &str, field: &str, query: &[(&str, &str)], max_pages: u64,
+    ) -> Result<(Vec<T>, bool), Error> {
         let unreadable = |_| Error::Lost(Refusal::Unreadable);
         let per_page = PAGE_SIZE.to_string();
         let mut all = Vec::new();
@@ -251,8 +260,14 @@ impl Api {
             let mut reply: Value = self.get(path, &asked).await?;
             all.extend(serde_json::from_value::<Vec<T>>(reply[field].take()).map_err(unreadable)?);
             match reply["meta"]["pagination"]["next_page"].as_u64() {
-                Some(next) if next > page && next <= MAX_PAGES => page = next,
-                _ => return Ok(all),
+                Some(next) if next > page && next <= max_pages => page = next,
+                next => {
+                    // A page may hold more than was asked for.
+                    let most = (max_pages * u64::from(PAGE_SIZE)) as usize;
+                    let more = next.is_some_and(|next| next > page) || all.len() > most;
+                    all.truncate(most);
+                    return Ok((all, more));
+                }
             }
         }
     }
@@ -356,6 +371,11 @@ impl Api {
         let selector = format!("{MARKER_LABEL}={marker}");
         let found: Vec<WireServer> = self.list("/servers", "servers", &[("label_selector", &selector)]).await?;
         Ok(found.into_iter().next())
+    }
+
+    /// The project's servers, and whether there are more than these.
+    pub async fn servers(&self) -> Result<(Vec<WireServer>, bool), Error> {
+        self.pages("/servers", "servers", &[], MAX_SERVER_PAGES).await
     }
 
     pub async fn server(&self, id: u64) -> Result<WireServer, Error> {

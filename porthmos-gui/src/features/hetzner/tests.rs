@@ -1,7 +1,7 @@
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Operation;
 use iced_runtime::user_interface::{Cache, UserInterface};
-use porthmos_feature_hetzner::{Image, Location, Price, ServerType};
+use porthmos_feature_hetzner::{Image, Location, Price, ServerList, ServerType};
 
 use super::view::{amount, body};
 use super::*;
@@ -63,6 +63,7 @@ fn setup() -> Setup {
                 architecture: "x86".into(),
             }],
         })),
+        servers: Some(Ok(ServerList { servers: Vec::new(), more: false })),
         pending: None,
     }
 }
@@ -208,7 +209,11 @@ async fn every_state_is_drawn_in_a_wide_and_a_small_window() {
     let form = filled();
     let mut empty = Hetzner::default();
     update(&mut empty, Message::Refresh);
-    answer(&mut empty, 1, Reply::Setup(Setup { token: None, keys: Vec::new(), catalog: None, pending: None }));
+    answer(
+        &mut empty,
+        1,
+        Reply::Setup(Setup { token: None, keys: Vec::new(), catalog: None, servers: None, pending: None }),
+    );
     let mut made = confirmed();
     answer(&mut made, 3, Reply::Created(Ok(server())));
     let mut lost = confirmed();
@@ -242,4 +247,65 @@ fn an_unknown_create_from_an_earlier_run_is_shown_and_dismissed() {
     let sent = update(&mut page, Message::Done);
     assert!(matches!(commands(&sent)[..], [HetznerCommand::Dismiss { .. }]));
     assert!(page.result.is_none());
+}
+
+/// A page that lists one server for each name and address; ids count from 1.
+fn listing(servers: &[(&str, &str)]) -> Hetzner {
+    let servers = (1..)
+        .zip(servers)
+        .map(|(id, (name, ipv4))| Server { id, name: (*name).into(), ipv4: (*ipv4).into(), identity: None, ..server() })
+        .collect();
+    let mut page = Hetzner::default();
+    update(&mut page, Message::Refresh);
+    let list = Some(Ok(ServerList { servers, more: true }));
+    answer(&mut page, 1, Reply::Setup(Setup { servers: list, ..setup() }));
+    page
+}
+
+fn entry(name: &str, host: &str) -> ConnectionEntry {
+    let mut entry = ConnectionEntry::orphan_labels(
+        name.into(),
+        Default::default(),
+        porthmos_core::profiles::ConnectionSource::MissingSshHost,
+    );
+    entry.host = host.into();
+    entry
+}
+
+#[test]
+fn a_listed_server_is_saved_once_under_a_plain_name() {
+    let mut page = listing(&[("web 1\u{202e}", "203.0.113.9"), ("no-address", ""), ("odd", "evil.example")]);
+    let sent = update(&mut page, Message::Save(1));
+    let [Effect::Command(Command::SaveProfile { original: None, draft })] = &sent[..] else { panic!("{sent:?}") };
+    assert_eq!((draft.name.as_str(), draft.host.as_str()), ("hetzner-1", "203.0.113.9"));
+    assert!(draft.options.is_empty(), "no key is guessed");
+    assert!(update(&mut page, Message::Save(1)).is_empty(), "already on its way");
+    for id in [2, 3, 99] {
+        assert!(update(&mut page, Message::Save(id)).is_empty(), "{id}");
+    }
+
+    let entries = [entry("mine", "203.0.113.9")];
+    let mut shell = Shell::new(Vec::new(), None, &entries);
+    let _ = page.update(&mut shell, Message::Save(1));
+    assert!(shell.into_effects(|modal: Modal| modal).is_empty(), "saved already");
+}
+
+#[tokio::test]
+async fn the_server_list_is_drawn_in_a_wide_and_a_small_window() {
+    let mut page = listing(&[("web-1", "203.0.113.9"), ("db-1", "203.0.113.10")]);
+    page.entries_changed(&[entry("database", "203.0.113.10")]);
+    let palette = crate::theme::palette_for(&Default::default());
+    for width in [900.0, 320.0] {
+        let wanted = [
+            "Servers in this project",
+            "web-1",
+            "cx23 · fsn1 · 203.0.113.9",
+            "Save as connection",
+            "Saved as the connection database.",
+            "Only the first 2",
+        ];
+        shows(body(&page, &palette), width, &wanted).await;
+    }
+    let none = listing(&[]);
+    shows(body(&none, &palette), 320.0, &["This project has no servers."]).await;
 }
