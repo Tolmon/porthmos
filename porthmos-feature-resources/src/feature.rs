@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use porthmos_exec::Exec;
-use porthmos_feature_node::apps;
+use porthmos_feature_node::{apps, events, routes};
 use porthmos_feature_score::{Refusal as InventoryRefusal, inventory};
 use porthmos_kernel::{Context, Envelope, Feature, FeatureId, tasks::Scope};
 
-use crate::{ID, Inspected, Listing, Refusal, ResourcesCommand, Worked, Workloads, list::list, services::services};
+use crate::{ID, Inspected, Listing, Refusal, ResourcesCommand, Routed, Told, Worked, Workloads};
+use crate::{list::list, services::services};
 
 /// Keeps nothing between requests and writes nothing, on either end.
 #[derive(Default)]
@@ -61,6 +62,24 @@ impl Feature for ResourcesFeature {
                 });
             }
             ResourcesCommand::Worked(worked) => context.emit(ID, *worked),
+            ResourcesCommand::AskNode { run, connection } => {
+                let Some(exec) = exec(&connection) else {
+                    context.emit(ID, Routed { run, found: None });
+                    return context.emit(ID, Told { run, found: None });
+                };
+                let (outbox, shared) = (context.outbox(), exec.clone());
+                context.tasks().spawn("resources", Scope::Background, move |_| async move {
+                    let routed = Routed { run, found: Some(routes(shared.as_ref()).await) };
+                    outbox(Envelope::new(ID, ResourcesCommand::Routed(Box::new(routed))));
+                });
+                let outbox = context.outbox();
+                context.tasks().spawn("resources", Scope::Background, move |_| async move {
+                    let told = Told { run, found: Some(events(exec.as_ref()).await) };
+                    outbox(Envelope::new(ID, ResourcesCommand::Told(Box::new(told))));
+                });
+            }
+            ResourcesCommand::Routed(routed) => context.emit(ID, *routed),
+            ResourcesCommand::Told(told) => context.emit(ID, *told),
         }
     }
 }

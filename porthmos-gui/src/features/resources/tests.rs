@@ -4,8 +4,9 @@ use iced::advanced::widget::Operation;
 use iced_runtime::user_interface::{Cache, UserInterface};
 use porthmos_core::{AuditStatus, Command, Envelope};
 use porthmos_feature_resources::{
-    AppEntry, Apps, Certificate, Container, Expiry, Inspected, Inventory, InventoryRefusal, Listener, Listing, Owner,
-    Part, Reason, Refusal, ResourcesCommand, Service, State, Worked, Workloads,
+    Announced, AppEntry, Apps, Certificate, Container, Event, Expiry, HeldRoute, Inspected, Inventory,
+    InventoryRefusal, Listener, Listing, Owner, Part, Reason, Refusal, ResourcesCommand, Routed, Routes, Service,
+    State, Told, Worked, Workloads,
 };
 
 use super::view::{self, owner};
@@ -383,4 +384,25 @@ impl Operation for Texts {
     fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
         self.0.push((text.to_string(), bounds));
     }
+}
+
+#[tokio::test]
+async fn the_nodes_routes_and_changes_fit_a_small_window() {
+    let mut resources = Resources::default();
+    sent(&mut resources, Message::Refresh);
+    let long = format!("{}\u{202e}", "x".repeat(300));
+    let route = HeldRoute { item: "shop/prod".into(), host: long.clone(), app: "web".into(), port: 80 };
+    assert!(matches!(node::owner(&route), Owner::Porthmos(_)));
+    assert_eq!(node::owner(&HeldRoute { item: "by hand".into(), ..route.clone() }), Owner::Unknown);
+    let held = Routes { routes: vec![route], complete: true };
+    let event = |seq, kind: &str| Event { seq, at: 0, source: "node".into(), kind: kind.into(), about: long.clone() };
+    let events = vec![event(1, "deploy.applied"), event(2, "repo.read"), event(3, "reconcile.failed")];
+    let newest: Vec<u64> = node::changes(&events).iter().map(|event| event.seq).collect();
+    assert_eq!(newest, [3, 1]);
+    let routed = Routed { run: 1, found: Some(Ok(held)) };
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, routed));
+    let told = Told { run: 1, found: Some(Ok(Announced { events, complete: true })) };
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, told));
+    let wanted = ["Routes", "web:80", "Changes announced by the Node", "reconcile.failed"];
+    drawn(&resources, &wanted.map(str::to_string)).await;
 }

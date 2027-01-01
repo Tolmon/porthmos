@@ -1,5 +1,6 @@
 //! Resources, engine half: list what is on a server and compare it with a manifest. Read only: it asks Docker
-//! ([`list`]), systemd ([`services`]) and the server's Porthmos Node for its apps, and reads ports and certificates
+//! ([`list`]), systemd ([`services`]) and the server's Porthmos Node for its apps, routes and what it announced, and
+//! reads ports and certificates
 //! the way the security score does. No command here takes a name from the manifest, and the only server names
 //! passed on are unit files, which stay in the server's own shell.
 
@@ -11,11 +12,11 @@ mod services;
 
 use porthmos_kernel::FeatureId;
 
-pub use drift::{Difference, compare};
+pub use drift::{Difference, compare, compare_ports, compare_routes};
 pub use feature::ResourcesFeature;
 pub use list::{Container, MAX_CONTAINERS, Refusal};
 pub use owner::{app_owner, certificate_owner};
-pub use porthmos_feature_node::{App, AppEntry, Apps};
+pub use porthmos_feature_node::{Announced, App, AppEntry, Apps, Event, HeldRoute, Routes};
 pub use porthmos_feature_score::{
     Certificate, Expiry, Inventory, Listener, Part, Reason, Refusal as InventoryRefusal, State,
 };
@@ -38,6 +39,28 @@ pub enum ResourcesCommand {
     Workloads { run: u64, connection: String },
     /// The end of that (sent by the feature to itself).
     Worked(Box<Worked>),
+    /// Read the routes a connection's Node holds and what it announced; `run` as for `List`. Each is answered alone.
+    AskNode { run: u64, connection: String },
+    /// The end of the routes (sent by the feature to itself).
+    Routed(Box<Routed>),
+    /// The end of the announcements (sent by the feature to itself).
+    Told(Box<Told>),
+}
+
+/// The routes of [`ResourcesCommand::AskNode`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Routed {
+    pub run: u64,
+    /// `None` when the server is not connected.
+    pub found: Option<Result<Routes, Apps>>,
+}
+
+/// The announcements of [`ResourcesCommand::AskNode`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Told {
+    pub run: u64,
+    /// `None` when the server is not connected.
+    pub found: Option<Result<Announced, Apps>>,
 }
 
 /// The answer to [`ResourcesCommand::Workloads`].

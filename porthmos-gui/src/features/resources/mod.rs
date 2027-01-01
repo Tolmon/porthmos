@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use iced::Task;
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{Command, Envelope};
-use porthmos_feature_resources::{ID as RESOURCES_ID, Inspected, Listing, Manifest, ResourcesCommand, Worked};
+use porthmos_feature_resources::{ID as RESOURCES_ID, Inspected, Listing, Manifest, ResourcesCommand};
+use porthmos_feature_resources::{Routed, Told, Worked};
 
 use super::labels::{Id, Label, labels};
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
@@ -16,6 +17,7 @@ use crate::view::text_fit::fit;
 
 pub mod history;
 mod network;
+mod node;
 pub mod search;
 pub mod view;
 mod workloads;
@@ -69,6 +71,9 @@ pub struct Resources {
     inspected: Option<Inspected>,
     /// Services and Node apps of it, likewise.
     worked: Option<Worked>,
+    /// The Node's routes and announcements of it, each on its own.
+    routed: Option<Routed>,
+    told: Option<Told>,
     root: Option<PathBuf>,
     pub(crate) manifest: Option<Box<Manifest>>,
     pub(crate) problem: Option<String>,
@@ -120,11 +125,14 @@ impl Resources {
         self.listing = None;
         self.inspected = None;
         self.worked = None;
+        self.routed = None;
+        self.told = None;
         self.asked = Some(connection.clone());
         let list = ResourcesCommand::List { run: self.run, connection: connection.clone() };
         let inspect = ResourcesCommand::Inspect { run: self.run, connection: connection.clone() };
-        let workloads = ResourcesCommand::Workloads { run: self.run, connection };
-        for command in [list, inspect, workloads] {
+        let workloads = ResourcesCommand::Workloads { run: self.run, connection: connection.clone() };
+        let node = ResourcesCommand::AskNode { run: self.run, connection };
+        for command in [list, inspect, workloads, node] {
             shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
         }
     }
@@ -159,7 +167,20 @@ impl Resources {
         self.worked.as_ref().filter(|_| self.asked == self.connection)
     }
 
-    /// An answer is still on the way.
+    pub(crate) fn routed(&self) -> Option<&Routed> {
+        self.routed.as_ref().filter(|_| self.asked == self.connection)
+    }
+
+    pub(crate) fn told(&self) -> Option<&Told> {
+        self.told.as_ref().filter(|_| self.asked == self.connection)
+    }
+
+    /// The chosen server was asked, so an answer that is not here is on the way.
+    pub(crate) fn asked_here(&self) -> bool {
+        self.asked.is_some() && self.asked == self.connection
+    }
+
+    /// An answer is still on the way. The Node's announcements are not waited for: a quiet Node is slow to answer.
     pub(crate) fn waiting(&self) -> bool {
         let missing = self.listing.is_none() || self.inspected.is_none() || self.worked.is_none();
         missing && self.asked.is_some() && self.asked == self.connection
@@ -214,6 +235,16 @@ impl FeatureView for Resources {
                 self.worked = Some(worked.clone());
             }
             Self::ask(shell, self.search.worked(worked));
+        }
+        if let Some(routed) = event.payload::<Routed>()
+            && routed.run == self.run
+        {
+            self.routed = Some(routed.clone());
+        }
+        if let Some(told) = event.payload::<Told>()
+            && told.run == self.run
+        {
+            self.told = Some(told.clone());
         }
         Task::none()
     }

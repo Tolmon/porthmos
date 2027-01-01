@@ -5,11 +5,11 @@ use iced::widget::{Column, column, container, pick_list, row, text_input};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{AuditRecord, AuditStatus};
-use porthmos_feature_resources::{Container, Difference, Owner, Refusal, compare};
+use porthmos_feature_resources::{Container, Difference, Owner, Refusal, compare, compare_ports, compare_routes};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
 use super::search::{Search, Server};
-use super::{Message, Resources, SEARCH_INPUT, network, workloads};
+use super::{Message, Resources, SEARCH_INPUT, network, node, workloads};
 use crate::features::labels;
 use crate::theme::Palette;
 use crate::view::audit;
@@ -94,6 +94,12 @@ pub fn difference(difference: &Difference) -> String {
             words("not_running", &[("app", app), ("container", &name(container)), ("state", &name(state))])
         }
         Difference::Extra { app, container } => words("extra", &[("app", app), ("container", &name(container))]),
+        Difference::NotListening { app, port } => words("not_listening", &[("app", app), ("port", &port.to_string())]),
+        Difference::RouteMissing { route } => words("route_missing", &[("route", route)]),
+        Difference::RouteDiffers { route, wanted, found } => {
+            words("route_differs", &[("route", route), ("wanted", wanted), ("found", &name(found))])
+        }
+        Difference::RouteExtra { route } => words("route_extra", &[("route", &name(route))]),
     }
 }
 
@@ -152,19 +158,31 @@ fn drift<'a>(resources: &'a Resources, found: &[Container], palette: &Palette) -
     let host = choice("host", pick(manifest.hosts.clone(), &resources.host, Message::Host));
     // A narrow page puts the second choice below instead of squeezing its list.
     page = page.push(row![environment, host].spacing(MD).wrap().vertical_spacing(SM));
-    let differences = resources
-        .environment
-        .as_deref()
-        .zip(resources.host.as_deref())
-        .and_then(|(environment, host)| compare(manifest, environment, host, found));
-    match differences {
+    match resources.environment.as_deref().zip(resources.host.as_deref()) {
         None => page = page.push(wrapped_label(word("choose"), palette.fg_dim)),
-        Some(differences) if differences.is_empty() => {
-            page = page.push(wrapped_label(word("no_drift"), palette.fg));
-        }
-        Some(differences) => {
+        Some((environment, host)) => {
+            let Some(mut differences) = compare(manifest, environment, host, found) else {
+                return page.push(wrapped_label(word("choose"), palette.fg_dim)).into();
+            };
+            let mut skipped = Vec::new();
+            let ports = resources.inspected().and_then(|inspected| inspected.result.as_ref().ok());
+            match ports.and_then(|found| compare_ports(manifest, environment, host, &found.ports)) {
+                Some(more) => differences.extend(more),
+                None => skipped.push("ports_not_compared"),
+            }
+            let held = resources.routed().and_then(|routed| routed.found.as_ref()?.as_ref().ok());
+            match held.and_then(|held| compare_routes(manifest, environment, host, held)) {
+                Some(more) => differences.extend(more),
+                None => skipped.push("routes_not_compared"),
+            }
+            if differences.is_empty() {
+                page = page.push(wrapped_label(word("no_drift"), palette.fg));
+            }
             for one in &differences {
                 page = page.push(wrapped_label(format!("\u{25b2} {}", difference(one)), palette.warn));
+            }
+            for key in skipped {
+                page = page.push(wrapped_label(word(key), palette.fg_dim));
             }
         }
     }
@@ -387,6 +405,7 @@ pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, M
     }
     page = page.push(workloads::sections(resources, palette));
     page = page.push(network::sections(resources, palette));
+    page = page.push(node::sections(resources, palette));
     // The log is this computer's own: it is shown whether or not the server answered.
     page = page.push(changes(resources, palette));
     scroll_page(page, palette)

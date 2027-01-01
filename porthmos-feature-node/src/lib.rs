@@ -3,6 +3,7 @@
 //! opened; the one change it can make is silencing a check. Everything that comes back is untrusted.
 
 mod apps;
+mod changes;
 mod checks;
 mod feature;
 mod history;
@@ -13,9 +14,11 @@ mod silence;
 use porthmos_kernel::FeatureId;
 
 pub use apps::{App, AppChange, AppEntry, AppPort, AppProject, AppSpec, Apps, apps};
+pub use changes::{Announced, HeldRoute, Routes, events, routes};
 pub use checks::{Checks, checks};
 pub use feature::NodeFeature;
 pub use history::{Figures, History, Point, Range, Usage, history};
+pub use porthmos_api::Event;
 pub use porthmos_api::checks::{Check, Report, State as CheckState};
 pub use porthmos_api::discovery::Virtualization;
 pub use probe::{Host, Node, Part, probe};
