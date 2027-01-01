@@ -349,8 +349,10 @@ not supported yet.
   server; managing an existing cluster is not covered.
 - **Manifest** — the Plans page also opens a local manifest repository (it needs
   `git` and no server). It shows the plan of the last commit, and adds or removes
-  a route as a commit of its own, so a clone of that commit shows the same plan.
-  The diff is shown before anything is committed. Removing an entry leaves
+  a route, adds or removes an app, or changes an app's image, each as a commit of
+  its own, so a clone of that commit shows the same plan. A new app is its image,
+  servers and ports (from 1024, not 2019); environment values and secret files
+  are written by hand. An app with routes is not removed until they are. The diff is shown before anything is committed. Removing an entry leaves
   comment lines in place. It refuses to commit over uncommitted manifest changes
   and never pushes or runs git hooks. Nothing on a server changes until the
   commit is pushed and the plan approved there.
