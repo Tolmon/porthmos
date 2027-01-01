@@ -211,3 +211,15 @@ fn only_actions_that_can_change_a_server_count_as_changes() {
     assert!(!super::can_change_server(&record(agent(), "model_turn")));
     assert!(!super::can_change_server(&record(agent(), "read_file")));
 }
+
+#[tokio::test]
+async fn an_action_without_a_session_is_recorded_from_its_request_on() {
+    let mut t = test_engine();
+    t.engine.open_audit();
+
+    let trail = porthmos_kernel::Services::app_trail(&t.engine);
+    trail("hetzner.create", porthmos_kernel::Step::Requested, "name=web-1");
+
+    let text = std::fs::read_to_string(t.engine.host.paths.audit_file()).unwrap();
+    assert!(text.contains("\"outcome\":\"requested\"") && text.contains("hetzner.create"), "{text}");
+}

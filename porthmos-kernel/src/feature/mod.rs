@@ -113,6 +113,18 @@ pub struct OpenSession {
 /// It can move into a task, so the entry is written where the work ends.
 pub type Trail = Box<dyn Fn(&str, bool, &str) + Send>;
 
+/// How far a user action that belongs to no session got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// About to be sent.
+    Requested,
+    Done,
+    Failed,
+}
+
+/// [`Trail`] for such an action: action, step, what it acted on.
+pub type AppTrail = Box<dyn Fn(&str, Step, &str) + Send + Sync>;
+
 /// What the engine offers a feature. The engine implements it; the feature sees it only as a [`Context`].
 pub trait Services {
     /// Logs a problem and shows it to the user.
@@ -124,6 +136,10 @@ pub trait Services {
     /// Tells the desktop that the files at a location changed.
     fn location_changed(&self, location: Location);
     fn trail(&self, session: SessionId) -> Trail;
+    /// Writes nothing unless the host keeps an audit log.
+    fn app_trail(&self) -> AppTrail {
+        Box::new(|_, _, _| {})
+    }
     /// Adds an entry to the history, found by its type; the engine stores it when the feature's call returns.
     fn record_history(&self, entry: Box<dyn Any + Send>);
     /// Sends an event to the desktop half of the feature.
@@ -170,6 +186,10 @@ impl<'a> Context<'a> {
 
     pub fn trail(&self, session: SessionId) -> Trail {
         self.services.trail(session)
+    }
+
+    pub fn app_trail(&self) -> AppTrail {
+        self.services.app_trail()
     }
 
     pub fn record_history<T: Any + Send>(&self, entry: T) {

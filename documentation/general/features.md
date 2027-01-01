@@ -279,7 +279,9 @@ not supported yet.
   there, the server is saved as a connection (`root`, over SFTP), and once you
   connect, the page offers the plan that installs the Porthmos Node. A create is
   never sent twice: when the reply is lost, the page looks for the server and,
-  if it finds none, tells you to check the Hetzner Console. Porthmos does not
+  if it finds none, tells you to check the Hetzner Console. It remembers that
+  create after a restart until you go back to the form. The audit log notes
+  each create before it is sent and its result, never the token. Porthmos does not
   delete servers; do that in the Hetzner Console.
 - **Porthmos Node** — the Porthmos Node page asks the Node of a connected
   server what it can do, by running `porthmos-node bridge` over the SSH

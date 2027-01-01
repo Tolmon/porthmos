@@ -1408,6 +1408,7 @@ gui:
     unavailable: "Η επιλογή δεν μπορεί πια να παραγγελθεί. Πατήστε Ανανέωση και επιλέξτε ξανά."
     stale_quote: "Η τιμή που φάνηκε δεν ισχύει πια. Ελέγξτε ξανά την παραγγελία."
     unreachable: "Δεν ήταν δυνατή η σύνδεση με τη Hetzner."
+    unsaved: "Το Porthmos δεν μπόρεσε να γράψει στον δίσκο αυτού του υπολογιστή, οπότε δεν στάλθηκε τίποτα στη Hetzner."
     unreadable: "Η απάντηση της Hetzner δεν μπορεί να διαβαστεί."
     api: "Η Hetzner απάντησε: %{why}"
   node:
@@ -1779,6 +1780,7 @@ gui:
       plan_approve: "Έγκριση σχεδίου"
       plan_apply: "Εκτέλεση σχεδίου"
       plan_revert: "Αναίρεση σχεδίου"
+      hetzner_create: "Δημιουργία διακομιστή Hetzner"
       model_turn: "Μήνυμα στο μοντέλο"
       result_review: "Έλεγχος αποτελέσματος"
       rotate: "Νέο αρχείο καταγραφής"
@@ -1786,6 +1788,7 @@ gui:
     summary:
       plan: "%{blueprint}, έκδοση %{version}"
       trust: "Λογαριασμός %{account}, ρόλοι %{roles}"
+      server: "%{name}: %{type} στο %{location}, %{image}"
       turn: "%{provider} · %{model} · μηνύματα: %{messages} · εργαλεία: %{tools}"
       tokens: "tokens εισόδου: %{input}, εξόδου: %{output}, από cache: %{cached}"
       review: "%{tool}, %{bytes} bytes"

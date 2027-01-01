@@ -4,11 +4,14 @@
 use std::path::{Path, PathBuf};
 
 use porthmos_connections::secrets::{DATA_KEY_ACCOUNT, Secrets};
-use porthmos_storage::{persist::create_private_dir, seal::DataKey};
+use porthmos_storage::{
+    persist::{create_private_dir, write_atomic},
+    seal::DataKey,
+};
 use tokio::sync::Mutex;
 use zeroize::Zeroizing;
 
-use crate::{Refusal, Token};
+use crate::{Pending, Refusal, Token};
 
 const CONTEXT: &str = "hetzner";
 
@@ -62,6 +65,28 @@ impl Store {
     pub async fn forget(&self) -> Result<(), Refusal> {
         *self.unsaved.lock().await = None;
         self.remove()
+    }
+
+    /// The create that has no answer yet. It holds no secret.
+    fn pending_path(&self) -> PathBuf {
+        self.path.with_file_name("hetzner-pending.json")
+    }
+
+    pub fn pending(&self) -> Option<Pending> {
+        serde_json::from_slice(&std::fs::read(self.pending_path()).ok()?).ok()
+    }
+
+    pub fn put_pending(&self, pending: &Pending) -> Result<(), Refusal> {
+        if let Some(folder) = self.path.parent().filter(|folder| !folder.exists()) {
+            create_private_dir(folder).map_err(|_| Refusal::Unsaved)?;
+        }
+        let bytes = serde_json::to_vec(pending).map_err(|_| Refusal::Unsaved)?;
+        write_atomic(&self.pending_path(), &bytes, 0o600).map_err(|_| Refusal::Unsaved)
+    }
+
+    /// A file that stays only asks the user to check again, so a failure is not reported.
+    pub fn clear_pending(&self) {
+        let _ = std::fs::remove_file(self.pending_path());
     }
 
     fn remove(&self) -> Result<(), Refusal> {

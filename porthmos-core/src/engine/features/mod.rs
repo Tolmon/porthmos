@@ -9,7 +9,9 @@ use porthmos_audit::Outcome;
 use porthmos_connections::import::feature as import;
 use porthmos_exec::Exec;
 use porthmos_files::feature::{self as files, Files};
-use porthmos_kernel::{Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session, Trail};
+use porthmos_kernel::{
+    AppTrail, Context, Envelope, Feature, Features, OpenSession, Outbox, Services, Session, Step, Trail,
+};
 use porthmos_monitor::{Container, Privilege};
 use porthmos_protocol::Target;
 use porthmos_server_tools::{self as server_tools, ContainerChildren, Request};
@@ -115,6 +117,18 @@ impl Services for Engine {
         let trail = self.trail_of(session);
         Box::new(move |action, succeeded, summary| {
             trail.record(action, if succeeded { Outcome::Ok } else { Outcome::Failed }, summary);
+        })
+    }
+
+    fn app_trail(&self) -> AppTrail {
+        let trail = Engine::trail(self, String::new());
+        Box::new(move |action, step, summary| {
+            let outcome = match step {
+                Step::Requested => Outcome::Requested,
+                Step::Done => Outcome::Ok,
+                Step::Failed => Outcome::Failed,
+            };
+            trail.record(action, outcome, summary);
         })
     }
 

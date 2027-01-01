@@ -180,9 +180,21 @@ async fn fixture(on_create: OnCreate, secrets: Secrets) -> Fixture {
     Fixture { folder, engine, cloud, base }
 }
 
+type Audited = Arc<StdMutex<Vec<(Step, String)>>>;
+
 async fn replies(engine: &Engine, command: HetznerCommand) -> Vec<Reply> {
+    audited(engine, command, &Audited::default()).await
+}
+
+async fn audited(engine: &Engine, command: HetznerCommand, log: &Audited) -> Vec<Reply> {
     let got = StdMutex::new(Vec::new());
-    engine.run(command, |reply| got.lock().unwrap().push(reply)).await;
+    let log = log.clone();
+    let trail: AppTrail = Box::new(move |action, step, summary| {
+        assert_eq!(action, "hetzner.create");
+        assert!(!summary.contains(TOKEN));
+        log.lock().unwrap().push((step, summary.to_string()));
+    });
+    engine.run(command, trail, |reply| got.lock().unwrap().push(reply)).await;
     got.into_inner().unwrap()
 }
 
@@ -326,4 +338,48 @@ async fn a_private_key_is_never_read_as_a_public_one() {
     assert_eq!(keys::list(setup.folder.path()).len(), 1);
     assert!(Api::new(&setup.base, Token::new(TOKEN).unwrap()).is_ok());
     assert!(!valid_name("Web 1") && !valid_name("-a") && valid_name("web-1"));
+}
+
+fn steps(log: &Audited) -> Vec<Step> {
+    log.lock().unwrap().iter().map(|entry| entry.0).collect()
+}
+
+#[tokio::test]
+async fn a_create_is_audited_before_and_after() {
+    for (on_create, after) in [(OnCreate::Created, Step::Done), (OnCreate::Refused, Step::Failed)] {
+        let setup = with_quote(on_create).await;
+        let log = Audited::default();
+        audited(&setup.engine, HetznerCommand::Create { run: 3, quote: 2 }, &log).await;
+        assert_eq!(steps(&log), [Step::Requested, after]);
+        assert!(log.lock().unwrap()[0].1.starts_with("name=web-1 type=cx23 location=fsn1 image=ubuntu-24.04 request="));
+        assert_eq!(setup.engine.store.pending(), None, "an answered create is not remembered");
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_create_is_remembered_after_a_restart_and_only_looked_up() {
+    let setup = with_quote(OnCreate::Dropped).await;
+    let log = Audited::default();
+    let got = audited(&setup.engine, HetznerCommand::Create { run: 3, quote: 2 }, &log).await;
+    let [Reply::Created(Err(Failure::Unknown(pending)))] = &got[..] else { panic!("{got:?}") };
+    assert_eq!(steps(&log), [Step::Requested], "the result is not known");
+
+    let restarted = Engine::new(setup.folder.path(), Secrets::new(None), None, &setup.base);
+    let got = replies(&restarted, HetznerCommand::Open { run: 1 }).await;
+    let [Reply::Setup(found)] = &got[..] else { panic!("{got:?}") };
+    assert_eq!(found.pending.as_ref(), Some(pending));
+
+    setup.cloud.lock().unwrap().server = Some(server_json());
+    setup.engine.run(HetznerCommand::Check { run: 5, pending: pending.clone() }, Box::new(|_, _, _| {}), |_| {}).await;
+    assert_eq!(posts(&setup, "/servers").len(), 1);
+    assert_eq!(restarted.store.pending(), None);
+}
+
+#[tokio::test]
+async fn a_dismissed_create_is_forgotten() {
+    let setup = with_quote(OnCreate::Dropped).await;
+    create(&setup).await;
+    assert!(setup.engine.store.pending().is_some());
+    replies(&setup.engine, HetznerCommand::Dismiss { run: 4 }).await;
+    assert_eq!(setup.engine.store.pending(), None);
 }
