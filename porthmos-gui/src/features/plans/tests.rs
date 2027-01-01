@@ -210,6 +210,19 @@ fn a_route_can_be_added_only_once_the_form_is_complete() {
     assert_eq!(repository.route(), None, "one change at a time");
     let _ = repository.update(manifest::Message::Prepared(folder, Err(Problem::RouteExists)));
     assert!(repository.route().is_some(), "what was typed stays after a refusal");
+
+    use porthmos_feature_plans::manifest::Change;
+    assert_eq!(repository.image_change(), None);
+    let _ = repository.update(manifest::Message::Image(" shop:2 ".into()));
+    let image = Change::ChangeImage { environment: "prod".into(), app: "web".into(), image: "shop:2".into() };
+    assert_eq!(repository.image_change(), Some(image));
+    let _ = repository.update(manifest::Message::Name("db".into()));
+    let _ = repository.update(manifest::Message::NewImage("db:1".into()));
+    assert_eq!(repository.new_app(), None, "no server ticked");
+    let _ = repository.update(manifest::Message::On("web1".into(), true));
+    assert!(repository.new_app().is_some(), "ports are optional");
+    let _ = repository.update(manifest::Message::Ports("web".into()));
+    assert_eq!(repository.new_app(), None);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! The manifest repository on the Plans page: the plan of its last commit, and changes to it as commits, each
 //! shown as a diff before it is made.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 
@@ -37,6 +38,14 @@ pub enum Message {
     Port(String),
     Https(bool),
     Add,
+    ImageApp(String),
+    Image(String),
+    ChangeImage,
+    Name(String),
+    NewImage(String),
+    On(String, bool),
+    Ports(String),
+    AddApp,
     /// A removal button of the plan.
     Ask(Change),
 }
@@ -51,6 +60,14 @@ pub struct Repository {
     pub(crate) host: String,
     pub(crate) port: String,
     https: bool,
+    /// The app whose image is being changed, and the image typed for it.
+    image_app: Option<String>,
+    image: String,
+    /// The new app's form.
+    name: String,
+    new_image: String,
+    on: BTreeSet<String>,
+    ports: String,
     /// A change is being worked out or committed.
     pub(crate) busy: bool,
 }
@@ -66,6 +83,12 @@ impl Default for Repository {
             host: String::new(),
             port: String::new(),
             https: true,
+            image_app: None,
+            image: String::new(),
+            name: String::new(),
+            new_image: String::new(),
+            on: BTreeSet::new(),
+            ports: String::new(),
             busy: false,
         }
     }
@@ -128,6 +151,7 @@ impl Repository {
             Message::Environment(name) => {
                 self.environment = Some(name);
                 self.app = None;
+                self.image_app = None;
                 self.select();
             }
             Message::App(name) => self.app = Some(name),
@@ -137,6 +161,27 @@ impl Repository {
             Message::Add => {
                 if let Some(NewRoute { environment, host, app, port, tls }) = self.route() {
                     return (self.prepare(Change::AddRoute { environment, host, app, port, tls }), None);
+                }
+            }
+            Message::ImageApp(name) => self.image_app = Some(name),
+            Message::Image(image) => self.image = image,
+            Message::Name(name) => self.name = name,
+            Message::NewImage(image) => self.new_image = image,
+            Message::On(host, true) => {
+                self.on.insert(host);
+            }
+            Message::On(host, false) => {
+                self.on.remove(&host);
+            }
+            Message::Ports(ports) => self.ports = ports,
+            Message::ChangeImage => {
+                if let Some(change) = self.image_change() {
+                    return (self.prepare(change), None);
+                }
+            }
+            Message::AddApp => {
+                if let Some(change) = self.new_app() {
+                    return (self.prepare(change), None);
                 }
             }
             Message::Ask(change) if !self.busy => return (self.prepare(change), None),
@@ -158,8 +203,16 @@ impl Repository {
 
     /// Empties the form whose change was committed.
     fn clear(&mut self, change: &Change) {
-        if matches!(change, Change::AddRoute { .. }) {
-            self.host.clear();
+        match change {
+            Change::AddRoute { .. } => self.host.clear(),
+            Change::ChangeImage { .. } => self.image.clear(),
+            Change::AddApp { .. } => {
+                self.name.clear();
+                self.new_image.clear();
+                self.on.clear();
+                self.ports.clear();
+            }
+            Change::RemoveRoute { .. } | Change::RemoveApp { .. } => {}
         }
     }
 
@@ -195,8 +248,10 @@ impl Repository {
             self.environment = with_apps.or_else(|| environments.iter().next()).map(|(name, _)| name.clone());
         }
         let apps = self.environment.as_ref().and_then(|name| environments.get(name)).map(|found| &found.apps);
-        if self.app.as_ref().is_none_or(|name| apps.is_none_or(|apps| !apps.contains_key(name))) {
-            self.app = apps.and_then(|apps| apps.keys().next().cloned());
+        for chosen in [&mut self.app, &mut self.image_app] {
+            if chosen.as_ref().is_none_or(|name| apps.is_none_or(|apps| !apps.contains_key(name))) {
+                *chosen = apps.and_then(|apps| apps.keys().next().cloned());
+            }
         }
     }
 
@@ -212,6 +267,26 @@ impl Repository {
             port: self.port.trim().parse().ok()?,
             tls: if self.https { Tls::Auto } else { Tls::Off },
         })
+    }
+
+    pub(crate) fn image_change(&self) -> Option<Change> {
+        let image = self.image.trim();
+        if self.busy || image.is_empty() {
+            return None;
+        }
+        let (environment, app) = (self.environment.clone()?, self.image_app.clone()?);
+        Some(Change::ChangeImage { environment, app, image: image.to_string() })
+    }
+
+    pub(crate) fn new_app(&self) -> Option<Change> {
+        let (app, image) = (self.name.trim(), self.new_image.trim());
+        if self.busy || app.is_empty() || image.is_empty() || self.on.is_empty() {
+            return None;
+        }
+        let environment = self.environment.clone()?;
+        let hosts = self.on.iter().cloned().collect();
+        let ports = manifest::ports(&self.ports)?;
+        Some(Change::AddApp { environment, app: app.to_string(), image: image.to_string(), hosts, ports })
     }
 }
 
@@ -236,9 +311,10 @@ pub fn lines(manifest: &Manifest) -> Vec<(&str, Vec<Line>)> {
                 let hosts = blueprint.hosts.join(", ");
                 (words("blueprint", &[("name", name), ("version", &version), ("hosts", &hosts)]), None)
             });
-            let apps = environment.apps.iter().map(|(name, app)| {
+            let apps = environment.apps.iter().map(move |(app_name, app)| {
                 let hosts = app.hosts.join(", ");
-                (words("app", &[("name", name), ("image", &app.image), ("hosts", &hosts)]), None)
+                let remove = Change::RemoveApp { environment: name.clone(), app: app_name.clone() };
+                (words("app", &[("name", app_name), ("image", &app.image), ("hosts", &hosts)]), Some(remove))
             });
             let routes = environment.routes.iter().map(move |(host, route)| {
                 let port = route.port.to_string();
@@ -261,25 +337,33 @@ fn problem_text(problem: &Problem) -> String {
         Problem::Uncommitted => word("uncommitted"),
         Problem::Moved => word("moved"),
         Problem::RouteExists => word("route_exists"),
+        Problem::AppExists => word("app_exists"),
+        Problem::HasRoutes(hosts) => words("has_routes", &[("routes", &hosts.join(", "))]),
+        Problem::Unchanged => word("unchanged"),
+        Problem::ReservedPort(port) => words("reserved_port", &[("port", &port.to_string())]),
         Problem::LineEndings => word("line_endings"),
         Problem::ByHand => word("by_hand"),
         Problem::Other(said) => words("failed", &[("why", said)]),
     }
 }
 
-/// What committing `change` leads to, once it is pushed.
-fn consequence(change: &Change) -> String {
-    match change {
+/// What committing the draft leads to, once it is pushed.
+fn consequence(draft: &Draft) -> String {
+    let hosts = draft.hosts.join(", ");
+    match &draft.change {
         Change::AddRoute { .. } => word("add_route_effect"),
         Change::RemoveRoute { host, environment } => {
             words("remove_route_effect", &[("host", host), ("environment", environment)])
         }
+        Change::AddApp { app, .. } => words("add_app_effect", &[("app", app), ("hosts", &hosts)]),
+        Change::ChangeImage { app, .. } => words("image_effect", &[("app", app), ("hosts", &hosts)]),
+        Change::RemoveApp { app, .. } => words("remove_app_effect", &[("app", app), ("hosts", &hosts)]),
     }
 }
 
 /// Whether the change takes something away.
 fn removes(change: &Change) -> bool {
-    matches!(change, Change::RemoveRoute { .. })
+    matches!(change, Change::RemoveRoute { .. } | Change::RemoveApp { .. })
 }
 
 pub fn enter(draft: &Draft) -> Enter {
@@ -303,7 +387,7 @@ pub fn confirm<'a>(draft: &'a Draft, palette: &Palette) -> ModalContent<'a, Mess
     let lines = column(draft.diff.lines().map(|line| diff_line(line, palette)));
     let diff = scrollable(lines.padding(SM)).style(crate::view::scroll::style(palette));
     let body = column![
-        wrapped_label(consequence(&draft.change), palette.fg),
+        wrapped_label(consequence(draft), palette.fg),
         wrapped_label(words("commits", &[("file", &draft.file), ("message", &draft.message)]), palette.fg_dim),
         iced::widget::container(diff).max_height(DIFF_HEIGHT),
     ]
@@ -325,11 +409,13 @@ fn field<'a>(name: String, body: impl Into<Element<'a, Message>>, palette: &Pale
         .into()
 }
 
-fn input<'a>(placeholder: &str, value: &str, change: fn(String) -> Message, palette: &Palette) -> Element<'a, Message> {
+fn input<'a>(
+    placeholder: &str, value: &str, change: fn(String) -> Message, submit: Message, palette: &Palette,
+) -> Element<'a, Message> {
     text_input(placeholder, value)
         .style(crate::view::input::style(palette))
         .on_input(change)
-        .on_submit(Message::Add)
+        .on_submit(submit)
         .size(porthmos_ui::text::BODY)
         .font(SANS)
         .into()
@@ -345,36 +431,85 @@ fn choose<'a>(
         .into()
 }
 
-fn form<'a>(repository: &Repository, manifest: &Manifest, palette: &Palette) -> Element<'a, Message> {
+fn tick<'a>(title: String, on: bool, change: impl Fn(bool) -> Message + 'a, palette: &Palette) -> Element<'a, Message> {
+    checkbox(on).label(title).on_toggle(change).style(crate::view::checkbox::style(palette)).text_size(13.0).into()
+}
+
+/// A form's button: disabled until `change` is complete.
+fn submit<'a>(
+    repository: &Repository, title: &str, ready: bool, press: Message, palette: &Palette,
+) -> Element<'a, Message> {
+    let title = if repository.busy { word("working") } else { word(title) };
+    text_button(&title, ready.then_some(press), Look::Normal, palette)
+}
+
+fn route_form<'a>(repository: &Repository, apps: Vec<String>, palette: &Palette) -> Element<'a, Message> {
+    let port = input("8080", &repository.port, Message::Port, Message::Add, palette);
+    let host = input("shop.example.com", &repository.host, Message::Host, Message::Add, palette);
+    column![
+        bold_label(word("new_route"), palette.fg_bright),
+        field(tr("App"), choose(apps, repository.app.clone(), Message::App, palette), palette),
+        field(tr("Host name"), host, palette),
+        field(tr("Port"), port, palette),
+        tick(word("https"), repository.https, Message::Https, palette),
+        submit(repository, "add", repository.route().is_some(), Message::Add, palette),
+    ]
+    .spacing(SM)
+    .into()
+}
+
+fn image_form<'a>(repository: &Repository, apps: Vec<String>, palette: &Palette) -> Element<'a, Message> {
+    let image = input("nginx:1.27", &repository.image, Message::Image, Message::ChangeImage, palette);
+    let ready = repository.image_change().is_some();
+    column![
+        bold_label(word("change_image"), palette.fg_bright),
+        field(tr("App"), choose(apps, repository.image_app.clone(), Message::ImageApp, palette), palette),
+        field(word("image"), image, palette),
+        submit(repository, "set_image", ready, Message::ChangeImage, palette),
+    ]
+    .spacing(SM)
+    .into()
+}
+
+fn app_form<'a>(repository: &Repository, hosts: &[String], palette: &Palette) -> Element<'a, Message> {
+    let name = input("web", &repository.name, Message::Name, Message::AddApp, palette);
+    let image = input("nginx:1.27", &repository.new_image, Message::NewImage, Message::AddApp, palette);
+    let ports = input("8080, 9000:80", &repository.ports, Message::Ports, Message::AddApp, palette);
+    let mut form =
+        column![bold_label(word("new_app"), palette.fg_bright), wrapped_label(word("new_app_intro"), palette.fg_dim),]
+            .spacing(SM);
+    if hosts.is_empty() {
+        return form.push(wrapped_label(word("no_hosts"), palette.fg_dim)).into();
+    }
+    let ticks = column(hosts.iter().map(|host| {
+        let chosen = host.clone();
+        let change = move |on| Message::On(chosen.clone(), on);
+        tick(host.clone(), repository.on.contains(host), change, palette)
+    }))
+    .spacing(XS);
+    form = form
+        .push(field(tr("Name"), name, palette))
+        .push(field(word("image"), image, palette))
+        .push(field(word("servers"), ticks, palette))
+        .push(field(word("ports"), ports, palette));
+    if manifest::ports(&repository.ports).is_none() {
+        form = form.push(wrapped_label(word("bad_ports"), palette.err));
+    }
+    form.push(submit(repository, "add_app", repository.new_app().is_some(), Message::AddApp, palette)).into()
+}
+
+fn forms<'a>(repository: &Repository, manifest: &Manifest, palette: &Palette) -> Element<'a, Message> {
     let environments: Vec<String> = manifest.environments.keys().cloned().collect();
     let environment = repository.environment.as_ref().and_then(|name| manifest.environments.get(name));
     let apps: Vec<String> = environment.map(|found| found.apps.keys().cloned().collect()).unwrap_or_default();
-    let mut form = column![
-        bold_label(word("new_route"), palette.fg_bright),
-        field(
-            tr("Environment"),
-            choose(environments, repository.environment.clone(), Message::Environment, palette),
-            palette
-        ),
-    ]
-    .spacing(SM);
-    if apps.is_empty() {
-        return form.push(wrapped_label(word("no_apps"), palette.fg_dim)).into();
-    }
-    let https = checkbox(repository.https)
-        .label(word("https"))
-        .on_toggle(Message::Https)
-        .style(crate::view::checkbox::style(palette))
-        .text_size(13.0);
-    let add = repository.route().map(|_| Message::Add);
-    let title = if repository.busy { word("working") } else { word("add") };
-    form = form
-        .push(field(tr("App"), choose(apps, repository.app.clone(), Message::App, palette), palette))
-        .push(field(tr("Host name"), input("shop.example.com", &repository.host, Message::Host, palette), palette))
-        .push(field(tr("Port"), input("8080", &repository.port, Message::Port, palette), palette))
-        .push(https)
-        .push(text_button(&title, add, Look::Normal, palette));
-    form.into()
+    let choice = choose(environments, repository.environment.clone(), Message::Environment, palette);
+    let mut forms = column![field(tr("Environment"), choice, palette)].spacing(MD);
+    forms = if apps.is_empty() {
+        forms.push(wrapped_label(word("no_apps"), palette.fg_dim))
+    } else {
+        forms.push(route_form(repository, apps.clone(), palette)).push(image_form(repository, apps, palette))
+    };
+    forms.push(app_form(repository, &manifest.hosts, palette)).into()
 }
 
 pub fn view<'a>(repository: &'a Repository, palette: &Palette) -> Element<'a, Message> {
@@ -414,5 +549,5 @@ pub fn view<'a>(repository: &'a Repository, palette: &Palette) -> Element<'a, Me
         }
         page = page.push(environment);
     }
-    column![page, form(repository, &snapshot.manifest, palette)].spacing(MD).into()
+    column![page, forms(repository, &snapshot.manifest, palette)].spacing(MD).into()
 }

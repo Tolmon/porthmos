@@ -12,10 +12,10 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-pub use porthmos_manifest::{App, Environment, Manifest, Tls};
+pub use porthmos_manifest::{App, Environment, Manifest, Port, Tls};
 use porthmos_manifest::{
     MAX_FILE_BYTES, load, save,
-    toml_edit::{Document, DocumentMut, Item, Key, Table, value},
+    toml_edit::{Array, Document, DocumentMut, Item, Key, Table, Value, value},
 };
 use tempfile::TempDir;
 
@@ -40,6 +40,14 @@ pub enum Problem {
     Moved,
     /// Some environment already routes this host.
     RouteExists,
+    /// The environment already has an app of this name.
+    AppExists,
+    /// The app cannot go while these hosts are routed to it.
+    HasRoutes(Vec<String>),
+    /// The image is already this one.
+    Unchanged,
+    /// A host port the Node does not give an app: below 1024, or the proxy's 2019.
+    ReservedPort(u16),
     /// The file has Windows line endings in git, and writing it would rewrite every line.
     LineEndings,
     /// The entry shares its lines with others, so removing it could take more than it.
@@ -51,14 +59,44 @@ pub enum Problem {
 /// One change to one environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
-    AddRoute { environment: String, host: String, app: String, port: NonZeroU16, tls: Tls },
-    RemoveRoute { environment: String, host: String },
+    AddRoute {
+        environment: String,
+        host: String,
+        app: String,
+        port: NonZeroU16,
+        tls: Tls,
+    },
+    RemoveRoute {
+        environment: String,
+        host: String,
+    },
+    /// Image and ports only: environment values and secret files are written by hand.
+    AddApp {
+        environment: String,
+        app: String,
+        image: String,
+        hosts: Vec<String>,
+        ports: Vec<Port>,
+    },
+    ChangeImage {
+        environment: String,
+        app: String,
+        image: String,
+    },
+    RemoveApp {
+        environment: String,
+        app: String,
+    },
 }
 
 impl Change {
     pub fn environment(&self) -> &str {
         match self {
-            Change::AddRoute { environment, .. } | Change::RemoveRoute { environment, .. } => environment,
+            Change::AddRoute { environment, .. }
+            | Change::RemoveRoute { environment, .. }
+            | Change::AddApp { environment, .. }
+            | Change::ChangeImage { environment, .. }
+            | Change::RemoveApp { environment, .. } => environment,
         }
     }
 
@@ -66,8 +104,29 @@ impl Change {
         match self {
             Change::AddRoute { environment, host, .. } => format!("Add route {host} to {environment}"),
             Change::RemoveRoute { environment, host } => format!("Remove route {host} from {environment}"),
+            Change::AddApp { environment, app, .. } => format!("Add app {app} to {environment}"),
+            Change::ChangeImage { environment, app, image } => {
+                format!("Set image of {app} in {environment} to {image}")
+            }
+            Change::RemoveApp { environment, app } => format!("Remove app {app} from {environment}"),
         }
     }
+}
+
+/// The most ports the Node gives one app.
+const MAX_PORTS: usize = 16;
+
+/// `8080, 9000:80` as ports; `None` when a part is not one. Nothing is no port.
+pub fn ports(text: &str) -> Option<Vec<Port>> {
+    let number = |text: &str| text.parse::<NonZeroU16>().ok();
+    let parts = text.split(|c: char| c == ',' || c.is_whitespace()).filter(|part| !part.is_empty());
+    let ports: Option<Vec<Port>> = parts
+        .map(|part| {
+            let (host, container) = part.split_once(':').unwrap_or((part, part));
+            Some(Port { host: number(host)?, container: number(container)? })
+        })
+        .collect();
+    ports.filter(|ports| ports.len() <= MAX_PORTS)
 }
 
 /// A change that was worked out and not yet made: what the person is shown before it is committed.
@@ -78,6 +137,8 @@ pub struct Draft {
     pub file: String,
     /// The commit message.
     pub message: String,
+    /// The servers the app runs on, by the manifest's names; empty for a route.
+    pub hosts: Vec<String>,
     /// The changed lines of the file, as `git diff` writes them.
     pub diff: String,
     /// The commit it was worked out from, and the file's new text.
@@ -148,14 +209,7 @@ pub fn prepare(repository: &Path, change: Change) -> Result<Draft, Problem> {
     let (commit, files) = committed(repository, "HEAD")?;
     let before = load(files.path()).map_err(invalid)?;
     let environment = change.environment().to_string();
-    if !before.environments.contains_key(&environment) {
-        return Err(refused("no such environment"));
-    }
-    if let Change::AddRoute { host, .. } = &change
-        && before.environments.values().any(|environment| environment.routes.contains_key(host))
-    {
-        return Err(Problem::RouteExists);
-    }
+    let hosts = check(&before, &change)?;
     let file = format!("env/{environment}.toml");
     let original = fs::read_to_string(files.path().join(&file)).ok();
     if original.as_deref().is_some_and(|text| text.contains('\r')) {
@@ -176,7 +230,46 @@ pub fn prepare(repository: &Path, change: Change) -> Result<Draft, Problem> {
     let after = fs::read_to_string(files.path().join(&file)).map_err(other)?;
     let diff = diff(files.path(), &text, &after)?;
     let message = change.message();
-    Ok(Draft { change, file, message, diff, commit, after })
+    Ok(Draft { change, file, message, hosts, diff, commit, after })
+}
+
+/// Refuses what the manifest alone shows cannot be done, and says which servers an app change reaches.
+fn check(manifest: &Manifest, change: &Change) -> Result<Vec<String>, Problem> {
+    let environment = manifest.environments.get(change.environment()).ok_or_else(|| refused("no such environment"))?;
+    let app = |name: &str| environment.apps.get(name).ok_or_else(|| refused("no such app"));
+    match change {
+        Change::AddRoute { host, .. } => {
+            if manifest.environments.values().any(|environment| environment.routes.contains_key(host)) {
+                return Err(Problem::RouteExists);
+            }
+        }
+        Change::RemoveRoute { .. } => {}
+        Change::AddApp { app, hosts, ports, .. } => {
+            if environment.apps.contains_key(app) {
+                return Err(Problem::AppExists);
+            }
+            if let Some(port) = ports.iter().map(|port| port.host.get()).find(|port| *port < 1024 || *port == 2019) {
+                return Err(Problem::ReservedPort(port));
+            }
+            return Ok(hosts.clone());
+        }
+        Change::ChangeImage { app: name, image, .. } => {
+            let found = app(name)?;
+            if found.image == *image {
+                return Err(Problem::Unchanged);
+            }
+            return Ok(found.hosts.clone());
+        }
+        Change::RemoveApp { app: name, .. } => {
+            let routed = environment.routes.iter().filter(|(_, route)| route.app == *name);
+            let routed: Vec<String> = routed.map(|(host, _)| host.clone()).collect();
+            if !routed.is_empty() {
+                return Err(Problem::HasRoutes(routed));
+            }
+            return Ok(app(name)?.hosts.clone());
+        }
+    }
+    Ok(Vec::new())
 }
 
 /// Writes the draft's file and commits that file alone. On an error the repository is as it was.
@@ -246,6 +339,35 @@ fn edited(text: &str, change: &Change) -> Result<DocumentMut, Problem> {
             let text = without(text, "routes", host)?;
             document = text.parse().map_err(|_| Problem::ByHand)?;
         }
+        Change::RemoveApp { app, .. } => {
+            let text = without(text, "apps", app)?;
+            document = text.parse().map_err(|_| Problem::ByHand)?;
+        }
+        Change::AddApp { app, image, hosts, ports, .. } => {
+            let mut entry = Table::new();
+            entry["image"] = value(image.as_str());
+            entry["hosts"] = value(hosts.iter().map(String::as_str).collect::<Array>());
+            if !ports.is_empty() {
+                let written = ports.iter().map(|port| {
+                    if port.host == port.container {
+                        Value::from(i64::from(port.host.get()))
+                    } else {
+                        Value::from(format!("{}:{}", port.host, port.container))
+                    }
+                });
+                entry["ports"] = value(written.collect::<Array>());
+            }
+            insert(&mut document, "apps", app, entry)?;
+        }
+        Change::ChangeImage { app, image, .. } => {
+            let entry = document.get_mut("apps").and_then(|apps| apps.get_mut(app.as_str()));
+            let old = entry.and_then(|entry| entry.get_mut("image")).and_then(Item::as_value_mut);
+            let old = old.ok_or_else(|| refused("no such app"))?;
+            // The spacing and any comment after it are the person's.
+            let decor = old.decor().clone();
+            *old = Value::from(image.as_str());
+            *old.decor_mut() = decor;
+        }
     }
     Ok(document)
 }
@@ -256,7 +378,8 @@ fn removed(before: &Manifest, change: &Change) -> Option<Manifest> {
     let environment = expected.environments.get_mut(change.environment())?;
     match change {
         Change::RemoveRoute { host, .. } => environment.routes.remove(host).map(drop)?,
-        Change::AddRoute { .. } => return None,
+        Change::RemoveApp { app, .. } => environment.apps.remove(app).map(drop)?,
+        Change::AddRoute { .. } | Change::AddApp { .. } | Change::ChangeImage { .. } => return None,
     }
     Some(expected)
 }

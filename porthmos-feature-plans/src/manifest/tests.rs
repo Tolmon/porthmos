@@ -251,3 +251,91 @@ fn an_unknown_key_or_windows_line_endings_stop_every_change() {
     assert_eq!(prepare(&path, remove_route("a.example.com")), Err(Problem::LineEndings));
     assert_eq!(dev(&path), windows);
 }
+
+const APPS: &str = r#"# the shop
+[apps.web]
+image = "shop:1"   # pinned
+hosts = ["web1"]
+ports = [8080]
+
+[apps.web.env]
+# read at start
+LOG_LEVEL = "info"
+
+[apps.web.files]
+smtp = "secret://shop/dev/smtp"
+
+# background jobs
+[apps.worker]
+image = "worker:1"
+hosts = ["web1"]
+"#;
+
+fn remove_app(app: &str) -> Change {
+    Change::RemoveApp { environment: "dev".into(), app: app.into() }
+}
+
+fn add_app(app: &str, written: &str) -> Change {
+    let (environment, app, image) = ("dev".into(), app.into(), "db:1".into());
+    Change::AddApp { environment, app, image, hosts: vec!["web1".into()], ports: ports(written).unwrap() }
+}
+
+#[test]
+fn a_new_image_changes_that_value_and_nothing_else() {
+    let (_temporary, path) = with_dev(APPS);
+    let image = |image: &str| Change::ChangeImage { environment: "dev".into(), app: "web".into(), image: image.into() };
+    assert_eq!(prepare(&path, image("shop:1")), Err(Problem::Unchanged));
+    assert!(matches!(prepare(&path, image("not an image")), Err(Problem::Other(_))));
+    let draft = prepare(&path, image("shop:2")).unwrap();
+    assert_eq!(draft.hosts, ["web1"]);
+    assert_eq!(dev(&path), APPS);
+    commit_draft(&path, &draft).unwrap();
+    assert_eq!(dev(&path), APPS.replace("\"shop:1\"", "\"shop:2\""));
+}
+
+#[test]
+fn removing_an_app_takes_its_tables_and_keeps_every_comment_line() {
+    let (_temporary, path) = with_dev(APPS);
+    let snapshot = change(&path, remove_app("web")).unwrap();
+    assert_eq!(snapshot.manifest.environments["dev"].apps.keys().collect::<Vec<_>>(), ["worker"]);
+    assert_eq!(
+        dev(&path),
+        "# the shop\n\n# read at start\n\n# background jobs\n[apps.worker]\nimage = \"worker:1\"\nhosts = [\"web1\"]\n"
+    );
+}
+
+#[test]
+fn an_app_with_routes_stays_and_the_routes_are_named() {
+    let (_temporary, path) = with_dev(ROUTED);
+    let hosts = vec!["a.example.com".to_string(), "b.example.com".to_string()];
+    assert_eq!(prepare(&path, remove_app("web")), Err(Problem::HasRoutes(hosts)));
+    assert_eq!(dev(&path), ROUTED);
+}
+
+#[test]
+fn a_new_app_is_its_image_hosts_and_ports() {
+    let (temporary, path) = with_dev(APPS);
+    let snapshot = change(&path, add_app("db", "5432, 9000:80")).unwrap();
+    assert!(dev(&path).starts_with(APPS), "{}", dev(&path));
+    let db = &snapshot.manifest.environments["dev"].apps["db"];
+    assert_eq!((db.image.as_str(), db.ports.len(), db.env.len(), db.files.len()), ("db:1", 2, 0, 0));
+    assert_eq!(db.ports[1].container.get(), 80);
+    git(temporary.path(), &["clone", "-q", "manifest", "clone"]).unwrap();
+    assert_eq!(at(&temporary.path().join("clone"), &snapshot.commit).unwrap(), snapshot);
+}
+
+#[test]
+fn an_app_the_node_would_refuse_is_never_committed() {
+    let (_temporary, path) = with_dev(APPS);
+    assert_eq!(prepare(&path, add_app("web", "")), Err(Problem::AppExists));
+    assert_eq!(prepare(&path, add_app("db", "80")), Err(Problem::ReservedPort(80)));
+    assert_eq!(prepare(&path, add_app("db", "1023:80")), Err(Problem::ReservedPort(1023)));
+    assert_eq!(prepare(&path, add_app("db", "2019")), Err(Problem::ReservedPort(2019)));
+    // A name that is not one, and a port another app holds, are the manifest's own refusals.
+    assert!(matches!(prepare(&path, add_app("My DB", "")), Err(Problem::Other(_))));
+    assert!(matches!(prepare(&path, add_app("db", "8080")), Err(Problem::Other(_))));
+    assert_eq!((dev(&path).as_str(), count(&path).as_str()), (APPS, "2"));
+    for bad in ["x", "0", "70000", "1:2:3", "80,:80", &["1024"; 17].join(",")] {
+        assert_eq!(ports(bad), None, "{bad}");
+    }
+}
