@@ -2,7 +2,8 @@
 
 use porthmos_feature_node::Routes;
 use porthmos_feature_score::{Listener, Part, State};
-use porthmos_manifest::{Manifest, Owner};
+use porthmos_manifest::{Build, Manifest, Owner};
+use sha2::{Digest, Sha256};
 
 use crate::Container;
 
@@ -53,6 +54,16 @@ pub enum Difference {
     },
 }
 
+/// The name a server's Node gives the image it built for `app` (`<project>/<environment>/<app>`); it has to be the
+/// same as the Node's, which hashes the source as JSON in this order.
+fn built_image(app: &str, source: &Build) -> String {
+    let text = |value: &str| serde_json::Value::from(value).to_string();
+    let folder = source.folder.as_deref().map(|folder| format!(",\"folder\":{}", text(folder))).unwrap_or_default();
+    let json = format!("{{\"git\":{},\"commit\":{}{folder}}}", text(&source.git), text(&source.commit));
+    let short: String = Sha256::digest(json).iter().take(8).map(|byte| format!("{byte:02x}")).collect();
+    format!("porthmos.invalid/{app}:{}-{short}", source.commit)
+}
+
 /// Compares the apps that `environment` puts on the logical `host` with `found`. Containers are matched by the
 /// manifest entry Porthmos installed them for, never by name alone. `None` if the environment is not declared.
 pub fn compare(manifest: &Manifest, environment: &str, host: &str, found: &[Container]) -> Option<Vec<Difference>> {
@@ -70,12 +81,16 @@ pub fn compare(manifest: &Manifest, environment: &str, host: &str, found: &[Cont
             let taken = found.iter().any(|container| container.name == app);
             differences.push(if taken { Difference::NameTaken { app } } else { Difference::Missing { app } });
         }
+        let image = app.build.as_ref().map_or_else(
+            || app.image.clone(),
+            |source| built_image(&format!("{}/{environment}/{name}", manifest.name), source),
+        );
         for container in installed {
-            if container.image != app.image {
+            if container.image != image {
                 differences.push(Difference::Image {
                     app: name.clone(),
                     container: container.name.clone(),
-                    wanted: app.image.clone(),
+                    wanted: image.clone(),
                     found: container.image.clone(),
                 });
             }

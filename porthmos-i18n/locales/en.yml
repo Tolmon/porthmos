@@ -1484,6 +1484,7 @@ gui:
     apps_not_applied: "Left out of the plan: %{what}"
     apps_state_pending: "Pending"
     apps_state_pulling: "Pulling"
+    apps_state_building: "Building"
     apps_state_applied: "Applied"
     apps_state_failed: "Failed"
     apps_state_removing: "Being removed"
