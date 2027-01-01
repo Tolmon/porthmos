@@ -292,10 +292,12 @@ not supported yet.
   machines.
 - **Node history** — the History tab of the Porthmos Node page charts what the
   Node recorded over 1 hour, 24 hours, 7 days or 1 year: the server's CPU,
-  memory and network, and the CPU and memory of one container at a time. It
-  needs a Node that offers metrics. The Node does not record the network traffic
-  of containers, and the server's figure leaves out Docker's own interfaces.
-  The tab says when something was left out.
+  memory and network, and the same three for one container at a time. It needs
+  a Node that offers metrics. An older Node does not record the network traffic
+  of containers, and a container that shares the server's or another container's
+  network has none of its own; the tab says so where there are no figures. The
+  server's figure leaves out Docker's own interfaces. The tab says when
+  something was left out.
 - **Alerts across servers** — the Alerts tab of the Porthmos Node page asks
   every connected server's Node how its checks stand, log checks included.
   Failing checks with the same group name are one alert, which lists the servers

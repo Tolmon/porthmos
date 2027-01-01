@@ -1,4 +1,4 @@
-//! The history half of the Node page: CPU, memory and network of the server, CPU and memory of one container.
+//! The history half of the Node page: CPU, memory and network of the server and of one container.
 
 use chrono::Local;
 use iced::widget::{column, container, pick_list, row, space};
@@ -90,6 +90,12 @@ impl Panel {
     }
 }
 
+fn traffic<T>(all: &[T], at: fn(&T) -> u64, rates: fn(&T) -> (Option<u64>, Option<u64>)) -> Panel {
+    let received = trace(word("received"), all, at, |one| rates(one).0.map(|rate| rate as f64));
+    let sent = trace(word("sent"), all, at, |one| rates(one).1.map(|rate| rate as f64));
+    Panel { title: "network", unit: Unit::Rate, top: None, traces: vec![received, sent] }
+}
+
 pub fn server_panels(figures: &Figures) -> [Panel; 3] {
     let points = &figures.points;
     let line = |name: String, value: fn(&porthmos_feature_node::Point) -> Option<f64>| {
@@ -109,19 +115,11 @@ pub fn server_panels(figures: &Figures) -> [Panel; 3] {
             top: total,
             traces: vec![line(String::new(), |point| point.memory_used.map(|used| used as f64))],
         },
-        Panel {
-            title: "network",
-            unit: Unit::Rate,
-            top: None,
-            traces: vec![
-                line(word("received"), |point| point.received.map(|rate| rate as f64)),
-                line(word("sent"), |point| point.sent.map(|rate| rate as f64)),
-            ],
-        },
+        traffic(points, |point| point.at, |point| (point.received, point.sent)),
     ]
 }
 
-pub fn container_panels(figures: &Figures, name: &str) -> [Panel; 2] {
+pub fn container_panels(figures: &Figures, name: &str) -> [Panel; 3] {
     let used = figures.containers.get(name).map(Vec::as_slice).unwrap_or_default();
     [
         Panel {
@@ -142,6 +140,7 @@ pub fn container_panels(figures: &Figures, name: &str) -> [Panel; 2] {
             top: None,
             traces: vec![trace(String::new(), used, |one| one.at, |one| one.memory_bytes.map(|b| b as f64))],
         },
+        traffic(used, |one| one.at, |one| (one.received, one.sent)),
     ]
 }
 
@@ -255,10 +254,16 @@ fn charts<'a>(page: &NodePage, figures: &Figures, palette: &Palette) -> Element<
         .text_size(porthmos_ui::text::BODY);
     content = content
         .push(row![label(word("container"), palette.fg_dim), picker].spacing(SM).align_y(alignment::Vertical::Center));
-    for panel in container_panels(figures, name) {
+    let [cpu, memory, network] = container_panels(figures, name);
+    // An older Node and a container without a network of its own look the same here, so both are named.
+    let unrecorded = network.traces.iter().all(|trace| trace.points.is_empty());
+    for panel in [cpu, memory, network] {
         content = content.push(drawn(panel, figures, page.range, palette));
     }
-    content.push(wrapped_label(word("container_network"), palette.fg_dim)).into()
+    if unrecorded {
+        content = content.push(wrapped_label(word("container_network"), palette.fg_dim));
+    }
+    content.into()
 }
 
 /// The history of a server whose Node records it.

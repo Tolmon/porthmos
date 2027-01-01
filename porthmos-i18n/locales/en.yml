@@ -1428,7 +1428,7 @@ gui:
     nothing_recorded: "Nothing was recorded in this time."
     container: "Container"
     no_containers: "No containers were recorded in this time."
-    container_network: "The Node does not record network traffic of containers."
+    container_network: "An older Porthmos Node does not record the network traffic of containers. A container that shares the server's network or another container's has no figures of its own."
     title: "Porthmos Node"
     intro: "What the Porthmos Node on a server can do. It asks the Node over your SSH connection, and changes nothing unless you silence an alert."
     server: "Server"

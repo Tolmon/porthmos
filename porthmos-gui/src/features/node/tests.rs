@@ -7,7 +7,7 @@ use porthmos_feature_node::{
 };
 use porthmos_ui::state::Kind;
 
-use super::history::{Unit, server_panels, shown_container};
+use super::history::{Unit, container_panels, server_panels, shown_container};
 use super::view::{Availability, Fix, Verdict, availability, banner_of, body, verdict};
 use super::*;
 use crate::features::Effect;
@@ -186,7 +186,13 @@ fn figures() -> Figures {
         .collect();
     let used = points
         .iter()
-        .map(|p| Usage { at: p.at, cpu_millicores: Some((p.at / step % 23) as u32 * 70), memory_bytes: p.memory_used })
+        .map(|p| Usage {
+            at: p.at,
+            cpu_millicores: Some((p.at / step % 23) as u32 * 70),
+            memory_bytes: p.memory_used,
+            received: p.received.map(|rate| rate / 2),
+            sent: p.sent,
+        })
         .collect();
     let containers = [("web-1".to_string(), used), ("db\u{202e}-1".to_string(), Vec::new())].into();
     Figures { from: to - day, to, points, containers, partial: false }
@@ -238,6 +244,10 @@ fn a_chart_reads_its_figures_in_round_units() {
     let [cpu, memory, network] = server_panels(&figures());
     assert_eq!((cpu.top, memory.top), (Some(100.0), Some((8u64 << 30) as f64)));
     assert_eq!(network.traces.len(), 2);
+    let [_, _, traffic] = container_panels(&figures(), "web-1");
+    assert_eq!((traffic.unit, traffic.traces[0].points[0].1), (Unit::Rate, 100_000.0));
+    let [_, _, unrecorded] = container_panels(&figures(), "db\u{202e}-1");
+    assert!(unrecorded.traces.iter().all(|trace| trace.points.is_empty()));
     assert_eq!(Unit::Percent.top(0.0), 10.0);
     assert_eq!(Unit::Percent.top(161.0), 200.0);
     assert_eq!(Unit::Rate.top(0.0), 1024.0);
