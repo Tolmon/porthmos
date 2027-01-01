@@ -38,6 +38,10 @@ pub(crate) fn failure(apps: &Apps, server: &str) -> Option<String> {
 pub(crate) fn state(app: &App, palette: &Palette) -> (String, Color) {
     let (key, color) = match app.state.as_deref() {
         Some("pending") => ("apps_state_pending", palette.fg_dim),
+        // The protocol has no state for a build: the Node says `pulling`, and shows such an app's image as `build …`.
+        Some("pulling") if app.spec.as_ref().is_some_and(|spec| spec.image.starts_with("build ")) => {
+            ("apps_state_building", palette.fg_dim)
+        }
         Some("pulling") => ("apps_state_pulling", palette.fg_dim),
         Some("applied") => ("apps_state_applied", palette.ok),
         Some("failed") => ("apps_state_failed", palette.err),

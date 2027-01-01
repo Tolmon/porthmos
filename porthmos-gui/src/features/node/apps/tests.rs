@@ -55,6 +55,17 @@ async fn apps_are_asked_when_shown_and_drawn_with_state_and_codes() {
 }
 
 #[test]
+fn an_app_being_built_is_not_shown_as_pulling() {
+    let palette = crate::theme::palette_for(&Default::default());
+    let of = |image: &str| {
+        let spec = AppSpec { image: image.into(), ..AppSpec::default() };
+        state(&App { state: Some("pulling".into()), spec: Some(spec), ..App::default() }, &palette).0
+    };
+    assert_eq!(of("build https://example.com/a.git commit abc"), "Building");
+    assert_eq!(of("nginx:1"), "Pulling");
+}
+
+#[test]
 fn an_unknown_state_is_shown_as_named_and_an_old_node_says_so() {
     let palette = crate::theme::palette_for(&Default::default());
     let app = App { state: Some("paused".into()), ..App::default() };

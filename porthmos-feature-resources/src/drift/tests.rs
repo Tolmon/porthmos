@@ -106,3 +106,35 @@ fn routes_are_compared_with_those_the_node_holds_for_the_environment() {
     routes.complete = false;
     assert_eq!(compare_routes(&routed(), "dev", "web1", &routes), None);
 }
+
+#[test]
+fn a_built_app_matches_only_the_image_of_its_own_source() {
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let root = tempfile::tempdir().unwrap();
+    let source = format!("git = \"https://example.com/a.git\"\ncommit = \"{commit}\"\n");
+    let env = format!(
+        "[apps.api]\nhosts = [\"web1\"]\n[apps.api.build]\n{source}folder = \"api\"\n\
+         [apps.web]\nhosts = [\"web1\"]\n[apps.web.build]\n{source}"
+    );
+    std::fs::write(
+        root.path().join("project.toml"),
+        "format = 1\nname = \"shop\"\nhosts = [\"web1\"]\n[environments.dev]\n",
+    )
+    .unwrap();
+    std::fs::create_dir(root.path().join("env")).unwrap();
+    std::fs::write(root.path().join("env/dev.toml"), env).unwrap();
+    let manifest = porthmos_manifest::load(root.path()).unwrap();
+
+    // The hashes are of the JSON the Node hashes, computed apart from this code.
+    let image = |app: &str, hash: &str| format!("porthmos.invalid/shop/dev/{app}:{commit}-{hash}");
+    let api = container("a", &image("api", "a07dbe7aee3336f0"), "running", Some("api"));
+    let web = container("w", &image("web", "444a4b22835021e6"), "running", Some("web"));
+    assert_eq!(compare(&manifest, "dev", "web1", &[api.clone(), web]).unwrap(), []);
+
+    // The same commit from another folder is another image.
+    let stale = container("w", &image("web", "a07dbe7aee3336f0"), "running", Some("web"));
+    assert!(matches!(
+        compare(&manifest, "dev", "web1", &[api, stale]).unwrap()[..],
+        [Difference::Image { ref app, .. }] if app == "web"
+    ));
+}

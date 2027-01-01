@@ -1484,6 +1484,7 @@ gui:
     apps_not_applied: "Εκτός πλάνου: %{what}"
     apps_state_pending: "Σε αναμονή"
     apps_state_pulling: "Λήψη εικόνας"
+    apps_state_building: "Δημιουργία εικόνας"
     apps_state_applied: "Εφαρμόστηκε"
     apps_state_failed: "Απέτυχε"
     apps_state_removing: "Αφαιρείται"
