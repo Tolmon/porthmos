@@ -291,3 +291,70 @@ fn a_rollout_takes_only_the_ticked_servers_and_keeps_them_once_checked() {
     assert!(!chosen.is_cluster() && !chosen.more.contains("late"));
     assert!(view::title(&plans).contains("25"));
 }
+
+#[test]
+fn a_group_or_tag_ticks_its_connected_servers() {
+    let target = porthmos_core::Target {
+        name: "db".into(),
+        host: "h".into(),
+        port: 22,
+        username: "u".into(),
+        password: None,
+        options: Default::default(),
+    };
+    let mut db = porthmos_core::profiles::ConnectionEntry::discovered("sftp", target);
+    db.tags = vec!["data".into()];
+    let entries = [db];
+    let mut plans = Plans::default();
+    let mut tell = |message| {
+        let open = vec!["web".into(), "db".into(), "cache".into()];
+        let mut shell: Shell<'_, Dialog> = Shell::new(open, Some("web".into()), &entries);
+        let _ = plans.update(&mut shell, message);
+        plans.chosen.as_ref().map(|chosen| chosen.more.iter().cloned().collect::<Vec<_>>())
+    };
+    tell(Message::Bundled(0));
+    assert_eq!(tell(Message::Pick((true, "data".into()))), Some(vec!["db".to_string()]));
+}
+
+/// Draws the page off screen: the group and tag buttons wrap instead of sticking out of a small window.
+#[tokio::test]
+async fn the_group_and_tag_buttons_fit_a_small_window() {
+    use iced::advanced::renderer::Headless;
+    use iced_runtime::user_interface::{Cache, UserInterface};
+
+    #[derive(Default)]
+    struct Texts(Vec<(String, iced::Rectangle)>);
+    impl iced::advanced::widget::Operation for Texts {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+            operate(self);
+        }
+        fn text(&mut self, _id: Option<&iced::widget::Id>, bounds: iced::Rectangle, text: &str) {
+            self.0.push((text.to_string(), bounds));
+        }
+    }
+
+    let mut plans = Plans::default();
+    let open: Vec<String> = vec!["web".into(), "db".into()];
+    let mut shell: Shell<'_, Dialog> = Shell::new(open, Some("web".into()), &[]);
+    let _ = plans.update(&mut shell, Message::Bundled(0));
+    plans.labels = (0..12)
+        .map(|at| crate::features::labels::Label {
+            id: (true, at.to_string()),
+            name: format!("#{at}-{}", "t".repeat(100)),
+            servers: Default::default(),
+        })
+        .collect();
+
+    let mut renderer =
+        <iced::Renderer as Headless>::new(porthmos_ui::SANS, iced::Pixels(13.0), Some("tiny-skia")).await.unwrap();
+    let palette = crate::theme::palette_for(&Default::default());
+    for width in [1100.0, 420.0] {
+        let window = iced::Size::new(width, 900.0);
+        let mut ui = UserInterface::build(view::body(&plans, &palette), window, Cache::new(), &mut renderer);
+        let mut texts = Texts::default();
+        ui.operate(&renderer, &mut texts);
+        let labels: Vec<_> = texts.0.iter().filter(|(text, _)| text.starts_with('#')).collect();
+        assert_eq!(labels.len(), 12);
+        assert!(labels.iter().all(|(_, at)| at.width > 0.0 && at.x + at.width <= width), "{width} {labels:?}");
+    }
+}

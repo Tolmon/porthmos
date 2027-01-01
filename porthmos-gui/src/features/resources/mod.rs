@@ -8,6 +8,7 @@ use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{Command, Envelope};
 use porthmos_feature_resources::{ID as RESOURCES_ID, Inspected, Listing, Manifest, ResourcesCommand, Worked};
 
+use super::labels::{Id, Label, labels};
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
 use crate::icons::Icon;
 use crate::theme::Palette;
@@ -39,10 +40,12 @@ pub enum Message {
     Environment(String),
     /// The name the manifest gives the shown server.
     Host(String),
-    /// The text to find in the containers and listening ports of every connected server.
+    /// The text to find in the containers, listening ports and services of connected servers.
     Query(String),
     Search,
     CloseSearch,
+    /// Search one group or tag only, or all connected servers.
+    Scope(Option<Id>),
 }
 
 #[derive(Debug, Clone)]
@@ -54,6 +57,8 @@ pub struct Loaded {
 #[derive(Default)]
 pub struct Resources {
     pub(crate) connections: Vec<String>,
+    /// Their groups and tags.
+    pub(crate) labels: Vec<Label>,
     pub(crate) connection: Option<String>,
     /// The server the latest request was for.
     asked: Option<String>,
@@ -91,6 +96,9 @@ impl Resources {
     /// Keeps the choice of server valid: the open ones, starting from the active tab.
     fn read(&mut self, shell: &Shell<'_, ()>) {
         self.connections = shell.open.clone();
+        self.labels = labels(shell.entries, &shell.open);
+        // A group or tag with no server left is not kept as an invisible limit.
+        self.search.scope.take_if(|id| !self.labels.iter().any(|label| label.id == *id));
         if self.connection.as_ref().is_none_or(|name| !self.connections.contains(name)) {
             self.choose(shell.active.clone().or_else(|| self.connections.first().cloned()));
         }
@@ -121,10 +129,18 @@ impl Resources {
         }
     }
 
+    /// The open servers a search reads: all, or those of the chosen group or tag.
+    fn searched(&self) -> Vec<String> {
+        let chosen = self.labels.iter().find(|label| Some(&label.id) == self.search.scope.as_ref());
+        let within = |name: &&String| chosen.is_none_or(|label| label.servers.contains(*name));
+        self.connections.iter().filter(within).cloned().collect()
+    }
+
     fn ask(shell: &mut Shell<'_, ()>, requests: Vec<(u64, String)>) {
         for (run, connection) in requests {
             let list = ResourcesCommand::List { run, connection: connection.clone() };
-            for command in [list, ResourcesCommand::Inspect { run, connection }] {
+            let inspect = ResourcesCommand::Inspect { run, connection: connection.clone() };
+            for command in [list, inspect, ResourcesCommand::Workloads { run, connection }] {
                 shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
             }
         }
@@ -193,10 +209,11 @@ impl FeatureView for Resources {
             }
             Self::ask(shell, self.search.inspected(inspected));
         }
-        if let Some(worked) = event.payload::<Worked>()
-            && worked.run == self.run
-        {
-            self.worked = Some(worked.clone());
+        if let Some(worked) = event.payload::<Worked>() {
+            if worked.run == self.run {
+                self.worked = Some(worked.clone());
+            }
+            Self::ask(shell, self.search.worked(worked));
         }
         Task::none()
     }
@@ -222,7 +239,11 @@ impl FeatureView for Resources {
             Message::Environment(name) => self.environment = Some(name),
             Message::Host(name) => self.host = Some(name),
             Message::Query(text) => self.search.query = text,
-            Message::Search => Self::ask(shell, self.search.start(&self.connections)),
+            Message::Search => {
+                let searched = self.searched();
+                Self::ask(shell, self.search.start(&searched));
+            }
+            Message::Scope(scope) => self.search.scope = scope,
             Message::CloseSearch => self.search.close(),
         }
         Task::none()
@@ -247,7 +268,7 @@ impl FeatureView for Resources {
     fn actions() -> &'static [FeatureAction] {
         &[
             FeatureAction { name: SHOW, title: || tr("Show resources") },
-            FeatureAction { name: SEARCH, title: || tr("Search containers and ports on all servers") },
+            FeatureAction { name: SEARCH, title: || tr("Search containers, ports and services on all servers") },
         ]
     }
 

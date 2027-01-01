@@ -41,7 +41,7 @@ pub(super) fn deployed(entries: &[AppEntry]) -> Vec<(Owner, &App)> {
     found
 }
 
-fn refusal(refusal: ServiceRefusal) -> &'static str {
+pub(super) fn refusal(refusal: ServiceRefusal) -> &'static str {
     match refusal {
         ServiceRefusal::NoSystemd => "no_systemd",
         ServiceRefusal::TooMany => "too_many_services",

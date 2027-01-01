@@ -14,6 +14,7 @@ use crate::theme::Palette;
 pub mod ca;
 pub mod hetzner;
 pub mod kubernetes;
+pub mod labels;
 pub mod node;
 pub mod plans;
 pub mod resources;

@@ -336,14 +336,16 @@ not supported yet.
   the update are lost. A failure that shows only after the update's check is not
   caught. If going back fails too, the output says where the database copy is.
 - **Search across servers** — at the top of the Resources page, or with "Search
-  containers and ports on all servers", find Docker containers by name or image,
-  and listening ports by port number (exact) or program name, on every server
-  connected now. Servers are read four at a time and the text is matched on your
-  computer. What cannot be read says why, and each server shows at most 20
-  containers and 20 ports. A program is found only when your account may see its
+  containers, ports and services on all servers", find Docker containers by name
+  or image, listening ports by port number (exact) or program name, and systemd
+  services by name, on every server connected now, or only on those of one group
+  or tag. Only services with their own unit file in `/etc/systemd/system` are
+  read. Servers are read four at a time and the text is matched on your computer.
+  What cannot be read says why, and each server shows at most 20 containers, 20
+  ports and 20 services. A program is found only when your account may see its
   name.
-- **Staged rollout** — after choosing a blueprint, tick other connected servers
-  and set how many make a wave (10 to begin with). The checks run on all of them
+- **Staged rollout** — after choosing a blueprint, tick other connected servers,
+  one by one or all those of a group or tag, and set how many make a wave (10 to begin with). The checks run on all of them
   first; if one server is not connected or cannot be checked, nothing is planned.
   The commands are shown once, with the steps each server will run. After you
   approve, the servers of a wave run side by side; if any of them fails, or you

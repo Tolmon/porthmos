@@ -10,6 +10,7 @@ use porthmos_ui::spacing::{LG, MD, SM, XS};
 
 use super::search::{Search, Server};
 use super::{Message, Resources, SEARCH_INPUT, network, workloads};
+use crate::features::labels;
 use crate::theme::Palette;
 use crate::view::audit;
 use crate::view::button::{Look, text_button};
@@ -257,6 +258,7 @@ fn results<'a>(search: &Search, palette: &Palette) -> Element<'a, Message> {
     for server in &search.servers {
         list = list.push(bold_label(name(&server.name), palette.fg_bright).wrapping(Wrapping::WordOrGlyph));
         list = matched(list, search, server, palette);
+        list = matched_services(list, search, server, palette);
     }
     list.into()
 }
@@ -307,6 +309,33 @@ fn matched<'a>(
     list
 }
 
+fn matched_services<'a>(
+    mut list: Column<'a, Message>, search: &Search, server: &Server, palette: &Palette,
+) -> Column<'a, Message> {
+    if server.run.is_none() {
+        return list;
+    }
+    match &server.services {
+        None => list = list.push(wrapped_label(word("search_services_loading"), palette.fg_dim)),
+        Some(Err(reason)) => {
+            let why = word(workloads::refusal(*reason));
+            list = list.push(wrapped_label(format!("\u{25b2} {why}"), palette.err));
+        }
+        Some(Ok(services)) => {
+            let matches = search.services(services);
+            if matches.is_empty() {
+                list = list.push(wrapped_label(word("search_no_services"), palette.fg_dim));
+            }
+            for one in matches.iter().take(MATCHES) {
+                let (title, detail) = workloads::service(one);
+                list = list.push(entry(&Owner::Unknown, title, detail, palette));
+            }
+            list = cut(list, matches.len(), palette);
+        }
+    }
+    list
+}
+
 /// Says how many matches are not shown.
 fn cut<'a>(list: Column<'a, Message>, total: usize, palette: &Palette) -> Column<'a, Message> {
     if total <= MATCHES {
@@ -325,6 +354,12 @@ pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, M
         .menu_style(crate::view::dropdown::menu_style(palette))
         .text_size(porthmos_ui::text::BODY);
     let mut page = column![search_bar(&resources.search, palette)].spacing(MD);
+    if !resources.labels.is_empty() {
+        let all = Some((word("search_all"), Message::Scope(None)));
+        let scope = resources.search.scope.as_ref();
+        let pick = |id| Message::Scope(Some(id));
+        page = page.push(labels::buttons(&resources.labels, all, scope, pick, palette));
+    }
     if resources.search.shown() {
         return scroll_page(page.push(results(&resources.search, palette)), palette);
     }
