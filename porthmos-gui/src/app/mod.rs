@@ -1593,9 +1593,11 @@ impl App {
             task
         };
         let focus = match self.modals.front() {
-            Some(Modal::Question(Dialog::Password { .. }) | Modal::NewFolder { .. }) => {
-                operation::focus(App::dialog_input_id())
-            }
+            Some(
+                Modal::Question(Dialog::Password { .. })
+                | Modal::NewFolder { .. }
+                | Modal::Feature(crate::features::FeatureModal::Hetzner(crate::features::hetzner::Modal::Delete(_))),
+            ) => operation::focus(App::dialog_input_id()),
             Some(
                 Modal::Rename { .. } | Modal::BookmarkName { .. } | Modal::DockerInput { .. } | Modal::Renice { .. },
             ) => Task::batch([operation::focus(App::dialog_input_id()), operation::select_all(App::dialog_input_id())]),

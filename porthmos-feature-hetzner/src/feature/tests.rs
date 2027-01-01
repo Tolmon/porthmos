@@ -32,6 +32,23 @@ struct Cloud {
     server: Option<Value>,
     /// The server list never ends.
     endless: bool,
+    on_delete: OnDelete,
+    deleted: bool,
+    protected: bool,
+    volumes: Vec<u64>,
+}
+
+/// How the fake answers the one delete request.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum OnDelete {
+    #[default]
+    Deleted,
+    /// Deletes the server and drops the connection.
+    Lost,
+    /// Drops the connection and deletes nothing.
+    Dropped,
+    Refused,
+    ActionFailed,
 }
 
 fn server_json() -> Value {
@@ -61,6 +78,7 @@ fn answer(cloud: &mut Cloud, on_create: OnCreate, method: &str, path: &str, body
                 "locations": [{"name": "fsn1", "available": true, "deprecation": null},
                     {"name": "nbg1", "available": false, "deprecation": null}]}]}),
         ),
+        ("GET", "/images") if path.contains("type=backup&bound_to=7") => (200, json!({"images": [{}, {}]})),
         ("GET", "/images") => (
             200,
             json!({"images": [{"name": "ubuntu-24.04", "description": "Ubuntu 24.04", "architecture": "x86",
@@ -103,7 +121,35 @@ fn answer(cloud: &mut Cloud, on_create: OnCreate, method: &str, path: &str, body
             (200, json!({"servers": [listed], "meta": {"pagination": {"next_page": page + 1}}}))
         }
         ("GET", "/servers") => (200, json!({"servers": cloud.server.iter().collect::<Vec<_>>()})),
-        ("GET", "/servers/7") => (200, json!({"server": server_json()})),
+        ("GET", "/servers/7") if cloud.deleted => {
+            (404, json!({"error": {"code": "not_found", "message": "server not found"}}))
+        }
+        ("GET", "/servers/7") => {
+            let mut server = server_json();
+            server["protection"] = json!({"delete": cloud.protected, "rebuild": false});
+            server["backup_window"] = json!("22-02");
+            server["volumes"] = json!(cloud.volumes);
+            server["public_net"] = json!({"ipv4": {"id": 41, "ip": "203.0.113.9"}, "ipv6": {"id": 42, "ip": "2001:db8::/64"},
+                    "floating_ips": [5]});
+            (200, json!({"server": server}))
+        }
+        ("GET", "/primary_ips/41") => (200, json!({"primary_ip": {"ip": "203.0.113.9", "auto_delete": true}})),
+        ("GET", "/primary_ips/42") => (200, json!({"primary_ip": {"ip": "2001:db8::/64", "auto_delete": false}})),
+        ("DELETE", "/servers/7") => match cloud.on_delete {
+            OnDelete::Refused => (423, json!({"error": {"code": "protected", "message": "no"}})),
+            OnDelete::Dropped => return None,
+            OnDelete::Lost => {
+                cloud.deleted = true;
+                return None;
+            }
+            OnDelete::Deleted => {
+                cloud.deleted = true;
+                (200, json!({"action": {"id": 11, "status": "running", "error": null}}))
+            }
+            OnDelete::ActionFailed => {
+                (200, json!({"action": {"id": 12, "status": "error", "error": {"message": "boom"}}}))
+            }
+        },
         ("GET", "/actions/11") => (200, json!({"action": {"id": 11, "status": "success", "error": null}})),
         _ => (404, json!({"error": {"code": "not_found", "message": "no"}})),
     })
@@ -199,7 +245,7 @@ async fn audited(engine: &Engine, command: HetznerCommand, log: &Audited) -> Vec
     let got = StdMutex::new(Vec::new());
     let log = log.clone();
     let trail: AppTrail = Box::new(move |action, step, summary| {
-        assert_eq!(action, "hetzner.create");
+        assert!(["hetzner.create", "hetzner.delete"].contains(&action));
         assert!(!summary.contains(TOKEN));
         log.lock().unwrap().push((step, summary.to_string()));
     });
@@ -407,4 +453,137 @@ async fn the_server_list_only_reads_stops_after_its_last_page_and_never_carries_
     let cloud = setup.cloud.lock().unwrap();
     assert!(cloud.seen.iter().all(|seen| seen.0 == "GET"), "{:?}", cloud.seen);
     assert_eq!(cloud.seen.iter().filter(|seen| seen.1.starts_with("/servers?")).count(), 10);
+}
+
+/// A kept token and a shown deletion plan (run 2) for server 7.
+async fn planned(on_delete: OnDelete) -> (Fixture, Deletion) {
+    let setup = fixture(OnCreate::Created, keyring()).await;
+    setup.cloud.lock().unwrap().on_delete = on_delete;
+    replies(&setup.engine, HetznerCommand::SetToken { run: 1, token: Token::new(TOKEN).unwrap() }).await;
+    let got = replies(&setup.engine, HetznerCommand::PlanDelete { run: 2, id: 7 }).await;
+    let [Reply::Planned(Ok(plan))] = &got[..] else { panic!("{got:?}") };
+    let plan = plan.clone();
+    (setup, plan)
+}
+
+async fn delete(setup: &Fixture, typed: &str, log: &Audited) -> Vec<Reply> {
+    audited(&setup.engine, HetznerCommand::Delete { run: 3, plan: 2, typed: typed.into() }, log).await
+}
+
+fn deletes(setup: &Fixture) -> Vec<String> {
+    let cloud = setup.cloud.lock().unwrap();
+    cloud.seen.iter().filter(|seen| seen.0 == "DELETE").map(|seen| seen.1.clone()).collect()
+}
+
+fn pending_delete(token_changed: bool) -> PendingDelete {
+    PendingDelete { id: 7, name: "web-1".into(), token_changed }
+}
+
+#[tokio::test]
+async fn a_deletion_plan_says_what_is_lost_and_deletes_nothing() {
+    let (setup, plan) = planned(OnDelete::Deleted).await;
+    let expected = Deletion {
+        run: 2,
+        id: 7,
+        name: "web-1".into(),
+        ipv4: Some(Address { ip: "203.0.113.9".into(), kept: false }),
+        ipv6: Some(Address { ip: "2001:db8::/64".into(), kept: true }),
+        backups_on: true,
+        backups: 2,
+        volumes: 0,
+        floating_ips: 1,
+    };
+    assert_eq!(plan, expected);
+    assert!(deletes(&setup).is_empty());
+}
+
+#[tokio::test]
+async fn the_typed_name_deletes_that_server_once_and_is_audited() {
+    let (setup, _) = planned(OnDelete::Deleted).await;
+    let log = Audited::default();
+    assert_eq!(delete(&setup, "web-1", &log).await, [Reply::Deleted(Ok(pending_delete(false)))]);
+    assert_eq!(deletes(&setup), ["/servers/7"]);
+    assert_eq!(steps(&log), [Step::Requested, Step::Done]);
+    assert_eq!(log.lock().unwrap()[0].1, "server=7 name=web-1");
+    assert_eq!(setup.engine.store.pending_delete(), None);
+    let again = delete(&setup, "web-1", &log).await;
+    assert_eq!(again, [Reply::Deleted(Err(DeleteFailure::Refused(Refusal::StaleQuote)))]);
+    assert_eq!(deletes(&setup).len(), 1);
+}
+
+#[tokio::test]
+async fn a_wrong_name_a_changed_server_and_protection_send_no_delete() {
+    let refused = |refusal| [Reply::Deleted(Err(DeleteFailure::Refused(refusal)))];
+    let log = Audited::default();
+    let (setup, _) = planned(OnDelete::Deleted).await;
+    assert_eq!(delete(&setup, "web-2", &log).await, refused(Refusal::Changed));
+
+    let (changed, _) = planned(OnDelete::Deleted).await;
+    changed.cloud.lock().unwrap().volumes = vec![9];
+    assert_eq!(delete(&changed, "web-1", &log).await, refused(Refusal::Changed));
+
+    let (protected, _) = planned(OnDelete::Deleted).await;
+    protected.cloud.lock().unwrap().protected = true;
+    assert_eq!(delete(&protected, "web-1", &log).await, refused(Refusal::Protected));
+    let got = replies(&protected.engine, HetznerCommand::PlanDelete { run: 4, id: 7 }).await;
+    assert_eq!(got, [Reply::Planned(Err(Refusal::Protected))]);
+
+    assert!([setup, changed, protected].iter().all(|setup| deletes(setup).is_empty()));
+    assert!(steps(&log).is_empty());
+}
+
+#[tokio::test]
+async fn a_delete_the_api_refuses_or_fails_is_audited_as_failed() {
+    for on_delete in [OnDelete::Refused, OnDelete::ActionFailed] {
+        let (setup, _) = planned(on_delete).await;
+        let log = Audited::default();
+        let got = delete(&setup, "web-1", &log).await;
+        assert!(matches!(&got[..], [Reply::Deleted(Err(DeleteFailure::Refused(Refusal::Api(_))))]), "{got:?}");
+        assert_eq!(steps(&log), [Step::Requested, Step::Failed]);
+        assert_eq!(setup.engine.store.pending_delete(), None);
+    }
+}
+
+#[tokio::test]
+async fn a_lost_delete_reply_is_settled_by_looking_the_server_up() {
+    let (setup, _) = planned(OnDelete::Lost).await;
+    let log = Audited::default();
+    assert_eq!(delete(&setup, "web-1", &log).await, [Reply::Deleted(Ok(pending_delete(false)))]);
+    assert_eq!(steps(&log), [Step::Requested, Step::Done]);
+    assert_eq!(deletes(&setup).len(), 1);
+}
+
+#[tokio::test]
+async fn an_unknown_delete_survives_a_restart_and_is_never_sent_again() {
+    let (setup, _) = planned(OnDelete::Dropped).await;
+    let log = Audited::default();
+    let unknown = [Reply::Deleted(Err(DeleteFailure::Unknown(pending_delete(false))))];
+    assert_eq!(delete(&setup, "web-1", &log).await, unknown);
+    assert_eq!(steps(&log), [Step::Requested]);
+
+    let got = replies(&setup.engine, HetznerCommand::PlanDelete { run: 4, id: 7 }).await;
+    assert_eq!(got, [Reply::Planned(Err(Refusal::Unsettled))]);
+    let restarted = Engine::new(setup.folder.path(), Secrets::new(None), None, &setup.base);
+    let got = replies(&restarted, HetznerCommand::Open { run: 1 }).await;
+    let [Reply::Setup(found)] = &got[..] else { panic!("{got:?}") };
+    assert_eq!(found.pending_delete, Some(pending_delete(false)));
+
+    setup.cloud.lock().unwrap().deleted = true;
+    assert_eq!(
+        replies(&setup.engine, HetznerCommand::CheckDelete { run: 5 }).await,
+        [Reply::Deleted(Ok(pending_delete(false)))]
+    );
+    assert_eq!(deletes(&setup).len(), 1);
+}
+
+#[tokio::test]
+async fn after_a_token_change_a_missing_server_proves_nothing() {
+    let (setup, _) = planned(OnDelete::Dropped).await;
+    delete(&setup, "web-1", &Audited::default()).await;
+    replies(&setup.engine, HetznerCommand::SetToken { run: 4, token: Token::new(TOKEN).unwrap() }).await;
+    setup.cloud.lock().unwrap().deleted = true;
+    let got = replies(&setup.engine, HetznerCommand::CheckDelete { run: 5 }).await;
+    assert_eq!(got, [Reply::Deleted(Err(DeleteFailure::Unknown(pending_delete(true))))]);
+    replies(&setup.engine, HetznerCommand::DismissDelete { run: 6 }).await;
+    assert_eq!(setup.engine.store.pending_delete(), None);
 }

@@ -1,5 +1,6 @@
-//! Hetzner Cloud, engine half: the API token kept sealed on this computer, what the project can order and has, and one
-//! create request for exactly the order its owner was shown. A create is never sent twice. Nothing here deletes.
+//! Hetzner Cloud, engine half: the API token kept sealed on this computer, what the project can order and has, one
+//! create request for exactly the order its owner was shown, and one delete request for exactly the server whose name
+//! they typed. Neither is ever sent twice.
 //!
 //! Every name, description and message from the API is untrusted text.
 
@@ -79,6 +80,26 @@ pub enum HetznerCommand {
         run: u64,
         pending: Pending,
     },
+    /// Read what deleting this server would destroy and keep. Nothing is deleted.
+    PlanDelete {
+        run: u64,
+        id: u64,
+    },
+    /// Delete the server the plan of run `plan` showed. Each plan can be used once.
+    Delete {
+        run: u64,
+        plan: u64,
+        /// The server name as the user typed it.
+        typed: String,
+    },
+    /// Ask whether a delete whose reply was lost removed the server.
+    CheckDelete {
+        run: u64,
+    },
+    /// Stop remembering a delete whose reply was lost.
+    DismissDelete {
+        run: u64,
+    },
     /// The end of a step (sent by the feature to itself).
     Done(Answer),
 }
@@ -105,6 +126,52 @@ pub enum Reply {
     Created(Result<Server, Failure>),
     /// The new server reported it is running, or why that is not known.
     Booted(Result<Server, Refusal>),
+    Planned(Result<Deletion, Refusal>),
+    /// The name of the server that is gone, or why that is not so.
+    Deleted(Result<PendingDelete, DeleteFailure>),
+}
+
+/// Exactly what a confirmation deletes, as the API described it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deletion {
+    pub run: u64,
+    pub id: u64,
+    pub name: String,
+    pub ipv4: Option<Address>,
+    pub ipv6: Option<Address>,
+    /// Automatic backups are on.
+    pub backups_on: bool,
+    /// Backup images bound to the server; Hetzner deletes them with it.
+    pub backups: usize,
+    /// Attached volumes; Hetzner only detaches them.
+    pub volumes: usize,
+    /// Assigned Floating IPs; Hetzner only detaches them.
+    pub floating_ips: usize,
+}
+
+/// A Primary IP of the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    pub ip: String,
+    /// Its `auto_delete` is off, so it stays in the project.
+    pub kept: bool,
+}
+
+/// A delete that may or may not have happened.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PendingDelete {
+    pub id: u64,
+    pub name: String,
+    /// The token changed since: a missing server may only mean another project.
+    pub token_changed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeleteFailure {
+    /// The server was not deleted.
+    Refused(Refusal),
+    /// The reply was lost. The delete is not sent again.
+    Unknown(PendingDelete),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +185,8 @@ pub struct Setup {
     pub servers: Option<Result<ServerList, Refusal>>,
     /// A create from earlier whose outcome is still unknown.
     pub pending: Option<Pending>,
+    /// A delete from earlier whose outcome is still unknown.
+    pub pending_delete: Option<PendingDelete>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +291,12 @@ pub enum Refusal {
     Unavailable,
     /// The quote was used or replaced.
     StaleQuote,
+    /// Hetzner's delete protection is on.
+    Protected,
+    /// The server is no longer what the delete dialog showed.
+    Changed,
+    /// An earlier delete still has no answer.
+    Unsettled,
     /// Nothing answered.
     Unreachable,
     /// The API's own message.

@@ -11,7 +11,7 @@ use porthmos_storage::{
 use tokio::sync::Mutex;
 use zeroize::Zeroizing;
 
-use crate::{Pending, Refusal, Token};
+use crate::{Pending, PendingDelete, Refusal, Token};
 
 const CONTEXT: &str = "hetzner";
 
@@ -72,21 +72,41 @@ impl Store {
         self.path.with_file_name("hetzner-pending.json")
     }
 
+    fn delete_path(&self) -> PathBuf {
+        self.path.with_file_name("hetzner-pending-delete.json")
+    }
+
     pub fn pending(&self) -> Option<Pending> {
-        serde_json::from_slice(&std::fs::read(self.pending_path()).ok()?).ok()
+        read(&self.pending_path())
     }
 
     pub fn put_pending(&self, pending: &Pending) -> Result<(), Refusal> {
+        self.write(&self.pending_path(), pending)
+    }
+
+    pub fn pending_delete(&self) -> Option<PendingDelete> {
+        read(&self.delete_path())
+    }
+
+    pub fn put_pending_delete(&self, pending: &PendingDelete) -> Result<(), Refusal> {
+        self.write(&self.delete_path(), pending)
+    }
+
+    fn write(&self, path: &Path, value: &impl serde::Serialize) -> Result<(), Refusal> {
         if let Some(folder) = self.path.parent().filter(|folder| !folder.exists()) {
             create_private_dir(folder).map_err(|_| Refusal::Unsaved)?;
         }
-        let bytes = serde_json::to_vec(pending).map_err(|_| Refusal::Unsaved)?;
-        write_atomic(&self.pending_path(), &bytes, 0o600).map_err(|_| Refusal::Unsaved)
+        let bytes = serde_json::to_vec(value).map_err(|_| Refusal::Unsaved)?;
+        write_atomic(path, &bytes, 0o600).map_err(|_| Refusal::Unsaved)
     }
 
     /// A file that stays only asks the user to check again, so a failure is not reported.
     pub fn clear_pending(&self) {
         let _ = std::fs::remove_file(self.pending_path());
+    }
+
+    pub fn clear_pending_delete(&self) {
+        let _ = std::fs::remove_file(self.delete_path());
     }
 
     fn remove(&self) -> Result<(), Refusal> {
@@ -95,4 +115,8 @@ impl Store {
             _ => Ok(()),
         }
     }
+}
+
+fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }

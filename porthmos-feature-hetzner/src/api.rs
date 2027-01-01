@@ -96,6 +96,44 @@ pub(crate) struct ActionError {
     pub message: String,
 }
 
+/// What a delete needs to know. Every field is required: a dialog must not guess what is lost.
+#[derive(Deserialize)]
+pub(crate) struct Detail {
+    pub name: String,
+    pub protection: Protection,
+    pub backup_window: Option<String>,
+    pub volumes: Vec<u64>,
+    pub public_net: Nets,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Protection {
+    pub delete: bool,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Nets {
+    pub ipv4: Option<Assigned>,
+    pub ipv6: Option<Assigned>,
+    pub floating_ips: Vec<u64>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Assigned {
+    pub id: u64,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PrimaryAddress {
+    pub ip: String,
+    pub auto_delete: bool,
+}
+
+#[derive(Deserialize)]
+struct Deleting {
+    action: Action,
+}
+
 #[derive(Deserialize)]
 struct WireKey {
     id: u64,
@@ -380,6 +418,36 @@ impl Api {
 
     pub async fn server(&self, id: u64) -> Result<WireServer, Error> {
         self.field(&format!("/servers/{id}"), "server").await
+    }
+
+    pub async fn detail(&self, id: u64) -> Result<Detail, Error> {
+        self.field(&format!("/servers/{id}"), "server").await
+    }
+
+    pub async fn primary_ip(&self, id: u64) -> Result<PrimaryAddress, Error> {
+        self.field(&format!("/primary_ips/{id}"), "primary_ip").await
+    }
+
+    /// How many backups are bound to this server.
+    pub async fn backups(&self, server: u64) -> Result<usize, Error> {
+        let server = server.to_string();
+        let query = [("type", "backup"), ("bound_to", server.as_str())];
+        Ok(self.list::<Value>("/images", "images", &query).await?.len())
+    }
+
+    /// Deletes a server: one request, never repeated.
+    pub async fn delete(&self, id: u64) -> Result<Action, Error> {
+        let reply: Deleting = self.call(Method::DELETE, &format!("/servers/{id}"), &[], None).await?;
+        Ok(reply.action)
+    }
+
+    /// Whether the API says there is no such server in this project.
+    pub async fn gone(&self, id: u64) -> Result<bool, Error> {
+        match self.server(id).await {
+            Ok(_) => Ok(false),
+            Err(Error::Refused(Refusal::Api(why))) if why.starts_with("not_found:") => Ok(true),
+            Err(error) => Err(error),
+        }
     }
 
     pub async fn action(&self, id: u64) -> Result<Action, Error> {

@@ -1,9 +1,9 @@
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Operation;
 use iced_runtime::user_interface::{Cache, UserInterface};
-use porthmos_feature_hetzner::{Image, Location, Price, ServerList, ServerType};
+use porthmos_feature_hetzner::{Address, Image, Location, Price, ServerList, ServerType};
 
-use super::view::{amount, body};
+use super::view::{amount, body, deletion};
 use super::*;
 use crate::features::Effect;
 
@@ -65,6 +65,7 @@ fn setup() -> Setup {
         })),
         servers: Some(Ok(ServerList { servers: Vec::new(), more: false })),
         pending: None,
+        pending_delete: None,
     }
 }
 
@@ -212,7 +213,14 @@ async fn every_state_is_drawn_in_a_wide_and_a_small_window() {
     answer(
         &mut empty,
         1,
-        Reply::Setup(Setup { token: None, keys: Vec::new(), catalog: None, servers: None, pending: None }),
+        Reply::Setup(Setup {
+            token: None,
+            keys: Vec::new(),
+            catalog: None,
+            servers: None,
+            pending: None,
+            pending_delete: None,
+        }),
     );
     let mut made = confirmed();
     answer(&mut made, 3, Reply::Created(Ok(server())));
@@ -308,4 +316,85 @@ async fn the_server_list_is_drawn_in_a_wide_and_a_small_window() {
     }
     let none = listing(&[]);
     shows(body(&none, &palette), 320.0, &["This project has no servers."]).await;
+}
+
+fn plan(run: u64) -> Deletion {
+    Deletion {
+        run,
+        id: 1,
+        name: "web-1".into(),
+        ipv4: Some(Address { ip: "203.0.113.9".into(), kept: false }),
+        ipv6: Some(Address { ip: "2001:db8::/64".into(), kept: true }),
+        backups_on: true,
+        backups: 7,
+        volumes: 2,
+        floating_ips: 1,
+    }
+}
+
+/// A listing whose delete dialog for server 1 is open; the plan is run 2.
+fn asked() -> Hetzner {
+    let mut page = listing(&[("web-1", "203.0.113.9")]);
+    let sent = update(&mut page, Message::Delete(1));
+    assert!(matches!(commands(&sent)[..], [HetznerCommand::PlanDelete { run: 2, id: 1 }]));
+    let shown = answer(&mut page, 2, Reply::Planned(Ok(plan(2))));
+    assert_eq!(shown, [Effect::Modal(Modal::Delete(Box::new(plan(2))))]);
+    page
+}
+
+#[test]
+fn only_the_exact_name_deletes_and_only_once() {
+    let mut page = asked();
+    let mut modal = Modal::Delete(Box::new(plan(2)));
+    assert_eq!(page.modal_enter(&modal), Enter::Ignored);
+    for typed in ["", "web", "WEB-1", "web-1 "] {
+        update(&mut page, Message::Confirm(typed.into()));
+        assert!(page.modal_refuses(&mut modal), "{typed}");
+        assert!(accept(&mut page, modal.clone()).is_empty(), "{typed}");
+    }
+    update(&mut page, Message::Confirm("web-1".into()));
+    assert!(!page.modal_refuses(&mut modal));
+    let sent = accept(&mut page, modal.clone());
+    assert!(matches!(commands(&sent)[..], [HetznerCommand::Delete { run: 3, plan: 2, .. }]));
+    assert!(accept(&mut page, modal).is_empty());
+    assert!(update(&mut page, Message::Delete(1)).is_empty(), "one delete at a time");
+
+    let gone = PendingDelete { id: 1, name: "web-1".into(), token_changed: false };
+    let reloaded = answer(&mut page, 3, Reply::Deleted(Ok(gone)));
+    assert!(matches!(commands(&reloaded)[..], [HetznerCommand::Open { .. }]));
+    assert!(matches!(page.removal, Some(Removal::Deleted { .. })));
+}
+
+#[test]
+fn an_unknown_delete_offers_a_check_and_blocks_another() {
+    let pending = PendingDelete { id: 1, name: "web-1".into(), token_changed: false };
+    let mut page = listing(&[("web-1", "203.0.113.9")]);
+    update(&mut page, Message::Refresh);
+    answer(&mut page, 2, Reply::Setup(Setup { pending_delete: Some(pending), ..setup() }));
+    assert!(update(&mut page, Message::Delete(1)).is_empty());
+    let sent = update(&mut page, Message::CheckDelete);
+    assert!(matches!(commands(&sent)[..], [HetznerCommand::CheckDelete { .. }]));
+    assert!(update(&mut page, Message::CheckDelete).is_empty() && update(&mut page, Message::DeleteDone).is_empty());
+}
+
+#[tokio::test]
+async fn the_delete_dialog_says_what_is_lost() {
+    let mut page = asked();
+    page.entries_changed(&[entry("mine", "203.0.113.9")]);
+    let palette = crate::theme::palette_for(&Default::default());
+    let plan = plan(2);
+    let wanted = [
+        "Server web-1 (id 1)",
+        "Its backups are deleted with it (7 now).",
+        "Snapshots you made",
+        "The address 203.0.113.9 is deleted",
+        "The address 2001:db8::/64 stays",
+        "Attached volumes (2)",
+        "Floating IPs (1)",
+        "The saved connection mine",
+        "Type web-1 to confirm.",
+    ];
+    for width in [408.0, 320.0] {
+        shows(deletion(&page, &plan, &palette), width, &wanted).await;
+    }
 }

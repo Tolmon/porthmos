@@ -9,7 +9,8 @@ use porthmos_kernel::{AppTrail, Context, Envelope, Feature, FeatureId, Outbox, S
 use tokio::sync::Mutex;
 
 use crate::{
-    Answer, Failure, HetznerCommand, ID, Order, Pending, Quote, Refusal, Reply, Server, ServerList, Setup, Token,
+    Address, Answer, DeleteFailure, Deletion, Failure, HetznerCommand, ID, Order, Pending, PendingDelete, Quote,
+    Refusal, Reply, Server, ServerList, Setup, Token,
     api::{self, Api, WireServer},
     keys,
     store::Store,
@@ -19,6 +20,7 @@ use crate::{
 const POLL: Duration = Duration::from_secs(2);
 const POLLS: u32 = 150;
 const ACTION: &str = "hetzner.create";
+const DELETE: &str = "hetzner.delete";
 
 pub struct HetznerFeature {
     engine: Arc<Engine>,
@@ -37,13 +39,15 @@ pub(crate) struct Engine {
     base: String,
     /// The quote a create may use. Taking it is what makes a create happen once.
     quote: Mutex<Option<Quote>>,
+    /// The plan a delete may use, taken the same way.
+    deletion: Mutex<Option<Deletion>>,
     poll: Duration,
 }
 
 impl Engine {
     pub fn new(state_dir: &Path, secrets: Secrets, ssh_dir: Option<PathBuf>, base: &str) -> Self {
         let store = Store::new(state_dir, secrets);
-        Self { store, ssh_dir, base: base.to_string(), quote: Mutex::new(None), poll: POLL }
+        Self { store, ssh_dir, base: base.to_string(), quote: Mutex::new(None), deletion: Mutex::new(None), poll: POLL }
     }
 
     async fn api(&self) -> Result<Api, Refusal> {
@@ -65,17 +69,137 @@ impl Engine {
             // A token that can't be opened can still be forgotten.
             Err(refusal) => (Some(true), Some(Err(refusal)), None),
         };
-        Setup { token, keys, catalog, servers, pending: self.store.pending() }
+        Setup {
+            token,
+            keys,
+            catalog,
+            servers,
+            pending: self.store.pending(),
+            pending_delete: self.store.pending_delete(),
+        }
     }
 
     async fn set_token(&self, token: Token) -> Setup {
         let kept = async {
             Api::new(&self.base, token.clone())?.check_token().await?;
+            // Noted first: the new token may be for another project.
+            self.token_changed()?;
             self.store.put(token).await
         };
         match kept.await {
             Ok(()) => self.setup().await,
             Err(refusal) => Setup { catalog: Some(Err(refusal)), ..self.setup().await },
+        }
+    }
+
+    /// A token change makes a missing server prove nothing about an unanswered delete.
+    fn token_changed(&self) -> Result<(), Refusal> {
+        match self.store.pending_delete() {
+            Some(pending) => self.store.put_pending_delete(&PendingDelete { token_changed: true, ..pending }),
+            None => Ok(()),
+        }
+    }
+
+    /// What deleting server `id` destroys and keeps, read now.
+    async fn describe(&self, api: &Api, run: u64, id: u64) -> Result<Deletion, Refusal> {
+        let detail = api.detail(id).await?;
+        if detail.protection.delete {
+            return Err(Refusal::Protected);
+        }
+        let address = async |assigned: Option<api::Assigned>| -> Result<Option<Address>, Refusal> {
+            let Some(assigned) = assigned else { return Ok(None) };
+            let found = api.primary_ip(assigned.id).await?;
+            Ok(Some(Address { ip: api.scrubbed(&found.ip), kept: !found.auto_delete }))
+        };
+        Ok(Deletion {
+            run,
+            id,
+            name: api.scrubbed(&detail.name),
+            ipv4: address(detail.public_net.ipv4).await?,
+            ipv6: address(detail.public_net.ipv6).await?,
+            backups_on: detail.backup_window.is_some(),
+            backups: api.backups(id).await?,
+            volumes: detail.volumes.len(),
+            floating_ips: detail.public_net.floating_ips.len(),
+        })
+    }
+
+    async fn planned(&self, run: u64, id: u64) -> Result<Deletion, Refusal> {
+        *self.deletion.lock().await = None;
+        if self.store.pending_delete().is_some() {
+            return Err(Refusal::Unsettled);
+        }
+        let api = self.api().await?;
+        let deletion = self.describe(&api, run, id).await?;
+        *self.deletion.lock().await = Some(deletion.clone());
+        Ok(deletion)
+    }
+
+    async fn delete(&self, run: u64, typed: &str, trail: &AppTrail) -> Result<PendingDelete, DeleteFailure> {
+        let refused = DeleteFailure::Refused;
+        let shown = self.deletion.lock().await.take_if(|deletion| deletion.run == run);
+        let shown = shown.ok_or(refused(Refusal::StaleQuote))?;
+        if typed != shown.name {
+            return Err(refused(Refusal::Changed));
+        }
+        if self.store.pending_delete().is_some() {
+            return Err(refused(Refusal::Unsettled));
+        }
+        let api = self.api().await.map_err(refused)?;
+        // The dialog may have been open a while.
+        if self.describe(&api, run, shown.id).await.map_err(refused)? != shown {
+            return Err(refused(Refusal::Changed));
+        }
+        let pending = PendingDelete { id: shown.id, name: shown.name, token_changed: false };
+        let summary = deleted_summary(&pending);
+        trail(DELETE, Step::Requested, &summary);
+        let failed = |refusal| {
+            trail(DELETE, Step::Failed, &summary);
+            refused(refusal)
+        };
+        self.store.put_pending_delete(&pending).map_err(failed)?;
+        let action = match api.delete(pending.id).await {
+            Ok(action) => action,
+            Err(api::Error::Refused(refusal)) => {
+                self.store.clear_pending_delete();
+                return Err(failed(refusal));
+            }
+            Err(api::Error::Lost(_)) => return self.check_delete(trail).await,
+        };
+        let action_id = action.id;
+        let mut status = Some(action);
+        for _ in 0..POLLS {
+            match status.take() {
+                Some(action) if action.status == "success" => return Ok(self.removed(pending, trail)),
+                Some(action) if action.status == "error" => {
+                    let why = action.error.map(|error| error.message).unwrap_or_default();
+                    self.store.clear_pending_delete();
+                    return Err(failed(Refusal::Api(api.scrubbed(&why))));
+                }
+                _ => {}
+            }
+            tokio::time::sleep(self.poll).await;
+            status = api.action(action_id).await.ok();
+        }
+        self.check_delete(trail).await
+    }
+
+    fn removed(&self, pending: PendingDelete, trail: &AppTrail) -> PendingDelete {
+        self.store.clear_pending_delete();
+        trail(DELETE, Step::Done, &deleted_summary(&pending));
+        pending
+    }
+
+    /// Only reads. A server that is still listed may yet be deleted, so that stays unknown.
+    async fn check_delete(&self, trail: &AppTrail) -> Result<PendingDelete, DeleteFailure> {
+        let pending = self.store.pending_delete().ok_or(DeleteFailure::Refused(Refusal::StaleQuote))?;
+        let gone = match self.api().await {
+            Ok(api) if !pending.token_changed => api.gone(pending.id).await.unwrap_or(false),
+            _ => false,
+        };
+        match gone {
+            true => Ok(self.removed(pending, trail)),
+            false => Err(DeleteFailure::Unknown(pending)),
         }
     }
 
@@ -172,7 +296,11 @@ impl Engine {
             HetznerCommand::SetToken { token, .. } => send(Reply::Setup(self.set_token(token).await)),
             HetznerCommand::ForgetToken { .. } => {
                 *self.quote.lock().await = None;
-                let forgotten = self.store.forget().await;
+                *self.deletion.lock().await = None;
+                let forgotten = match self.token_changed() {
+                    Ok(()) => self.store.forget().await,
+                    Err(refusal) => Err(refusal),
+                };
                 let mut setup = self.setup().await;
                 if let Err(refusal) = forgotten {
                     setup.catalog = Some(Err(refusal));
@@ -195,9 +323,19 @@ impl Engine {
                 }
                 Err(failure) => send(Reply::Created(Err(failure))),
             },
+            HetznerCommand::PlanDelete { run, id } => send(Reply::Planned(self.planned(run, id).await)),
+            HetznerCommand::Delete { plan, typed, .. } => {
+                send(Reply::Deleted(self.delete(plan, &typed, &trail).await));
+            }
+            HetznerCommand::CheckDelete { .. } => send(Reply::Deleted(self.check_delete(&trail).await)),
+            HetznerCommand::DismissDelete { .. } => self.store.clear_pending_delete(),
             HetznerCommand::Done(_) => {}
         }
     }
+}
+
+fn deleted_summary(pending: &PendingDelete) -> String {
+    format!("server={} name={}", pending.id, pending.name)
 }
 
 fn marker() -> Option<String> {
@@ -255,7 +393,11 @@ impl Feature for HetznerFeature {
             | HetznerCommand::Quote { run, .. }
             | HetznerCommand::Create { run, .. }
             | HetznerCommand::Dismiss { run }
-            | HetznerCommand::Check { run, .. } => *run,
+            | HetznerCommand::Check { run, .. }
+            | HetznerCommand::PlanDelete { run, .. }
+            | HetznerCommand::Delete { run, .. }
+            | HetznerCommand::CheckDelete { run }
+            | HetznerCommand::DismissDelete { run } => *run,
         };
         let engine = self.engine.clone();
         let outbox: Outbox = context.outbox();

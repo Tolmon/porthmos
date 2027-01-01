@@ -92,6 +92,9 @@ pub fn summary_text(record: &AuditRecord) -> String {
                 words("server", &[("name", name), ("type", kind), ("location", location), ("image", image)])
             })
         }
+        "hetzner.delete" => {
+            values(summary, ["server", "name"]).map(|[id, name]| words("deleted_server", &[("name", name), ("id", id)]))
+        }
         "ssh_ca.trust" => values(summary, ["account", "roles"])
             .map(|[account, roles]| words("trust", &[("account", account), ("roles", &roles.replace(',', ", "))])),
         "model_turn" => values(summary, ["provider", "model", "messages", "tools", "in", "out", "cached"])

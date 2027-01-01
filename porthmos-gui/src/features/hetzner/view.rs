@@ -1,13 +1,13 @@
-//! The Hetzner Cloud page: the token, the order form, what became of the last order, and the project's servers.
+//! The Hetzner Cloud page: the token, the order form, what became of the last order or delete, and the project's servers.
 //! Every name, description and message comes from the API and is shown as untrusted text.
 
-use iced::widget::{column, container, pick_list, row, scrollable, text_input};
+use iced::widget::{Column, column, container, pick_list, row, scrollable, text_input};
 use iced::{Element, Length};
 use porthmos_core::i18n::{self, label as tr};
-use porthmos_feature_hetzner::{Price, Quote, Refusal, Server, ServerList, valid_name};
+use porthmos_feature_hetzner::{Deletion, Price, Quote, Refusal, Server, ServerList, valid_name};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
-use super::{Hetzner, Message, Outcome, Typed};
+use super::{Hetzner, Message, Outcome, Removal, Typed};
 use crate::theme::Palette;
 use crate::view::button::{Look, text_button};
 use crate::view::text_fit::fit;
@@ -46,6 +46,9 @@ pub fn refusal(refusal: &Refusal) -> String {
         Refusal::BadKey => word("bad_key"),
         Refusal::Unavailable => word("unavailable"),
         Refusal::StaleQuote => word("stale_quote"),
+        Refusal::Protected => word("protected"),
+        Refusal::Changed => word("changed"),
+        Refusal::Unsettled => word("unsettled"),
         Refusal::Unreachable => word("unreachable"),
         Refusal::Unreadable => word("unreadable"),
         Refusal::Api(why) => words("api", &[("why", &fit(why, TEXT_CELLS))]),
@@ -95,6 +98,66 @@ pub fn review<'a>(page: &Hetzner, quote: &Quote, palette: &Palette) -> Element<'
 
 pub fn forget<'a>(palette: &Palette) -> Element<'a, Message> {
     wrapped_label(word("forget_question"), palette.fg).into()
+}
+
+/// What a delete destroys, what stays and what keeps costing money, then the name to type.
+pub fn deletion<'a>(page: &Hetzner, deletion: &Deletion, palette: &Palette) -> Element<'a, Message> {
+    let name = fit(&deletion.name, NAME_CELLS);
+    let count = |number: usize| number.to_string();
+    let mut lines = vec![(words("delete_what", &[("name", &name), ("id", &deletion.id.to_string())]), palette.err)];
+    if deletion.backups > 0 || deletion.backups_on {
+        lines.push((words("delete_backups", &[("count", &count(deletion.backups))]), palette.err));
+    }
+    lines.push((word("delete_snapshots"), palette.fg));
+    for address in [&deletion.ipv4, &deletion.ipv6].into_iter().flatten() {
+        let key = if address.kept { "delete_ip_kept" } else { "delete_ip_lost" };
+        lines.push((words(key, &[("ip", &fit(&address.ip, NAME_CELLS))]), palette.fg));
+    }
+    if deletion.volumes > 0 {
+        lines.push((words("delete_volumes", &[("count", &count(deletion.volumes))]), palette.warn));
+    }
+    if deletion.floating_ips > 0 {
+        lines.push((words("delete_floating", &[("count", &count(deletion.floating_ips))]), palette.warn));
+    }
+    let address = deletion.ipv4.as_ref().map(|address| address.ip.as_str());
+    if let Some(saved) = page.hosts.iter().find(|(host, _)| Some(host.as_str()) == address) {
+        lines.push((words("delete_connection", &[("name", &fit(&saved.1, NAME_CELLS))]), palette.fg));
+    }
+    let mut all = column![].spacing(XS);
+    for (line, color) in lines {
+        all = all.push(wrapped_label(line, color));
+    }
+    all = all.push(wrapped_label(words("delete_type", &[("name", &name)]), palette.fg_bright));
+    let field = input(&page.confirm, "", palette).id(crate::app::App::dialog_input_id()).on_input(Message::Confirm);
+    all = all.push(field);
+    if !page.confirm.is_empty() && page.confirm != deletion.name {
+        all = all.push(wrapped_label(word("delete_mismatch"), palette.err));
+    }
+    all.into()
+}
+
+fn removal<'a>(removal: &Removal, palette: &Palette) -> Element<'a, Message> {
+    let said = |key: &str, name: &str| words(key, &[("name", &fit(name, NAME_CELLS))]);
+    match removal {
+        Removal::Deleting { name, .. } => wrapped_label(said("deleting", name), palette.fg_dim).into(),
+        Removal::Unknown { pending, checking } => {
+            let key = if pending.token_changed { "delete_unknown_token" } else { "delete_unknown" };
+            let check = (!checking && !pending.token_changed).then_some(Message::CheckDelete);
+            let done = (!checking).then_some(Message::DeleteDone);
+            column![
+                wrapped_label(said(key, &pending.name), palette.warn),
+                row![
+                    text_button(&tr("Check again"), check, Look::Primary, palette),
+                    text_button(&tr("Stop tracking"), done, Look::Normal, palette),
+                ]
+                .spacing(SM)
+                .wrap(),
+            ]
+            .spacing(SM)
+            .into()
+        }
+        Removal::Deleted { name } => wrapped_label(said("deleted", name), palette.ok).into(),
+    }
 }
 
 fn picker<'a, T: Clone + PartialEq + 'a>(
@@ -275,12 +338,28 @@ fn listed<'a>(page: &Hetzner, server: &Server, palette: &Palette) -> Element<'a,
     );
     let mut card =
         column![bold_label(field(&server.name), palette.fg_bright), wrapped_label(line, palette.fg)].spacing(XS);
+    let delete = (page.planning.is_none() && !page.deleting() && !page.busy()).then_some(Message::Delete(server.id));
+    let delete = text_button(&tr("Delete server…"), delete, Look::Normal, palette);
     if let Some(name) = page.saved_for(server) {
         card = card.push(wrapped_label(words("saved_as", &[("name", &fit(name, NAME_CELLS))]), palette.fg_dim));
     } else if super::address(server).is_some() {
         let free = !page.saving.contains(&server.ipv4);
         let press = free.then_some(Message::Save(server.id));
-        card = card.push(text_button(&tr("Save as connection"), press, Look::Normal, palette));
+        let save = text_button(&tr("Save as connection"), press, Look::Normal, palette);
+        return with_delete(page, server, card.push(row![save, delete].spacing(SM).wrap()), palette);
+    }
+    with_delete(page, server, card.push(delete), palette)
+}
+
+/// What is happening to this server's delete, under its buttons.
+fn with_delete<'a>(
+    page: &Hetzner, server: &Server, mut card: Column<'a, Message>, palette: &Palette,
+) -> Element<'a, Message> {
+    if page.planning == Some(server.id) {
+        card = card.push(wrapped_label(word("reading"), palette.fg_dim));
+    }
+    if let Some((_, why)) = page.kept.as_ref().filter(|kept| kept.0 == server.id) {
+        card = card.push(wrapped_label(refusal(why), palette.err));
     }
     card.into()
 }
@@ -310,6 +389,9 @@ pub fn body<'a>(state: &'a Hetzner, palette: &'a Palette) -> Element<'a, Message
     if let Some(outcome) = &state.result {
         page = page.push(result(state, outcome, palette));
     }
+    if let Some(last) = &state.removal {
+        page = page.push(removal(last, palette));
+    }
     match &state.setup {
         None if state.loading => page = page.push(wrapped_label(word("loading"), palette.fg_dim)),
         None => page = page.push(wrapped_label(word("not_loaded"), palette.fg_dim)),
@@ -336,7 +418,8 @@ pub fn body<'a>(state: &'a Hetzner, palette: &'a Palette) -> Element<'a, Message
                         }
                         _ => {}
                     }
-                    let forget = (!state.busy()).then_some(Message::ForgetToken);
+                    let forget = (!state.busy() && !matches!(state.removal, Some(Removal::Deleting { .. })))
+                        .then_some(Message::ForgetToken);
                     page = page.push(text_button(&tr("Forget token…"), forget, Look::Normal, palette));
                 }
             }
