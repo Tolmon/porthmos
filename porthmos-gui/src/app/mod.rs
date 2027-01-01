@@ -1356,7 +1356,7 @@ impl App {
             Event::CopilotSignInEnded { error } => self.copilot_sign_in_ended(error.as_ref()),
             // The task a feature event starts is queued and returned by `update`.
             Event::Feature(envelope) => self.feature_event(&envelope),
-            Event::Monitor { session, state } => self.health_arrived(session, state),
+            Event::Monitor { session, state, node } => self.health_arrived(session, state, node),
             Event::ProcessEnded { session, pid } => self.health.forget(session, pid),
             Event::Ports { session, state } => self.ports_arrived(session, state),
             Event::ContainerStats { session, stats } => self.container_stats_arrived(session, stats),

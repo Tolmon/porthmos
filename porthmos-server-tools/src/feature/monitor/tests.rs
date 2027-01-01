@@ -15,7 +15,7 @@ use porthmos_vfs::async_trait;
 use tokio::time::{Instant, timeout};
 
 use crate::feature::{
-    MonitorState, Request as Command, TaskEvent,
+    HealthReading, MonitorState, Request as Command, TaskEvent,
     monitor::MonitorUpdate,
     testing::{Event, TestEngine, test_engine},
 };
@@ -880,4 +880,59 @@ async fn a_pair_whose_second_half_keeps_failing_reports_one_notice_at_the_third_
 
     assert_eq!(failing_count(&events), 3);
     assert_eq!(notice_count(&events), 1);
+}
+
+/// A Node that answers while a process `ask-node` exits well, beside the usual server.
+fn ask_node(exec: Arc<dyn Exec>) -> HealthReading {
+    Box::pin(async move {
+        let output = exec.run(&porthmos_exec::Command::new("ask-node")).await.ok()?;
+        if output.status != Some(0) {
+            return None;
+        }
+        let token = porthmos_monitor::Token::new();
+        let probed = linux_output(&porthmos_monitor::probe_command(&token), 42, 1);
+        match porthmos_monitor::parse(probed.as_bytes(), &token, None, Duration::ZERO) {
+            porthmos_monitor::Parsed::Linux { snapshot, .. } => Some((*snapshot, Duration::from_secs(5))),
+            _ => None,
+        }
+    })
+}
+
+fn noded(status: u32) -> (TestEngine, SessionId, Server) {
+    let server = server(1000, move |command| {
+        Ok(CommandOutput {
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            status: Some(if command == "ask-node" { status } else { 0 }),
+        })
+    });
+    let mut t = test_engine();
+    t.engine.monitor_run.node_health = Some(ask_node);
+    let session = connect(&mut t, server.runner.clone());
+    (t, session, server)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_that_answers_gives_the_snapshot_and_the_server_is_not_probed() {
+    let (mut t, session, server) = noded(0);
+
+    t.engine.handle_command(Command::StartMonitor { session });
+
+    assert_eq!(next_snapshot(&mut t).await.uid, 42);
+    assert_eq!(server.probes.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_node_the_server_is_probed_and_the_node_is_not_asked_again() {
+    let (mut t, session, server) = noded(127);
+
+    t.engine.handle_command(Command::StartMonitor { session });
+    next_snapshot(&mut t).await;
+    assert_eq!(next_snapshot(&mut t).await.uid, 1000);
+    t.engine.handle_command(Command::RefreshMonitor { session, pair: false });
+    next_snapshot(&mut t).await;
+
+    assert_eq!(server.probes.load(Ordering::SeqCst), 3);
+    let asked = server.runner.calls().iter().filter(|call| format!("{call:?}").contains("ask-node")).count();
+    assert_eq!(asked, 1);
 }

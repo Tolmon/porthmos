@@ -19,6 +19,7 @@ use std::{
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use porthmos_exec::Exec;
@@ -46,6 +47,13 @@ pub struct ContainerChildren(pub Vec<(String, SessionId)>);
 /// Asks the Node of a server for its services, as the listing `parse_services` reads under the token given. `None`:
 /// no Node answers with a whole and recent list.
 pub type NodeServices = fn(Arc<dyn Exec>, String) -> Pin<Box<dyn Future<Output = Option<String>> + Send>>;
+
+/// Asks the Node of a server for its health: the snapshot and how old it is. `None`: no Node answers with all the
+/// probe over the shell would show.
+pub type NodeHealth = fn(Arc<dyn Exec>) -> HealthReading;
+
+/// What `NodeHealth` gives once it has asked.
+pub type HealthReading = Pin<Box<dyn Future<Output = Option<(HealthSnapshot, Duration)>> + Send>>;
 
 /// A container's files, for the engine to open as a session.
 #[derive(Clone)]
@@ -151,6 +159,8 @@ pub enum Output {
     Monitor {
         session: SessionId,
         state: MonitorState,
+        /// The server's Node gave this snapshot, not a command on the server.
+        node: bool,
     },
     ProcessEnded {
         session: SessionId,
@@ -231,6 +241,11 @@ enum TaskEvent {
         session: SessionId,
         generation: u64,
         update: monitor::MonitorUpdate,
+    },
+    /// The Node was asked for a snapshot and gave none.
+    WithoutNodeHealth {
+        session: SessionId,
+        generation: u64,
     },
     ProcessChanged {
         session: SessionId,
@@ -336,6 +351,11 @@ impl ServerTools {
         Self { listing, ..Self::default() }
     }
 
+    pub fn with_node_health(mut self, node_health: Option<NodeHealth>) -> Self {
+        self.monitor_run.node_health = node_health;
+        self
+    }
+
     pub fn with_node_services(mut self, node_services: Option<NodeServices>) -> Self {
         self.node_services = node_services;
         self
@@ -404,6 +424,7 @@ impl ServerTools {
             TaskEvent::Monitor { session, generation, update } => {
                 self.monitor_update(context, session, generation, update)
             }
+            TaskEvent::WithoutNodeHealth { session, generation } => self.without_node_health(session, generation),
             TaskEvent::ProcessChanged { session, severity, message, ended } => {
                 context.report(severity, message);
                 if let Some(pid) = ended {
@@ -456,7 +477,9 @@ impl Feature for ServerTools {
 
     /// Nothing that finishes from now on starts another fetch or is shown; a finished change is still reported.
     fn shutdown(&mut self, _context: &Context<'_>) {
-        *self = Self::new(self.listing.clone()).with_node_services(self.node_services);
+        *self = Self::new(self.listing.clone())
+            .with_node_services(self.node_services)
+            .with_node_health(self.monitor_run.node_health);
     }
 
     fn session_closed(&mut self, context: &Context<'_>, session: SessionId) -> usize {

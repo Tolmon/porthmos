@@ -48,6 +48,8 @@ pub struct HealthState {
     pub started: Option<SessionId>,
     pub state: Option<MonitorState>,
     arrived: Option<Instant>,
+    /// The snapshot on screen came from the server\'s Node.
+    pub from_node: bool,
     pub sort: ProcessSort,
     pub filter: String,
     pub selected: Option<u32>,
@@ -72,9 +74,13 @@ impl HealthState {
         self.history.clear();
     }
 
-    pub fn apply(&mut self, session: SessionId, state: MonitorState) {
+    pub fn apply(&mut self, session: SessionId, state: MonitorState, node: bool) {
         if self.session != Some(session) {
             return;
+        }
+        // A failure keeps the old snapshot on screen, and so its source.
+        if matches!(state, MonitorState::Snapshot(_)) {
+            self.from_node = node;
         }
         if let (Some(pid), MonitorState::Snapshot(snapshot)) = (self.selected, &state)
             && !snapshot.processes.iter().any(|process| process.pid == pid)

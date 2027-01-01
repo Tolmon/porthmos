@@ -46,7 +46,7 @@ fn full() -> HealthSnapshot {
 
 fn shown_in(harness: &mut Harness, state: Option<MonitorState>) {
     if let Some(state) = state {
-        harness.feed(Event::Monitor { session: 3, state });
+        harness.feed(Event::Monitor { session: 3, state, node: false });
     }
     let _ = view(&harness.app);
 }
@@ -225,7 +225,7 @@ fn a_failure_after_a_snapshot_and_a_failure_with_none_both_build() {
 fn fresh_state() -> HealthState {
     let mut state = HealthState::default();
     state.begin(3);
-    state.apply(3, MonitorState::Snapshot(Box::new(full())));
+    state.apply(3, MonitorState::Snapshot(Box::new(full())), false);
     state.selected = Some(10);
     state
 }
@@ -269,7 +269,7 @@ fn a_new_snapshot_enables_the_process_actions_again_after_the_list_went_old() {
     let later = Instant::now() + PROCESS_ACTION_MAX_AGE + Duration::from_secs(5);
     assert!(action_press(&state, state.snapshot().unwrap(), PROCESS_ACTIONS[0].clone(), later).0.is_none());
 
-    state.apply(3, MonitorState::Snapshot(Box::new(full())));
+    state.apply(3, MonitorState::Snapshot(Box::new(full())), false);
     let just_after = Instant::now() + Duration::from_millis(1);
 
     let (press, tooltip) = action_press(&state, state.snapshot().unwrap(), PROCESS_ACTIONS[0].clone(), just_after);
@@ -279,7 +279,7 @@ fn a_new_snapshot_enables_the_process_actions_again_after_the_list_went_old() {
 #[test]
 fn a_failing_update_keeps_the_retry_first_reason_even_when_the_kept_list_is_also_old() {
     let mut state = fresh_state();
-    state.apply(3, MonitorState::Failing("down".into()));
+    state.apply(3, MonitorState::Failing("down".into()), false);
     let live = state.snapshot().expect("the dimmed table");
     let later = Instant::now() + PROCESS_ACTION_MAX_AGE + Duration::from_secs(5);
     let reason = Some(porthmos_core::i18n::text("gui.health.retry_first"));
