@@ -97,37 +97,21 @@ pub async fn apps(exec: &dyn Exec) -> Apps {
 
 /// `None` when a command did not run or did not end in time.
 async fn ask(exec: &dyn Exec) -> Option<Apps> {
-    let account = run(exec, Command::new("id").arg("-un"), &[]).await?;
-    let Ok(account) = String::from_utf8(account.stdout) else {
-        return Some(Apps::NoAnswer);
+    let subject = match account(exec).await? {
+        Ok(subject) => subject,
+        Err(failed) => return Some(failed),
     };
-    let subject = Subject::user(account.trim_end_matches('\n'));
     let (mut entries, mut after) = (Vec::new(), Value::Null);
     for _ in 0..MAX_PAGES {
         let mut question = json!({ "type": "apps", "subject": &subject });
         if !after.is_null() {
             question["after"] = after;
         }
-        let mut input = greeting()?;
-        input.extend(question.to_string().into_bytes());
-        input.push(b'\n');
-        let output = run(exec, bridge(), &input).await?;
-        match read(&output) {
-            Node::Ready { .. } => {}
-            node => return Some(Apps::Node(node)),
-        }
-        let mut lines = output.stdout.split(|byte| *byte == b'\n');
-        let hello = lines.next().and_then(|line| decode(line).ok());
-        if !matches!(hello, Some(Message::Hello(hello)) if hello.capabilities.iter().any(|one| one == CAPABILITY)) {
-            return Some(Apps::NotOffered);
-        }
-        let Some(answer) = lines.next().filter(|line| line.len() <= MAX_MESSAGE_BYTES) else {
-            return Some(Apps::NoAnswer);
+        let answer = match answer(exec, CAPABILITY, question.to_string().into_bytes()).await? {
+            Ok(answer) => answer,
+            Err(failed) => return Some(failed),
         };
-        if let Ok(Message::Refused { code, .. }) = decode(answer) {
-            return Some(Apps::Refused(code));
-        }
-        let Some((page, next)) = page(answer) else {
+        let Some((page, next)) = page(&answer) else {
             return Some(Apps::NoAnswer);
         };
         entries.extend(page);
@@ -137,6 +121,39 @@ async fn ask(exec: &dyn Exec) -> Option<Apps> {
         after = next;
     }
     Some(Apps::Read { entries, truncated: true })
+}
+
+/// Who a question claims to be: the Node only answers for the account it sees on its socket.
+pub(crate) async fn account(exec: &dyn Exec) -> Option<Result<Subject, Apps>> {
+    let account = run(exec, Command::new("id").arg("-un"), &[]).await?;
+    let Ok(account) = String::from_utf8(account.stdout) else {
+        return Some(Err(Apps::NoAnswer));
+    };
+    Some(Ok(Subject::user(account.trim_end_matches('\n'))))
+}
+
+/// The line a Node that advertises `capability` answers `question` with, or why there is none (never `Apps::Read`).
+pub(crate) async fn answer(exec: &dyn Exec, capability: &str, question: Vec<u8>) -> Option<Result<Vec<u8>, Apps>> {
+    let mut input = greeting()?;
+    input.extend(question);
+    input.push(b'\n');
+    let output = run(exec, bridge(), &input).await?;
+    match read(&output) {
+        Node::Ready { .. } => {}
+        node => return Some(Err(Apps::Node(node))),
+    }
+    let mut lines = output.stdout.split(|byte| *byte == b'\n');
+    let hello = lines.next().and_then(|line| decode(line).ok());
+    if !matches!(hello, Some(Message::Hello(hello)) if hello.capabilities.iter().any(|one| one == capability)) {
+        return Some(Err(Apps::NotOffered));
+    }
+    let Some(answer) = lines.next().filter(|line| line.len() <= MAX_MESSAGE_BYTES) else {
+        return Some(Err(Apps::NoAnswer));
+    };
+    if let Ok(Message::Refused { code, .. }) = decode(answer) {
+        return Some(Err(Apps::Refused(code)));
+    }
+    Some(Ok(answer.to_vec()))
 }
 
 /// The entries of an `apps_page` and its `next`, which is `null` on the last.

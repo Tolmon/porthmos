@@ -246,8 +246,13 @@ not supported yet.
   server it lists the services with their own unit file in `/etc/systemd/system`
   (owner unknown; services from distribution packages are not listed), and,
   where a Porthmos Node answers, the apps it deploys. The page
-  only reads; routes and blueprints are not covered yet, and ports and
-  certificates are not compared with the manifest.
+  only reads. Where a Node answers, it also lists the routes that Node holds and
+  the deployments, plans and proxy changes it has announced since it started
+  (kept in memory, so not a full record). With a manifest chosen, it also says
+  which of the apps' host ports nothing listens on and which routes are missing,
+  different or no longer listed. Certificates and blueprints are not compared,
+  and workloads other than containers, systemd services and Node apps are not
+  listed.
   Below the containers it lists the changes Porthmos made on that server, read from the audit log
   on this computer and matched by the connection's name. It does not list what you typed in a terminal,
   changes made inside a container's own tab, or anything done by hand or from another computer.

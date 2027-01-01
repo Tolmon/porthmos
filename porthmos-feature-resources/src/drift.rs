@@ -1,5 +1,7 @@
-//! How the containers of one server differ from one environment of a manifest. A report only.
+//! How the containers, ports and routes of one server differ from one environment of a manifest. A report only.
 
+use porthmos_feature_node::Routes;
+use porthmos_feature_score::{Listener, Part, State};
 use porthmos_manifest::{Manifest, Owner};
 
 use crate::Container;
@@ -30,11 +32,29 @@ pub enum Difference {
         app: String,
         container: String,
     },
+    /// The manifest gives the app a host port nothing listens on.
+    NotListening {
+        app: String,
+        port: u16,
+    },
+    /// The manifest has the route; the Node does not hold it.
+    RouteMissing {
+        route: String,
+    },
+    /// The Node sends the route elsewhere; both as `app:port`.
+    RouteDiffers {
+        route: String,
+        wanted: String,
+        found: String,
+    },
+    /// The Node holds it for this environment; the manifest no longer puts it on this server.
+    RouteExtra {
+        route: String,
+    },
 }
 
 /// Compares the apps that `environment` puts on the logical `host` with `found`. Containers are matched by the
-/// manifest entry Porthmos installed them for, never by name alone. Ports, routes and blueprints are not
-/// compared. `None` if the environment is not declared.
+/// manifest entry Porthmos installed them for, never by name alone. `None` if the environment is not declared.
 pub fn compare(manifest: &Manifest, environment: &str, host: &str, found: &[Container]) -> Option<Vec<Difference>> {
     let apps = &manifest.environments.get(environment)?.apps;
     let wanted = |name: &str| apps.get(name).filter(|app| app.hosts.iter().any(|on| on == host));
@@ -73,6 +93,60 @@ pub fn compare(manifest: &Manifest, environment: &str, host: &str, found: &[Cont
             && wanted(&app).is_none()
         {
             differences.push(Difference::Extra { app, container: container.name.clone() });
+        }
+    }
+    Some(differences)
+}
+
+/// The host ports of those apps that no socket listens on. `None` unless every socket was read, since one that is
+/// missing from part of a list says nothing.
+pub fn compare_ports(
+    manifest: &Manifest, environment: &str, host: &str, listening: &Part<Listener>,
+) -> Option<Vec<Difference>> {
+    let apps = &manifest.environments.get(environment)?.apps;
+    if listening.state != State::Checked {
+        return None;
+    }
+    let mut differences = Vec::new();
+    for (name, app) in apps.iter().filter(|(_, app)| app.hosts.iter().any(|on| on == host)) {
+        for port in app.ports.iter().map(|port| port.host.get()) {
+            if !listening.items.iter().any(|one| one.port == port) {
+                differences.push(Difference::NotListening { app: name.clone(), port });
+            }
+        }
+    }
+    Some(differences)
+}
+
+/// The routes to apps on `host` against those the server's Node holds for this project and environment. Public
+/// host names ignore case and a trailing dot. `None` if the list held is not whole.
+pub fn compare_routes(manifest: &Manifest, environment: &str, host: &str, held: &Routes) -> Option<Vec<Difference>> {
+    let declared = manifest.environments.get(environment)?;
+    if !held.complete {
+        return None;
+    }
+    let key = |name: &str| name.trim_end_matches('.').to_ascii_lowercase();
+    let on_host = |app: &str| declared.apps.get(app).is_some_and(|app| app.hosts.iter().any(|on| on == host));
+    let item = format!("{}/{environment}", manifest.name);
+    let held: Vec<_> = held.routes.iter().filter(|route| route.item == item).collect();
+    let mut differences = Vec::new();
+    for (name, route) in declared.routes.iter().filter(|(_, route)| on_host(&route.app)) {
+        match held.iter().find(|one| key(&one.host) == key(name)) {
+            None => differences.push(Difference::RouteMissing { route: name.clone() }),
+            Some(one) if one.app != route.app || one.port != route.port.get() => {
+                differences.push(Difference::RouteDiffers {
+                    route: name.clone(),
+                    wanted: format!("{}:{}", route.app, route.port),
+                    found: format!("{}:{}", one.app, one.port),
+                });
+            }
+            Some(_) => {}
+        }
+    }
+    for one in held {
+        let wanted = declared.routes.iter().any(|(name, route)| key(name) == key(&one.host) && on_host(&route.app));
+        if !wanted {
+            differences.push(Difference::RouteExtra { route: one.host.clone() });
         }
     }
     Some(differences)
