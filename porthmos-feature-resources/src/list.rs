@@ -7,6 +7,8 @@ use porthmos_exec::{Command, Exec};
 use porthmos_manifest::{ManifestId, Owner};
 use tokio::time::timeout;
 
+use crate::owner::valid_id;
+
 /// A server that says nothing must not hold a place in a search for ever.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -101,11 +103,7 @@ fn container(line: &str) -> Option<Container> {
 fn owner(labels: &BTreeMap<String, String>) -> Owner {
     let ours = [PROJECT, ENVIRONMENT, APP].map(|key| labels.get(key));
     if ours.iter().any(Option::is_some) {
-        let valid = |text: &&String| {
-            (1..=63).contains(&text.len())
-                && text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        };
-        return match ours.map(|value| value.filter(valid).cloned()) {
+        return match ours.map(|value| value.filter(|text| valid_id(text)).cloned()) {
             [Some(project), Some(environment), Some(name)] => {
                 Owner::Porthmos(ManifestId { project, environment, name })
             }

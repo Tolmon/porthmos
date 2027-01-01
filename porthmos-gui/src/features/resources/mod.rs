@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use iced::Task;
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{Command, Envelope};
-use porthmos_feature_resources::{ID as RESOURCES_ID, Inspected, Listing, Manifest, ResourcesCommand};
+use porthmos_feature_resources::{ID as RESOURCES_ID, Inspected, Listing, Manifest, ResourcesCommand, Worked};
 
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
 use crate::icons::Icon;
@@ -17,6 +17,7 @@ pub mod history;
 mod network;
 pub mod search;
 pub mod view;
+mod workloads;
 
 const SHOW: &str = "show_resources";
 const SEARCH: &str = "search_containers";
@@ -61,6 +62,8 @@ pub struct Resources {
     pub(crate) listing: Option<Listing>,
     /// Ports and certificates of the same request, which arrive on their own.
     inspected: Option<Inspected>,
+    /// Services and Node apps of it, likewise.
+    worked: Option<Worked>,
     root: Option<PathBuf>,
     pub(crate) manifest: Option<Box<Manifest>>,
     pub(crate) problem: Option<String>,
@@ -108,10 +111,12 @@ impl Resources {
         self.run += 1;
         self.listing = None;
         self.inspected = None;
+        self.worked = None;
         self.asked = Some(connection.clone());
         let list = ResourcesCommand::List { run: self.run, connection: connection.clone() };
-        let inspect = ResourcesCommand::Inspect { run: self.run, connection };
-        for command in [list, inspect] {
+        let inspect = ResourcesCommand::Inspect { run: self.run, connection: connection.clone() };
+        let workloads = ResourcesCommand::Workloads { run: self.run, connection };
+        for command in [list, inspect, workloads] {
             shell.send(Command::Feature(Envelope::new(RESOURCES_ID, command)));
         }
     }
@@ -134,9 +139,13 @@ impl Resources {
         self.inspected.as_ref().filter(|_| self.asked == self.connection)
     }
 
-    /// Either answer is still on the way.
+    pub(crate) fn worked(&self) -> Option<&Worked> {
+        self.worked.as_ref().filter(|_| self.asked == self.connection)
+    }
+
+    /// An answer is still on the way.
     pub(crate) fn waiting(&self) -> bool {
-        let missing = self.listing.is_none() || self.inspected.is_none();
+        let missing = self.listing.is_none() || self.inspected.is_none() || self.worked.is_none();
         missing && self.asked.is_some() && self.asked == self.connection
     }
 
@@ -183,6 +192,11 @@ impl FeatureView for Resources {
                 self.inspected = Some(inspected.clone());
             }
             Self::ask(shell, self.search.inspected(inspected));
+        }
+        if let Some(worked) = event.payload::<Worked>()
+            && worked.run == self.run
+        {
+            self.worked = Some(worked.clone());
         }
         Task::none()
     }

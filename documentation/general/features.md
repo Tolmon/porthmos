@@ -240,7 +240,10 @@ not supported yet.
   on another image or no longer listed. It also lists the listening ports and
   the certificates the Security score looks at. Their owner is unknown, except a
   certificate in certbot's folder, which is managed by someone else. Ports and
-  certificates are read on Linux only. The page
+  certificates are read on Linux only. On a systemd
+  server it lists the services with their own unit file in `/etc/systemd/system`
+  (owner unknown; services from distribution packages are not listed), and,
+  where a Porthmos Node answers, the apps it deploys. The page
   only reads; routes and blueprints are not covered yet, and ports and
   certificates are not compared with the manifest.
   Below the containers it lists the changes Porthmos made on that server, read from the audit log
