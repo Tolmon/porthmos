@@ -42,7 +42,7 @@ enum Done {
     Planned(Vec<Plan>, Option<Vec<Node>>),
     /// The reports of one wave's parts, in order; without a rollout a wave is one part.
     Applied(Vec<Report>, Option<Vec<Node>>, Vec<(usize, Baseline)>),
-    /// The health check of the last wave, and whether the person has already allowed the next one.
+    /// The health check of the wave that just finished, and whether the person has already allowed the next one.
     Checked(Vec<(usize, Unhealthy)>, bool),
     /// What was undone, each with the part it belongs to.
     Reverted(Vec<(usize, Report)>),
@@ -399,9 +399,9 @@ impl PlansFeature {
         let size = current.wave.unwrap_or(1).min(current.queue.len());
         let work: Vec<_> = current.queue.drain(..size).collect();
         let server = current.cluster().filter(|_| current.queue.is_empty());
-        // Only a wave with another behind it is checked, so only it needs to know what had failed before.
+        // Every wave of a rollout is checked afterwards, against what had failed before.
         let unknown: Vec<(usize, Arc<dyn Exec>)> = (first..first + size)
-            .filter(|_| current.wave.is_some() && !current.queue.is_empty())
+            .filter(|_| current.wave.is_some())
             .filter(|&part| current.baselines[part].is_none())
             .map(|part| (part, current.exec(part)))
             .collect();
@@ -420,7 +420,7 @@ impl PlansFeature {
         });
     }
 
-    /// Checks the health of the wave that finished last, before the next one.
+    /// Checks the health of the wave that finished last, before the next one or the end.
     fn gate(&mut self, context: &Context<'_>, run: u64, confirmed: bool) {
         let (Some(current), Some(state)) = (self.current.as_ref(), self.state.as_ref()) else {
             return;
@@ -572,13 +572,14 @@ impl PlansFeature {
                 let more = ok && !current.queue.is_empty();
                 // A stop between two waves; inside one, the observer holds each server's next step.
                 let stopped = more && current.wave.is_some() && current.stop.load(Ordering::Relaxed);
+                // Every wave of a rollout that ran whole is checked, the last one too.
+                if current.wave.is_some() && ok && !stopped {
+                    self.gate(context, run, false);
+                    return self.publish(context);
+                }
                 if more && !stopped {
-                    if current.wave.is_some() {
-                        self.gate(context, run, false);
-                    } else {
-                        let first = state.ran;
-                        self.next_wave(context, run, first);
-                    }
+                    let first = state.ran;
+                    self.next_wave(context, run, first);
                     return self.publish(context);
                 }
                 current.queue.clear();
@@ -592,11 +593,16 @@ impl PlansFeature {
                 }
             }
             Ok(Done::Checked(unhealthy, confirmed)) => {
+                for (part, _) in &unhealthy {
+                    audit(&context.trail(current.servers[*part].0), "plan.health", false, current);
+                }
                 if current.stop.load(Ordering::Relaxed) {
                     self.halt(crate::observe::STOPPED);
                 } else if !unhealthy.is_empty() {
                     state.unhealthy = unhealthy;
                     self.halt(UNHEALTHY);
+                } else if current.queue.is_empty() {
+                    state.phase = Phase::Done;
                 } else if current.pause && !confirmed {
                     state.phase = Phase::Paused;
                 } else {

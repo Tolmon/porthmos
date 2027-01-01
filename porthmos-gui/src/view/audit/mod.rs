@@ -83,8 +83,10 @@ pub fn summary_text(record: &AuditRecord) -> String {
     let action = record.action.as_str();
     let words = |key: &str, values: &[(&str, &str)]| i18n::text_with(&format!("gui.audit.summary.{key}"), values);
     let said = match action {
-        "plan.approve" | "plan.apply" | "plan.revert" => values(summary, ["plan", "version", "blueprint"])
-            .map(|[_, version, blueprint]| words("plan", &[("blueprint", blueprint), ("version", version)])),
+        "plan.approve" | "plan.apply" | "plan.health" | "plan.revert" => {
+            values(summary, ["plan", "version", "blueprint"])
+                .map(|[_, version, blueprint]| words("plan", &[("blueprint", blueprint), ("version", version)]))
+        }
         "hetzner.create" => {
             values(summary, ["name", "type", "location", "image", "request"]).map(|[name, kind, location, image, _]| {
                 words("server", &[("name", name), ("type", kind), ("location", location), ("image", image)])
