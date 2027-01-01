@@ -6,7 +6,9 @@ use super::history::Outcome;
 use super::*;
 use crate::features::Effect;
 
-fn shell() -> Shell<'static, ()> {
+type Dialog = Box<porthmos_feature_plans::manifest::Draft>;
+
+fn shell() -> Shell<'static, Dialog> {
     Shell::new(vec!["web".into()], Some("web".into()), &[])
 }
 
@@ -14,7 +16,7 @@ fn shell() -> Shell<'static, ()> {
 fn sent(plans: &mut Plans, message: Message) -> Vec<&'static str> {
     let mut shell = shell();
     let _: Task<Message> = plans.update(&mut shell, message);
-    let effects: Vec<Effect<()>> = shell.into_effects(|()| ());
+    let effects: Vec<Effect<Dialog>> = shell.into_effects(|dialog| dialog);
     effects
         .into_iter()
         .filter_map(|effect| match effect {
@@ -205,8 +207,8 @@ fn a_route_can_be_added_only_once_the_form_is_complete() {
     assert_eq!(route.tls, Tls::Auto);
 
     let _ = repository.update(manifest::Message::Add);
-    assert_eq!(repository.route(), None, "one commit at a time");
-    let _ = repository.update(manifest::Message::Loaded(folder, Err(Problem::RouteExists)));
+    assert_eq!(repository.route(), None, "one change at a time");
+    let _ = repository.update(manifest::Message::Prepared(folder, Err(Problem::RouteExists)));
     assert!(repository.route().is_some(), "what was typed stays after a refusal");
 }
 
@@ -215,9 +217,9 @@ fn a_cluster_is_shown_only_when_its_form_is_complete_and_runs_nothing_until_chec
     let open: Vec<String> = ["web", "db", "cache"].map(String::from).into();
     let mut plans = Plans::default();
     let tell = |plans: &mut Plans, message| {
-        let mut shell: Shell<'static, ()> = Shell::new(open.clone(), Some("web".into()), &[]);
+        let mut shell: Shell<'static, Dialog> = Shell::new(open.clone(), Some("web".into()), &[]);
         let _ = plans.update(&mut shell, message);
-        shell.into_effects(|()| ()).len()
+        shell.into_effects(|dialog| dialog).len()
     };
     assert_eq!(tell(&mut plans, Message::Agent("db".into(), true)), 0);
     // The server cannot also be an agent.
@@ -239,9 +241,9 @@ fn a_rollout_takes_only_the_ticked_servers_and_keeps_them_once_checked() {
     let mut open: Vec<String> = (0..25).map(|at| format!("host{at:02}")).collect();
     let mut plans = Plans::default();
     let tell = |plans: &mut Plans, open: &[String], message| {
-        let mut shell: Shell<'static, ()> = Shell::new(open.to_vec(), Some("host00".into()), &[]);
+        let mut shell: Shell<'static, Dialog> = Shell::new(open.to_vec(), Some("host00".into()), &[]);
         let _ = plans.update(&mut shell, message);
-        shell.into_effects(|()| ()).len()
+        shell.into_effects(|dialog| dialog).len()
     };
     tell(&mut plans, &open, Message::Bundled(0));
     tell(&mut plans, &open, Message::AllServers(true));

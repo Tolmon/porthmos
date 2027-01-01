@@ -161,7 +161,7 @@ async fn an_old_node_is_drawn_with_its_banner_and_greyed_features_on_screen() {
 #[test]
 fn the_built_in_node_blueprint_is_shown_for_that_server_and_nothing_runs() {
     let mut plans = crate::features::plans::Plans::default();
-    let mut shell = shell();
+    let mut shell = Shell::new(vec!["db".into()], Some("db".into()), &[]);
     let _ = plans.open_built_in(&mut shell, "db".into(), BLUEPRINT);
     let chosen = plans.chosen.as_ref().expect("a plan on screen");
     assert_eq!((chosen.server(), chosen.parts[0].blueprint.name()), ("db", "node"));

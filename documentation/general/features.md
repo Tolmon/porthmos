@@ -348,10 +348,12 @@ not supported yet.
   write `/etc/porthmos/k3s-nodes` on every machine first. A cluster has one k3s
   server; managing an existing cluster is not covered.
 - **Manifest** — the Plans page also opens a local manifest repository (it needs
-  `git` and no server). It shows the plan of the last commit, and adds a route as
-  a commit of its own, so a clone of that commit shows the same plan. It refuses
-  to commit over uncommitted manifest changes, never pushes and runs no git
-  hooks. Nothing on a server changes.
+  `git` and no server). It shows the plan of the last commit, and adds or removes
+  a route as a commit of its own, so a clone of that commit shows the same plan.
+  The diff is shown before anything is committed. Removing an entry leaves
+  comment lines in place. It refuses to commit over uncommitted manifest changes
+  and never pushes or runs git hooks. Nothing on a server changes until the
+  commit is pushed and the plan approved there.
 - **SSH certificates** — the Certificates page makes your own certificate
   authority, kept encrypted on this computer, and issues certificates that
   expire after 8 hours (24 at most). "Trust on a server" sets up a Debian 13 or
