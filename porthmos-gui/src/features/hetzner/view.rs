@@ -42,6 +42,7 @@ pub fn refusal(refusal: &Refusal) -> String {
     match refusal {
         Refusal::BadToken => word("bad_token"),
         Refusal::Locked => word("locked"),
+        Refusal::Unsaved => word("unsaved"),
         Refusal::BadKey => word("bad_key"),
         Refusal::Unavailable => word("unavailable"),
         Refusal::StaleQuote => word("stale_quote"),

@@ -85,6 +85,11 @@ pub fn summary_text(record: &AuditRecord) -> String {
     let said = match action {
         "plan.approve" | "plan.apply" | "plan.revert" => values(summary, ["plan", "version", "blueprint"])
             .map(|[_, version, blueprint]| words("plan", &[("blueprint", blueprint), ("version", version)])),
+        "hetzner.create" => {
+            values(summary, ["name", "type", "location", "image", "request"]).map(|[name, kind, location, image, _]| {
+                words("server", &[("name", name), ("type", kind), ("location", location), ("image", image)])
+            })
+        }
         "ssh_ca.trust" => values(summary, ["account", "roles"])
             .map(|[account, roles]| words("trust", &[("account", account), ("roles", &roles.replace(',', ", "))])),
         "model_turn" => values(summary, ["provider", "model", "messages", "tools", "in", "out", "cached"])

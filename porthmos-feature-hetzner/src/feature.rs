@@ -5,7 +5,7 @@ use std::{
 };
 
 use porthmos_connections::secrets::Secrets;
-use porthmos_kernel::{Context, Envelope, Feature, FeatureId, Outbox, tasks::Scope};
+use porthmos_kernel::{AppTrail, Context, Envelope, Feature, FeatureId, Outbox, Step, tasks::Scope};
 use tokio::sync::Mutex;
 
 use crate::{
@@ -18,6 +18,7 @@ use crate::{
 
 const POLL: Duration = Duration::from_secs(2);
 const POLLS: u32 = 150;
+const ACTION: &str = "hetzner.create";
 
 pub struct HetznerFeature {
     engine: Arc<Engine>,
@@ -64,7 +65,7 @@ impl Engine {
             // A token that can't be opened can still be forgotten.
             Err(refusal) => (Some(true), Some(Err(refusal))),
         };
-        Setup { token, keys, catalog }
+        Setup { token, keys, catalog, pending: self.store.pending() }
     }
 
     async fn set_token(&self, token: Token) -> Setup {
@@ -91,33 +92,51 @@ impl Engine {
     }
 
     /// The server and the action that tells when it has started.
-    async fn create(&self, run: u64) -> Result<(Server, Option<u64>), Failure> {
+    async fn create(&self, run: u64, trail: &AppTrail) -> Result<(Server, Option<u64>), Failure> {
         let quote = self.quote.lock().await.take_if(|quote| quote.run == run);
         let order = quote.ok_or(Failure::Refused(Refusal::StaleQuote))?.order;
         let api = self.api().await.map_err(Failure::Refused)?;
         let line = keys::read(&order.key).map_err(Failure::Refused)?;
         let marker = marker().ok_or(Failure::Refused(Refusal::Unreadable))?;
-        let key_name = format!("porthmos-{marker}");
-        let key = api.ensure_key(&line, &key_name).await.map_err(Failure::Refused)?;
-        let identity = keys::identity(&order.key);
-        match api.create(&order, key, &marker).await {
-            Ok(created) => Ok((server(created.server, identity), Some(created.action.id))),
-            Err(api::Error::Refused(refusal)) => Err(Failure::Refused(refusal)),
-            Err(api::Error::Lost(_)) => {
-                let pending = Pending { name: order.name, marker, identity };
-                self.check(pending).await.map(|server| (server, None))
+        let summary = format!(
+            "name={} type={} location={} image={} request={marker}",
+            order.name, order.server_type, order.location, order.image
+        );
+        let pending = Pending { name: order.name.clone(), marker, identity: keys::identity(&order.key), summary };
+        trail(ACTION, Step::Requested, &pending.summary);
+        let refused = |refusal| {
+            trail(ACTION, Step::Failed, &pending.summary);
+            Failure::Refused(refusal)
+        };
+        let key = api.ensure_key(&line, &format!("porthmos-{}", pending.marker)).await.map_err(refused)?;
+        // Noted before it is sent, so closing Porthmos during the request does not forget it.
+        self.store.put_pending(&pending).map_err(refused)?;
+        match api.create(&order, key, &pending.marker).await {
+            Ok(created) => {
+                self.store.clear_pending();
+                trail(ACTION, Step::Done, &pending.summary);
+                Ok((server(created.server, pending.identity), Some(created.action.id)))
             }
+            Err(api::Error::Refused(refusal)) => {
+                self.store.clear_pending();
+                Err(refused(refusal))
+            }
+            Err(api::Error::Lost(_)) => self.check(pending, trail).await.map(|server| (server, None)),
         }
     }
 
     /// Looks for the server of a lost create. Finding none does not prove there is none, so it stays unknown.
-    async fn check(&self, pending: Pending) -> Result<Server, Failure> {
+    async fn check(&self, pending: Pending, trail: &AppTrail) -> Result<Server, Failure> {
         let found = match self.api().await {
             Ok(api) => api.marked(&pending.marker).await.ok().flatten(),
             Err(_) => None,
         };
         match found {
-            Some(found) => Ok(server(found, pending.identity)),
+            Some(found) => {
+                self.store.clear_pending();
+                trail(ACTION, Step::Done, &pending.summary);
+                Ok(server(found, pending.identity))
+            }
             None => Err(Failure::Unknown(pending)),
         }
     }
@@ -147,7 +166,7 @@ impl Engine {
         Err(last)
     }
 
-    pub(crate) async fn run(&self, command: HetznerCommand, send: impl Fn(Reply)) {
+    pub(crate) async fn run(&self, command: HetznerCommand, trail: AppTrail, send: impl Fn(Reply)) {
         match command {
             HetznerCommand::Open { .. } => send(Reply::Setup(self.setup().await)),
             HetznerCommand::SetToken { token, .. } => send(Reply::Setup(self.set_token(token).await)),
@@ -160,15 +179,16 @@ impl Engine {
                 }
                 send(Reply::Setup(setup));
             }
+            HetznerCommand::Dismiss { .. } => self.store.clear_pending(),
             HetznerCommand::Quote { run, order } => send(Reply::Quoted(self.quoted(run, order).await)),
-            HetznerCommand::Create { quote, .. } => match self.create(quote).await {
+            HetznerCommand::Create { quote, .. } => match self.create(quote, &trail).await {
                 Ok((created, action)) => {
                     send(Reply::Created(Ok(created.clone())));
                     send(Reply::Booted(self.boot(created, action).await));
                 }
                 Err(failure) => send(Reply::Created(Err(failure))),
             },
-            HetznerCommand::Check { pending, .. } => match self.check(pending).await {
+            HetznerCommand::Check { pending, .. } => match self.check(pending, &trail).await {
                 Ok(found) => {
                     send(Reply::Created(Ok(found.clone())));
                     send(Reply::Booted(self.boot(found, None).await));
@@ -214,12 +234,16 @@ impl Feature for HetznerFeature {
             | HetznerCommand::ForgetToken { run }
             | HetznerCommand::Quote { run, .. }
             | HetznerCommand::Create { run, .. }
+            | HetznerCommand::Dismiss { run }
             | HetznerCommand::Check { run, .. } => *run,
         };
         let engine = self.engine.clone();
         let outbox: Outbox = context.outbox();
+        let trail = context.app_trail();
         context.tasks().spawn("hetzner", Scope::Background, move |_| async move {
-            engine.run(command, |reply| outbox(Envelope::new(ID, HetznerCommand::Done(Answer { run, reply })))).await;
+            engine
+                .run(command, trail, |reply| outbox(Envelope::new(ID, HetznerCommand::Done(Answer { run, reply }))))
+                .await;
         });
     }
 }

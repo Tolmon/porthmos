@@ -70,6 +70,10 @@ pub enum HetznerCommand {
         run: u64,
         quote: u64,
     },
+    /// Stop remembering a create whose reply was lost.
+    Dismiss {
+        run: u64,
+    },
     /// Ask whether a create whose reply was lost made a server.
     Check {
         run: u64,
@@ -110,6 +114,8 @@ pub struct Setup {
     pub keys: Vec<PublicKey>,
     /// `None` without a token.
     pub catalog: Option<Result<Catalog, Refusal>>,
+    /// A create from earlier whose outcome is still unknown.
+    pub pending: Option<Pending>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,12 +181,14 @@ pub struct Server {
 }
 
 /// A create that may or may not have happened.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pending {
     pub name: String,
     /// The label the request put on the server, so it is told apart from any other of that name.
     pub marker: String,
     pub identity: Option<PathBuf>,
+    /// What the audit log says about the order.
+    pub summary: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +205,8 @@ pub enum Refusal {
     BadToken,
     /// The kept token can't be opened or written.
     Locked,
+    /// The create could not be noted on this computer, so it was not sent.
+    Unsaved,
     /// The public key file can't be read or is not a public key.
     BadKey,
     /// The order names something that can no longer be ordered.

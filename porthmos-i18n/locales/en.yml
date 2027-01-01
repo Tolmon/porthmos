@@ -1408,6 +1408,7 @@ gui:
     unavailable: "That choice can no longer be ordered. Press Refresh and choose again."
     stale_quote: "The price shown is no longer held. Review the order again."
     unreachable: "Hetzner could not be reached."
+    unsaved: "Porthmos could not write to this computer's disk, so nothing was sent to Hetzner."
     unreadable: "Hetzner's answer could not be read."
     api: "Hetzner said: %{why}"
   node:
@@ -1779,6 +1780,7 @@ gui:
       plan_approve: "Approve plan"
       plan_apply: "Run plan"
       plan_revert: "Undo plan"
+      hetzner_create: "Create Hetzner server"
       model_turn: "Message to model"
       result_review: "Result check"
       rotate: "New log file"
@@ -1786,6 +1788,7 @@ gui:
     summary:
       plan: "%{blueprint}, version %{version}"
       trust: "Account %{account}, roles %{roles}"
+      server: "%{name}: %{type} in %{location}, %{image}"
       turn: "%{provider} · %{model} · messages: %{messages} · tools: %{tools}"
       tokens: "tokens in: %{input}, out: %{output}, cached: %{cached}"
       review: "%{tool}, %{bytes} bytes"

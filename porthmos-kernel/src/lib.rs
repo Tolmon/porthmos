@@ -9,8 +9,8 @@ pub mod tasks;
 pub mod testing;
 
 pub use feature::{
-    Context, Envelope, Feature, FeatureId, Features, Forward, OpenSession, Outbox, Services, Session, SettingsSection,
-    Summary, Trail,
+    AppTrail, Context, Envelope, Feature, FeatureId, Features, Forward, OpenSession, Outbox, Services, Session,
+    SettingsSection, Step, Summary, Trail,
 };
 pub use message::Message;
 pub use report::{Notice, Reporter};

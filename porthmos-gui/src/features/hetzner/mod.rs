@@ -236,6 +236,11 @@ impl FeatureView for Hetzner {
             Reply::Setup(setup) if *run == self.setup_run => {
                 self.loading = false;
                 self.setup = Some(setup.clone());
+                if self.result.is_none()
+                    && let Some(pending) = &setup.pending
+                {
+                    self.result = Some(Outcome::Unknown { pending: pending.clone(), checking: false });
+                }
                 self.settle();
             }
             Reply::Quoted(quoted) if *run == self.quote_run => {
@@ -311,6 +316,10 @@ impl FeatureView for Hetzner {
             }
             Message::Done => {
                 if !self.busy() {
+                    if matches!(self.result, Some(Outcome::Unknown { .. })) {
+                        let run = self.next();
+                        self.send(shell, HetznerCommand::Dismiss { run });
+                    }
                     self.result = None;
                 }
             }

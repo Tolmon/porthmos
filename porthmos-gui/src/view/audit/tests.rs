@@ -64,6 +64,8 @@ fn ids_and_key_value_notes_are_shown_in_words_and_unknown_ones_are_kept() {
 
     let (name, summary) = said("plan.apply", "plan=17 version=2 blueprint=my own plan");
     assert_eq!((name.as_str(), summary.as_str()), ("Run plan", "my own plan, version 2"));
+    let made = said("hetzner.create", "name=web-1 type=cx23 location=fsn1 image=ubuntu-24.04 request=ab12").1;
+    assert_eq!(made, "web-1: cx23 in fsn1, ubuntu-24.04");
     let trust = said("ssh_ca.trust", "account=deploy roles=operator,admin").1;
     assert_eq!(trust, "Account deploy, roles operator, admin");
     assert_eq!(said("run_command", "run_command command: df -h").1, "df -h");
@@ -75,7 +77,15 @@ fn ids_and_key_value_notes_are_shown_in_words_and_unknown_ones_are_kept() {
 
 #[test]
 fn every_tool_the_agent_can_call_has_a_name() {
-    for id in ["run_command", "write_file", "get_service_status", "plan.revert", "ssh_ca.trust", "chain_break"] {
+    for id in [
+        "run_command",
+        "write_file",
+        "get_service_status",
+        "plan.revert",
+        "ssh_ca.trust",
+        "hetzner.create",
+        "chain_break",
+    ] {
         assert_ne!(action_name(id), id);
     }
 }

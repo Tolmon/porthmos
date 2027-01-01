@@ -63,6 +63,7 @@ fn setup() -> Setup {
                 architecture: "x86".into(),
             }],
         })),
+        pending: None,
     }
 }
 
@@ -148,7 +149,7 @@ fn a_taken_connection_name_gets_a_number() {
 #[test]
 fn a_lost_reply_offers_a_check_and_no_new_order() {
     let mut page = confirmed();
-    let pending = Pending { name: "web-1".into(), marker: "ab".into(), identity: None };
+    let pending = Pending { name: "web-1".into(), marker: "ab".into(), identity: None, summary: String::new() };
     answer(&mut page, 3, Reply::Created(Err(Failure::Unknown(pending))));
     assert!(update(&mut page, Message::Review).is_empty());
     let sent = update(&mut page, Message::Check);
@@ -207,11 +208,11 @@ async fn every_state_is_drawn_in_a_wide_and_a_small_window() {
     let form = filled();
     let mut empty = Hetzner::default();
     update(&mut empty, Message::Refresh);
-    answer(&mut empty, 1, Reply::Setup(Setup { token: None, keys: Vec::new(), catalog: None }));
+    answer(&mut empty, 1, Reply::Setup(Setup { token: None, keys: Vec::new(), catalog: None, pending: None }));
     let mut made = confirmed();
     answer(&mut made, 3, Reply::Created(Ok(server())));
     let mut lost = confirmed();
-    let pending = Pending { name: "web-1".into(), marker: "ab".into(), identity: None };
+    let pending = Pending { name: "web-1".into(), marker: "ab".into(), identity: None, summary: String::new() };
     answer(&mut lost, 3, Reply::Created(Err(Failure::Unknown(pending))));
     let order = form.order().unwrap();
     let palette = crate::theme::palette_for(&Default::default());
@@ -228,4 +229,17 @@ async fn every_state_is_drawn_in_a_wide_and_a_small_window() {
         )
         .await;
     }
+}
+
+#[test]
+fn an_unknown_create_from_an_earlier_run_is_shown_and_dismissed() {
+    let pending = Pending { name: "web-1".into(), marker: "ab".into(), identity: None, summary: String::new() };
+    let mut page = Hetzner::default();
+    update(&mut page, Message::Refresh);
+    answer(&mut page, 1, Reply::Setup(Setup { pending: Some(pending), ..setup() }));
+    assert!(matches!(page.result, Some(Outcome::Unknown { checking: false, .. })));
+
+    let sent = update(&mut page, Message::Done);
+    assert!(matches!(commands(&sent)[..], [HetznerCommand::Dismiss { .. }]));
+    assert!(page.result.is_none());
 }
