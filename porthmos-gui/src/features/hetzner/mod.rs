@@ -1,6 +1,6 @@
 //! The desktop half of the Hetzner Cloud page: keep a token, choose what to order, see its price, confirm, and get
 //! the new server as a connection. Nothing is created before the review dialog is accepted. The project's servers
-//! are listed read-only, and one that is not saved yet can be saved as a connection.
+//! are listed; one that is not saved yet can be saved as a connection, and one can be deleted by typing its name.
 
 use std::{net::Ipv4Addr, path::PathBuf};
 
@@ -9,8 +9,8 @@ use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::profiles::{ConnectionEntry, ProfileDraft};
 use porthmos_core::{Command, Envelope};
 use porthmos_feature_hetzner::{
-    Answer, Catalog, Failure, HetznerCommand, ID as HETZNER_ID, Order, Pending, PublicKey, Quote, Refusal, Reply,
-    Server, Setup, Token, valid_name,
+    Answer, Catalog, DeleteFailure, Deletion, Failure, HetznerCommand, ID as HETZNER_ID, Order, Pending, PendingDelete,
+    PublicKey, Quote, Refusal, Reply, Server, Setup, Token, valid_name,
 };
 use zeroize::Zeroizing;
 
@@ -67,11 +67,20 @@ pub enum Message {
     Save(u64),
     /// Show the plan that installs the Node on the new server.
     InstallNode,
+    /// Show what deleting the listed server with this id would destroy.
+    Delete(u64),
+    /// The server name typed in the delete dialog.
+    Confirm(String),
+    /// Ask again about a delete whose reply was lost.
+    CheckDelete,
+    /// Leave the result of the last delete.
+    DeleteDone,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Modal {
     Review(Box<Quote>),
+    Delete(Box<Deletion>),
     Forget,
 }
 
@@ -91,12 +100,28 @@ pub(crate) enum Outcome {
     Made { server: Server, saved_as: String, boot: Option<Result<(), Refusal>> },
 }
 
+/// What became of the last confirmed delete.
+pub(crate) enum Removal {
+    Deleting { id: u64, name: String },
+    Unknown { pending: PendingDelete, checking: bool },
+    Deleted { name: String },
+}
+
 #[derive(Default)]
 pub struct Hetzner {
     run: u64,
     setup_run: u64,
     quote_run: u64,
     create_run: u64,
+    plan_run: u64,
+    delete_run: u64,
+    /// The server whose delete dialog is being prepared.
+    pub(crate) planning: Option<u64>,
+    /// What is typed in the delete dialog.
+    pub(crate) confirm: String,
+    pub(crate) removal: Option<Removal>,
+    /// Why the server with this id was not deleted.
+    pub(crate) kept: Option<(u64, Refusal)>,
     /// `None` until the first answer.
     pub(crate) setup: Option<Setup>,
     pub(crate) loading: bool,
@@ -261,6 +286,19 @@ impl Hetzner {
         matches!(self.result, Some(Outcome::Creating | Outcome::Unknown { checking: true, .. }))
     }
 
+    /// A delete is on its way or has no answer; no other one may start.
+    pub(crate) fn deleting(&self) -> bool {
+        matches!(self.removal, Some(Removal::Deleting { .. } | Removal::Unknown { .. }))
+    }
+
+    fn deleted(&mut self, shell: &mut Shell<'_, Modal>, gone: PendingDelete) {
+        if matches!(&self.result, Some(Outcome::Made { server, .. }) if server.id == gone.id) {
+            self.result = None;
+        }
+        self.removal = Some(Removal::Deleted { name: gone.name });
+        self.load(shell, |run| HetznerCommand::Open { run });
+    }
+
     fn made(&mut self, shell: &mut Shell<'_, Modal>, server: Server) {
         let saved_as = free_name(&server.name, shell.entries);
         if !server.ipv4.is_empty() {
@@ -292,8 +330,37 @@ impl FeatureView for Hetzner {
                 {
                     self.result = Some(Outcome::Unknown { pending: pending.clone(), checking: false });
                 }
+                if !self.deleting()
+                    && let Some(pending) = &setup.pending_delete
+                {
+                    self.removal = Some(Removal::Unknown { pending: pending.clone(), checking: false });
+                }
                 self.settle();
             }
+            Reply::Planned(planned) if *run == self.plan_run => {
+                let id = self.planning.take();
+                match planned {
+                    Ok(deletion) => {
+                        self.confirm.clear();
+                        shell.modal(Modal::Delete(Box::new(deletion.clone())));
+                    }
+                    Err(refusal) => self.kept = id.map(|id| (id, refusal.clone())),
+                }
+            }
+            Reply::Deleted(deleted) if *run == self.delete_run => match deleted {
+                Ok(gone) => self.deleted(shell, gone.clone()),
+                Err(DeleteFailure::Unknown(pending)) => {
+                    self.removal = Some(Removal::Unknown { pending: pending.clone(), checking: false });
+                }
+                Err(DeleteFailure::Refused(refusal)) => {
+                    let id = match self.removal.take() {
+                        Some(Removal::Deleting { id, .. }) => Some(id),
+                        Some(Removal::Unknown { pending, .. }) => Some(pending.id),
+                        _ => None,
+                    };
+                    self.kept = id.map(|id| (id, refusal.clone()));
+                }
+            },
             Reply::Quoted(quoted) if *run == self.quote_run => {
                 self.quoting = false;
                 match quoted {
@@ -332,6 +399,7 @@ impl FeatureView for Hetzner {
         match message {
             Message::Refresh => {
                 self.refused = None;
+                self.kept = None;
                 self.saving.clear();
                 self.load(shell, |run| HetznerCommand::Open { run });
             }
@@ -384,6 +452,35 @@ impl FeatureView for Hetzner {
                     shell.plan(saved_as.clone(), super::node::BLUEPRINT);
                 }
             }
+            Message::Delete(id) => {
+                if self.planning.is_none() && !self.deleting() && !self.busy() {
+                    self.plan_run = self.next();
+                    self.planning = Some(id);
+                    self.kept = None;
+                    self.removal = None;
+                    let run = self.plan_run;
+                    self.send(shell, HetznerCommand::PlanDelete { run, id });
+                }
+            }
+            Message::Confirm(typed) => self.confirm = typed,
+            Message::CheckDelete => {
+                if let Some(Removal::Unknown { pending, checking: false }) = &self.removal {
+                    let pending = pending.clone();
+                    self.removal = Some(Removal::Unknown { pending, checking: true });
+                    self.delete_run = self.next();
+                    let run = self.delete_run;
+                    self.send(shell, HetznerCommand::CheckDelete { run });
+                }
+            }
+            Message::DeleteDone => match self.removal {
+                Some(Removal::Unknown { checking: false, .. }) => {
+                    self.removal = None;
+                    let run = self.next();
+                    self.send(shell, HetznerCommand::DismissDelete { run });
+                }
+                Some(Removal::Deleted { .. }) => self.removal = None,
+                _ => {}
+            },
         }
         self.settle();
         Task::none()
@@ -419,6 +516,9 @@ impl FeatureView for Hetzner {
 
     fn modal<'a>(&'a self, modal: &'a Modal, palette: &'a Palette) -> Option<ModalContent<'a, Message>> {
         let (title, body, accept) = match modal {
+            Modal::Delete(deletion) => {
+                (tr("Delete server"), view::deletion(self, deletion, palette), tr("Delete server"))
+            }
             Modal::Review(quote) => (tr("Create server"), view::review(self, quote, palette), tr("Create server")),
             Modal::Forget => (tr("Forget token"), view::forget(palette), tr("Forget")),
         };
@@ -435,13 +535,30 @@ impl FeatureView for Hetzner {
                 self.send(shell, HetznerCommand::Create { run, quote: quote.run });
             }
             Modal::Review(_) => {}
+            Modal::Delete(deletion) => {
+                if deletion.run == self.plan_run && self.confirm == deletion.name && !self.deleting() {
+                    self.delete_run = self.next();
+                    self.removal = Some(Removal::Deleting { id: deletion.id, name: deletion.name });
+                    let (run, plan) = (self.delete_run, deletion.run);
+                    let typed = std::mem::take(&mut self.confirm);
+                    self.send(shell, HetznerCommand::Delete { run, plan, typed });
+                }
+            }
             Modal::Forget => self.load(shell, |run| HetznerCommand::ForgetToken { run }),
         }
         Task::none()
     }
 
-    fn modal_enter(&self, _modal: &Modal) -> Enter {
-        Enter::Declines
+    fn modal_refuses(&mut self, modal: &mut Modal) -> bool {
+        matches!(modal, Modal::Delete(deletion) if self.confirm != deletion.name)
+    }
+
+    fn modal_enter(&self, modal: &Modal) -> Enter {
+        match modal {
+            // The name is being typed: Enter neither deletes nor throws the dialog away.
+            Modal::Delete(_) => Enter::Ignored,
+            Modal::Review(_) | Modal::Forget => Enter::Declines,
+        }
     }
 }
 

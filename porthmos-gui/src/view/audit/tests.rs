@@ -66,6 +66,7 @@ fn ids_and_key_value_notes_are_shown_in_words_and_unknown_ones_are_kept() {
     assert_eq!((name.as_str(), summary.as_str()), ("Run plan", "my own plan, version 2"));
     let made = said("hetzner.create", "name=web-1 type=cx23 location=fsn1 image=ubuntu-24.04 request=ab12").1;
     assert_eq!(made, "web-1: cx23 in fsn1, ubuntu-24.04");
+    assert_eq!(said("hetzner.delete", "server=7 name=web-1").1, "web-1 (server 7)");
     let trust = said("ssh_ca.trust", "account=deploy roles=operator,admin").1;
     assert_eq!(trust, "Account deploy, roles operator, admin");
     assert_eq!(said("run_command", "run_command command: df -h").1, "df -h");
@@ -85,6 +86,7 @@ fn every_tool_the_agent_can_call_has_a_name() {
         "plan.revert",
         "ssh_ca.trust",
         "hetzner.create",
+        "hetzner.delete",
         "chain_break",
     ] {
         assert_ne!(action_name(id), id);
