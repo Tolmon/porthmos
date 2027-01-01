@@ -281,8 +281,11 @@ not supported yet.
   never sent twice: when the reply is lost, the page looks for the server and,
   if it finds none, tells you to check the Hetzner Console. It remembers that
   create after a restart until you go back to the form. The audit log notes
-  each create before it is sent and its result, never the token. Porthmos does not
-  delete servers; do that in the Hetzner Console.
+  each create before it is sent and its result, never the token. The page also lists
+  the project's servers with their type, location, IPv4 address and status (the
+  first 500), and saves one that has no connection yet as an SFTP connection for
+  the user `root`. The list only reads: Porthmos does not delete or switch off
+  servers; do that in the Hetzner Console.
 - **Porthmos Node** — the Porthmos Node page asks the Node of a connected
   server what it can do, by running `porthmos-node bridge` over the SSH
   connection: no port is opened, and only silencing an alert changes anything. What the Node lacks is

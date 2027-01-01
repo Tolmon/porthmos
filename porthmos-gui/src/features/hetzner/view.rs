@@ -1,10 +1,10 @@
-//! The Hetzner Cloud page: the token, the order form, and what became of the last order.
+//! The Hetzner Cloud page: the token, the order form, what became of the last order, and the project's servers.
 //! Every name, description and message comes from the API and is shown as untrusted text.
 
 use iced::widget::{column, container, pick_list, row, scrollable, text_input};
 use iced::{Element, Length};
 use porthmos_core::i18n::{self, label as tr};
-use porthmos_feature_hetzner::{Price, Quote, Refusal, valid_name};
+use porthmos_feature_hetzner::{Price, Quote, Refusal, Server, ServerList, valid_name};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
 use super::{Hetzner, Message, Outcome, Typed};
@@ -262,6 +262,46 @@ fn result<'a>(page: &Hetzner, outcome: &Outcome, palette: &Palette) -> Element<'
     }
 }
 
+fn listed<'a>(page: &Hetzner, server: &Server, palette: &Palette) -> Element<'a, Message> {
+    let field = |value: &str| if value.is_empty() { "—".to_string() } else { fit(value, NAME_CELLS) };
+    let line = words(
+        "server_line",
+        &[
+            ("type", &field(&server.server_type)),
+            ("location", &field(&server.location)),
+            ("address", &field(&server.ipv4)),
+            ("status", &field(&server.status)),
+        ],
+    );
+    let mut card =
+        column![bold_label(field(&server.name), palette.fg_bright), wrapped_label(line, palette.fg)].spacing(XS);
+    if let Some(name) = page.saved_for(server) {
+        card = card.push(wrapped_label(words("saved_as", &[("name", &fit(name, NAME_CELLS))]), palette.fg_dim));
+    } else if super::address(server).is_some() {
+        let free = !page.saving.contains(&server.ipv4);
+        let press = free.then_some(Message::Save(server.id));
+        card = card.push(text_button(&tr("Save as connection"), press, Look::Normal, palette));
+    }
+    card.into()
+}
+
+fn servers<'a>(page: &Hetzner, list: &ServerList, palette: &Palette) -> Element<'a, Message> {
+    let mut all = column![bold_label(word("servers"), palette.fg_bright)].spacing(MD);
+    if list.servers.is_empty() {
+        all = all.push(wrapped_label(word("no_servers"), palette.fg_dim));
+    } else {
+        all = all.push(wrapped_label(word("save_hint"), palette.fg_dim));
+    }
+    for server in &list.servers {
+        all = all.push(listed(page, server, palette));
+    }
+    if list.more {
+        let shown = list.servers.len().to_string();
+        all = all.push(wrapped_label(words("more_servers", &[("count", &shown)]), palette.warn));
+    }
+    all.into()
+}
+
 pub fn body<'a>(state: &'a Hetzner, palette: &'a Palette) -> Element<'a, Message> {
     let mut page = column![].spacing(MD).max_width(FORM_WIDTH);
     if let Some(refused) = &state.refused {
@@ -287,6 +327,14 @@ pub fn body<'a>(state: &'a Hetzner, palette: &'a Palette) -> Element<'a, Message
                         page = page.push(wrapped_label(word("loading"), palette.fg_dim));
                     } else if state.result.is_none() {
                         page = page.push(order_form(state, palette));
+                    }
+                    match &setup.servers {
+                        Some(Ok(list)) if !state.loading => page = page.push(servers(state, list, palette)),
+                        // The same reason is not said twice.
+                        Some(Err(why)) if !matches!(&setup.catalog, Some(Err(said)) if said == why) => {
+                            page = page.push(wrapped_label(refusal(why), palette.err));
+                        }
+                        _ => {}
                     }
                     let forget = (!state.busy()).then_some(Message::ForgetToken);
                     page = page.push(text_button(&tr("Forget token…"), forget, Look::Normal, palette));

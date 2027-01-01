@@ -30,6 +30,8 @@ struct Cloud {
     seen: Vec<(String, String, String)>,
     keys: Vec<Value>,
     server: Option<Value>,
+    /// The server list never ends.
+    endless: bool,
 }
 
 fn server_json() -> Value {
@@ -93,6 +95,13 @@ fn answer(cloud: &mut Cloud, on_create: OnCreate, method: &str, path: &str, body
                 )
             }
         },
+        ("GET", "/servers") if cloud.endless => {
+            let page: u64 = path.split("page=").nth(1).unwrap().split('&').next().unwrap().parse().unwrap();
+            let mut listed = server_json();
+            listed["name"] = json!(format!("{TOKEN}-{page}"));
+            listed["public_net"] = json!({"ipv4": null});
+            (200, json!({"servers": [listed], "meta": {"pagination": {"next_page": page + 1}}}))
+        }
         ("GET", "/servers") => (200, json!({"servers": cloud.server.iter().collect::<Vec<_>>()})),
         ("GET", "/servers/7") => (200, json!({"server": server_json()})),
         ("GET", "/actions/11") => (200, json!({"action": {"id": 11, "status": "success", "error": null}})),
@@ -382,4 +391,20 @@ async fn a_dismissed_create_is_forgotten() {
     assert!(setup.engine.store.pending().is_some());
     replies(&setup.engine, HetznerCommand::Dismiss { run: 4 }).await;
     assert_eq!(setup.engine.store.pending(), None);
+}
+
+#[tokio::test]
+async fn the_server_list_only_reads_stops_after_its_last_page_and_never_carries_the_token() {
+    let setup = fixture(OnCreate::Created, keyring()).await;
+    setup.cloud.lock().unwrap().endless = true;
+    let got = replies(&setup.engine, HetznerCommand::SetToken { run: 1, token: Token::new(TOKEN).unwrap() }).await;
+    let [Reply::Setup(found)] = &got[..] else { panic!("{got:?}") };
+    let list = found.servers.as_ref().unwrap().as_ref().unwrap();
+    assert!(list.more);
+    assert_eq!(list.servers.len(), 10);
+    assert_eq!((list.servers[0].name.as_str(), list.servers[0].ipv4.as_str()), ("…-1", ""));
+    assert!(!format!("{got:?}").contains("SECRET"));
+    let cloud = setup.cloud.lock().unwrap();
+    assert!(cloud.seen.iter().all(|seen| seen.0 == "GET"), "{:?}", cloud.seen);
+    assert_eq!(cloud.seen.iter().filter(|seen| seen.1.starts_with("/servers?")).count(), 10);
 }

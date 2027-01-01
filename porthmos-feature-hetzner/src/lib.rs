@@ -1,4 +1,4 @@
-//! Hetzner Cloud, engine half: the API token kept sealed on this computer, what the project can order, and one
+//! Hetzner Cloud, engine half: the API token kept sealed on this computer, what the project can order and has, and one
 //! create request for exactly the order its owner was shown. A create is never sent twice. Nothing here deletes.
 //!
 //! Every name, description and message from the API is untrusted text.
@@ -114,8 +114,17 @@ pub struct Setup {
     pub keys: Vec<PublicKey>,
     /// `None` without a token.
     pub catalog: Option<Result<Catalog, Refusal>>,
+    /// The servers the project has now; `None` without a token.
+    pub servers: Option<Result<ServerList, Refusal>>,
     /// A create from earlier whose outcome is still unknown.
     pub pending: Option<Pending>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerList {
+    pub servers: Vec<Server>,
+    /// The project has more than are listed.
+    pub more: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

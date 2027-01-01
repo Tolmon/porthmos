@@ -30,6 +30,7 @@ impl App {
             self.push_notice(Severity::Warning, format!("{text} {}", i18n::text("missing.marked")));
         }
         self.manager.replace(entries);
+        self.features.hetzner.entries_changed(self.manager.entries());
         if let Some(name) = self.reveal.take() {
             self.manager.reveal(&name);
             self.remember_open_groups();

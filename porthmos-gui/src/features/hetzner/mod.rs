@@ -1,7 +1,8 @@
 //! The desktop half of the Hetzner Cloud page: keep a token, choose what to order, see its price, confirm, and get
-//! the new server as a connection. Nothing is created before the review dialog is accepted.
+//! the new server as a connection. Nothing is created before the review dialog is accepted. The project's servers
+//! are listed read-only, and one that is not saved yet can be saved as a connection.
 
-use std::path::PathBuf;
+use std::{net::Ipv4Addr, path::PathBuf};
 
 use iced::Task;
 use porthmos_core::i18n::{self, label as tr};
@@ -62,6 +63,8 @@ pub enum Message {
     Done,
     /// Go to the saved connections.
     Connections,
+    /// Save the listed server with this id as a connection.
+    Save(u64),
     /// Show the plan that installs the Node on the new server.
     InstallNode,
 }
@@ -105,6 +108,23 @@ pub struct Hetzner {
     pub(crate) refused: Option<Refusal>,
     pub(crate) open: Vec<String>,
     pub(crate) saved: Vec<String>,
+    /// The host and name of each saved connection.
+    pub(crate) hosts: Vec<(String, String)>,
+    /// Addresses sent to be saved that the saved connections do not show yet.
+    pub(crate) saving: Vec<String>,
+}
+
+/// The address of a listed server, if it is one a connection can be saved for.
+fn address(server: &Server) -> Option<&str> {
+    server.ipv4.parse::<Ipv4Addr>().is_ok().then_some(server.ipv4.as_str())
+}
+
+/// The server's name, or one made from its id when the name is not a plain host name.
+fn connection_name(server: &Server) -> String {
+    let plain = !server.name.is_empty()
+        && server.name.len() <= 253
+        && server.name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_');
+    if plain { server.name.clone() } else { format!("hetzner-{}", server.id) }
 }
 
 /// `name`, or `name-2`, `name-3`… when a connection already has it.
@@ -134,7 +154,38 @@ fn draft(name: &str, server: &Server) -> ProfileDraft {
 impl Hetzner {
     fn read(&mut self, shell: &Shell<'_, Modal>) {
         self.open = shell.open.clone();
-        self.saved = shell.entries.iter().map(|entry| entry.name.clone()).collect();
+        self.note(shell.entries);
+    }
+
+    fn note(&mut self, entries: &[ConnectionEntry]) {
+        self.saved = entries.iter().map(|entry| entry.name.clone()).collect();
+        self.hosts = entries.iter().map(|entry| (entry.host.clone(), entry.name.clone())).collect();
+    }
+
+    /// The saved connections changed, which is how a save is seen to have worked.
+    pub(crate) fn entries_changed(&mut self, entries: &[ConnectionEntry]) {
+        self.note(entries);
+        self.saving.clear();
+    }
+
+    /// The connection that already points at this server.
+    pub(crate) fn saved_for(&self, server: &Server) -> Option<&str> {
+        let address = address(server)?;
+        self.hosts.iter().find(|(host, _)| host == address).map(|(_, name)| name.as_str())
+    }
+
+    fn save(&mut self, shell: &mut Shell<'_, Modal>, id: u64) {
+        let list = self.setup.as_ref().and_then(|setup| setup.servers.as_ref()?.as_ref().ok());
+        let Some(server) = list.and_then(|list| list.servers.iter().find(|server| server.id == id)) else {
+            return;
+        };
+        let Some(address) = address(server) else { return };
+        if self.saved_for(server).is_some() || self.saving.iter().any(|sent| sent == address) {
+            return;
+        }
+        let draft = Box::new(draft(&free_name(&connection_name(server), shell.entries), server));
+        self.saving.push(address.to_string());
+        shell.send(Command::SaveProfile { original: None, draft });
     }
 
     fn send(&mut self, shell: &mut Shell<'_, Modal>, command: HetznerCommand) {
@@ -281,6 +332,7 @@ impl FeatureView for Hetzner {
         match message {
             Message::Refresh => {
                 self.refused = None;
+                self.saving.clear();
                 self.load(shell, |run| HetznerCommand::Open { run });
             }
             Message::Token(typed) => self.token = typed,
@@ -324,6 +376,7 @@ impl FeatureView for Hetzner {
                 }
             }
             Message::Connections => shell.show_connections(),
+            Message::Save(id) => self.save(shell, id),
             Message::InstallNode => {
                 if let Some(Outcome::Made { saved_as, .. }) = &self.result
                     && self.open.contains(saved_as)
