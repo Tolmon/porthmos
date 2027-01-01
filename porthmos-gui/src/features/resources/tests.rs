@@ -4,8 +4,8 @@ use iced::advanced::widget::Operation;
 use iced_runtime::user_interface::{Cache, UserInterface};
 use porthmos_core::{AuditStatus, Command, Envelope};
 use porthmos_feature_resources::{
-    AppEntry, Apps, Certificate, Container, Expiry, Inspected, InventoryRefusal, Listener, Listing, Owner, Reason,
-    Refusal, ResourcesCommand, Service, State, Worked, Workloads,
+    AppEntry, Apps, Certificate, Container, Expiry, Inspected, Inventory, InventoryRefusal, Listener, Listing, Owner,
+    Part, Reason, Refusal, ResourcesCommand, Service, State, Worked, Workloads,
 };
 
 use super::view::{self, owner};
@@ -174,16 +174,20 @@ fn a_search_reads_a_few_servers_at_a_time_and_keeps_every_failure() {
     assert_eq!((first.len(), search.servers.len()), (search::AT_ONCE, 6));
     assert!(search.start(&open).is_empty(), "not while one runs");
 
-    let next = search.answered(&Listing { run: first[0].0, result: Err(Refusal::NoAccess) });
+    // A server gives up its place only when both of its answers are in.
+    assert!(search.listed(&Listing { run: first[0].0, result: Err(Refusal::NoAccess) }).is_empty());
+    assert!(search.listed(&Listing { run: first[0].0, result: Err(Refusal::NoDocker) }).is_empty(), "twice");
+    let next = search.inspected(&ports(first[0].0, vec![]));
     assert_eq!(next.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>(), ["s4"]);
-    assert!(search.answered(&Listing { run: first[0].0, result: Err(Refusal::NoDocker) }).is_empty());
-    assert_eq!(search.servers[0].1, search::Answer::Done(Err(Refusal::NoAccess)));
+    assert_eq!(search.servers[0].containers, Some(Err(Refusal::NoAccess)));
+    assert!(search.servers[0].done() && search.servers[0].failed());
 
     // Closing does not free the places of requests the engine still works on.
     search.close();
     search.query = "web".into();
     assert_eq!(search.start(&open).len(), 0);
-    assert_eq!(search.answered(&containers(first[1].0, &[])).len(), 1);
+    assert!(search.listed(&containers(first[1].0, &[])).is_empty());
+    assert_eq!(search.inspected(&ports(first[1].0, vec![])).len(), 1);
 
     let Listing { result: Ok(found), .. } = containers(0, &["my-WEB", "db"]) else { unreachable!() };
     assert_eq!(search.matches(&found).iter().map(|one| one.name.as_str()).collect::<Vec<_>>(), ["my-WEB"]);
@@ -191,18 +195,43 @@ fn a_search_reads_a_few_servers_at_a_time_and_keeps_every_failure() {
     assert_eq!(search.matches(&found).len(), 2, "the image counts too");
 }
 
+fn listener(port: u16, program: Option<&str>) -> Listener {
+    Listener { port, udp: false, address: "0.0.0.0".into(), program: program.map(str::to_string) }
+}
+
+fn ports(run: u64, items: Vec<Listener>) -> Inspected {
+    let certificates = Part { state: State::Checked, items: vec![] };
+    let ports = Part { state: State::Checked, items };
+    Inspected { run, result: Ok(Inventory { ports, certificates }) }
+}
+
 #[test]
-fn a_search_asks_for_lists_only_and_leaves_the_page_listing_alone() {
+fn ports_are_found_by_exact_number_or_program_name() {
+    let all = [listener(22, Some("SSHd")), listener(2222, None), listener(80, Some("nginx"))];
+    let mut search = search::Search::default();
+    let mut found = |text: &str| {
+        search.query = text.into();
+        let numbers: Vec<u16> = search.listeners(&all).iter().map(|one| one.port).collect();
+        (numbers, search.hidden_programs(&all))
+    };
+    assert_eq!(found(" 22 "), (vec![22], false));
+    assert_eq!(found("sshD"), (vec![22], true));
+    assert_eq!(found("redis"), (vec![], true));
+}
+
+#[test]
+fn a_search_asks_for_the_two_lists_only_and_leaves_the_page_alone() {
     let mut resources = Resources::default();
     assert_eq!(sent(&mut resources, Message::Refresh), [(1, "web".to_string())]);
     sent(&mut resources, Message::Query("$(reboot)".into()));
     let asked = sent(&mut resources, Message::Search);
     assert_eq!(asked.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>(), ["web", "db"]);
-    answer(&mut resources, asked[0].0);
-    assert!(resources.current().is_none(), "a search answer is not the page's");
-    answer(&mut resources, 1);
-    assert!(resources.current().is_some() && resources.search.running());
-    answer(&mut resources, asked[1].0);
+    for (run, _) in &asked {
+        answer(&mut resources, *run);
+        assert!(resources.search.running(), "the ports are still on the way");
+        let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, ports(*run, vec![])));
+    }
+    assert!(resources.current().is_none() && resources.inspected().is_none(), "search answers are not the page's");
     assert!(!resources.search.running());
 }
 
@@ -248,8 +277,13 @@ async fn the_search_results_fit_a_small_window() {
     let listing = containers(asked[0].0, &[&long, "web\u{202e}\nforged"]);
     let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, listing));
     answer(&mut resources, asked[1].0);
+    let listeners = vec![listener(80, Some(&long)), listener(81, None)];
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, ports(asked[0].0, listeners)));
+    let failed = Inspected { run: asked[1].0, result: Err(InventoryRefusal::Unreadable) };
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, failed));
 
-    let wanted = [view::progress(&resources.search), "db".to_string(), "Close search".to_string()];
+    let unread = "\u{25b2} Ports and certificates could not be read. Try again.".to_string();
+    let wanted = [view::progress(&resources.search), "db".into(), "tcp 80".into(), unread, "Close search".into()];
     drawn(&resources, &wanted).await;
 }
 
