@@ -1,22 +1,26 @@
 //! Resources, engine half: list what is on a server and compare it with a manifest. Read only: it asks Docker
-//! ([`list`]) and reads ports and certificates the way the security score does, and no command here takes a name
-//! from the server or from the manifest.
+//! ([`list`]), systemd ([`services`]) and the server's Porthmos Node for its apps, and reads ports and certificates
+//! the way the security score does. No command here takes a name from the manifest, and the only server names
+//! passed on are unit files, which stay in the server's own shell.
 
 mod drift;
 mod feature;
 mod list;
 mod owner;
+mod services;
 
 use porthmos_kernel::FeatureId;
 
 pub use drift::{Difference, compare};
 pub use feature::ResourcesFeature;
 pub use list::{Container, MAX_CONTAINERS, Refusal};
-pub use owner::certificate_owner;
+pub use owner::{app_owner, certificate_owner};
+pub use porthmos_feature_node::{App, AppEntry, Apps};
 pub use porthmos_feature_score::{
     Certificate, Expiry, Inventory, Listener, Part, Reason, Refusal as InventoryRefusal, State,
 };
 pub use porthmos_manifest::{Manifest, ManifestId, Owner, load};
+pub use services::{MAX_SERVICES, Service, ServiceRefusal};
 
 pub const ID: FeatureId = FeatureId("resources");
 
@@ -30,6 +34,25 @@ pub enum ResourcesCommand {
     Inspect { run: u64, connection: String },
     /// The end of that (sent by the feature to itself).
     Inspected(Box<Inspected>),
+    /// Read the services and the Node's apps of a connection; `run` as for `List`.
+    Workloads { run: u64, connection: String },
+    /// The end of that (sent by the feature to itself).
+    Worked(Box<Worked>),
+}
+
+/// The answer to [`ResourcesCommand::Workloads`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Worked {
+    pub run: u64,
+    /// `None` when the server is not connected.
+    pub found: Option<Workloads>,
+}
+
+/// What runs on a server besides containers. The two are read apart, so one may fail alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Workloads {
+    pub services: Result<Vec<Service>, ServiceRefusal>,
+    pub apps: Apps,
 }
 
 /// The answer to [`ResourcesCommand::Inspect`].
