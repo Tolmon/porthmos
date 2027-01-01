@@ -25,7 +25,7 @@ pub enum Event {
     Notice { severity: Severity, message: Message },
     Ports { state: PortsState },
     Connectivity { outcome: CheckOutcome },
-    Services { state: ServicesState },
+    Services { state: ServicesState, node: bool },
     ServiceStatus { unit: String, text: String },
     Monitor { state: MonitorState },
     ProcessEnded,
@@ -76,7 +76,7 @@ impl Services for World {
         self.send_event(match event.take::<Output>().expect("an output of the feature") {
             Output::Ports { state, .. } => Event::Ports { state },
             Output::Connectivity { outcome, .. } => Event::Connectivity { outcome },
-            Output::Services { state, .. } => Event::Services { state },
+            Output::Services { state, node, .. } => Event::Services { state, node },
             Output::ServiceStatus { unit, text, .. } => Event::ServiceStatus { unit, text },
             Output::Monitor { state, .. } => Event::Monitor { state },
             Output::ProcessEnded { .. } => Event::ProcessEnded,

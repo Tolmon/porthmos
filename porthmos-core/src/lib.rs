@@ -309,6 +309,7 @@ pub struct CoreBuilder {
     local_home: Option<PathBuf>,
     secrets: Option<secrets::Secrets>,
     features: Vec<Box<dyn porthmos_kernel::Feature>>,
+    node_services: Option<porthmos_server_tools::NodeServices>,
     #[cfg(feature = "update")]
     updater: Option<Arc<dyn update::Updater>>,
     #[cfg(feature = "update")]
@@ -321,6 +322,12 @@ impl CoreBuilder {
     /// Plugs a feature into the engine. Features are asked in the order they were added.
     pub fn feature(mut self, feature: Box<dyn porthmos_kernel::Feature>) -> Self {
         self.features.push(feature);
+        self
+    }
+
+    /// How to ask a server's Node for its services; without it they are read over the shell only.
+    pub fn node_services(mut self, node_services: porthmos_server_tools::NodeServices) -> Self {
+        self.node_services = Some(node_services);
         self
     }
 
@@ -405,6 +412,7 @@ impl CoreBuilder {
             transfers: self.settings.transfers,
             bookmarks,
             features: self.features,
+            node_services: self.node_services,
             snippets,
             secrets: self.secrets.unwrap_or_else(secrets::Secrets::native),
             redaction: self.settings.redaction,

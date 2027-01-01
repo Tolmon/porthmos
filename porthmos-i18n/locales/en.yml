@@ -2143,6 +2143,8 @@ gui:
     no_journal: "The journal needs systemd, which this server doesn't run"
     loading: "Reading the server's services…"
     nothing: "Nothing to show"
+    source_node: "From the Node"
+    source_ssh: "Over SSH"
     updating_failed: "Updating failed"
     reading_status: "Reading the status…"
     retry_first: "Updating failed, retry first"

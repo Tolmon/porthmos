@@ -18,7 +18,7 @@ fn connect(harness: &mut Harness, session: u64, name: &str) {
 
 fn shown_in(harness: &mut Harness, state: Option<ServicesEvent>) {
     if let Some(state) = state {
-        harness.feed(Event::Services { session: 3, state });
+        harness.feed(Event::Services { session: 3, state, node: false });
     }
     let _ = view(&harness.app);
 }

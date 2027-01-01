@@ -16,6 +16,8 @@ mod testing;
 use std::{
     collections::{HashMap, HashSet},
     fmt,
+    future::Future,
+    pin::Pin,
     sync::{Arc, Mutex},
 };
 
@@ -27,6 +29,7 @@ use porthmos_monitor::{
     ResourceRef, ResourceVerb, ServiceVerb, ServicesSnapshot, Signal as ProcessSignal, Snapshot as HealthSnapshot,
 };
 use porthmos_vfs::FileSystem;
+use tokio::time::Instant;
 
 use crate::fetch::Fetches;
 
@@ -39,6 +42,10 @@ pub type Listing = Arc<Mutex<HashMap<SessionId, (Vec<Container>, Privilege)>>>;
 
 /// The open container sessions of one session, by name: the capability the engine offers for it.
 pub struct ContainerChildren(pub Vec<(String, SessionId)>);
+
+/// Asks the Node of a server for its services, as the listing `parse_services` reads under the token given. `None`:
+/// no Node answers with a whole and recent list.
+pub type NodeServices = fn(Arc<dyn Exec>, String) -> Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 
 /// A container's files, for the engine to open as a session.
 #[derive(Clone)]
@@ -133,6 +140,8 @@ pub enum Output {
     Services {
         session: SessionId,
         state: ServicesState,
+        /// The server's Node gave this list, not a command on the server.
+        node: bool,
     },
     ServiceStatus {
         session: SessionId,
@@ -205,6 +214,8 @@ enum TaskEvent {
         session: SessionId,
         generation: u64,
         update: services::ServicesUpdate,
+        /// Whether the Node's list was used; `None` when it was not asked.
+        node: Option<bool>,
     },
     ServiceActed {
         session: SessionId,
@@ -303,6 +314,11 @@ pub struct ServerTools {
     ports_run: Fetches<()>,
     check_run: Fetches<()>,
     services_run: Fetches<ServicesSnapshot>,
+    node_services: Option<NodeServices>,
+    /// Sessions whose Node did not answer: not asked again until the list is reopened.
+    without_node: HashSet<SessionId>,
+    /// When a service was last changed from here; the Node's reading may be from before.
+    services_changed: HashMap<SessionId, Instant>,
     monitor_run: monitor::MonitorRun,
     containers_run: Fetches<ContainersSnapshot>,
     listing: Listing,
@@ -320,6 +336,11 @@ impl ServerTools {
         Self { listing, ..Self::default() }
     }
 
+    pub fn with_node_services(mut self, node_services: Option<NodeServices>) -> Self {
+        self.node_services = node_services;
+        self
+    }
+
     fn request(&mut self, context: &Context<'_>, request: Request) {
         match request {
             Request::StartPorts { session } => self.start_ports(context, session),
@@ -328,7 +349,7 @@ impl ServerTools {
             Request::CheckConnectivity { session, check } => self.check_connectivity(context, session, check),
             Request::StartServices { session } => self.start_services(context, session),
             Request::RefreshServices { session } => self.refresh_services(context, session),
-            Request::StopServices { session } => self.services_run.stop(session),
+            Request::StopServices { session } => self.stop_services(session),
             Request::ServiceAction { session, unit, verb } => self.service_action(context, session, &unit, verb),
             Request::ServiceStatus { session, unit } => self.service_status(context, session, &unit),
             Request::StartMonitor { session } => self.start_monitor(context, session),
@@ -372,8 +393,8 @@ impl ServerTools {
             TaskEvent::Connectivity { session, generation, check, outcome } => {
                 self.connectivity_checked(context, session, generation, check, outcome)
             }
-            TaskEvent::Services { session, generation, update } => {
-                self.services_update(context, session, generation, update)
+            TaskEvent::Services { session, generation, update, node } => {
+                self.services_update(context, session, generation, update, node)
             }
             TaskEvent::ServiceActed { session, severity, message } => {
                 context.report(severity, message);
@@ -435,7 +456,7 @@ impl Feature for ServerTools {
 
     /// Nothing that finishes from now on starts another fetch or is shown; a finished change is still reported.
     fn shutdown(&mut self, _context: &Context<'_>) {
-        *self = Self::new(self.listing.clone());
+        *self = Self::new(self.listing.clone()).with_node_services(self.node_services);
     }
 
     fn session_closed(&mut self, context: &Context<'_>, session: SessionId) -> usize {
@@ -445,13 +466,13 @@ impl Feature for ServerTools {
         self.lose_logs_of(context, session);
         self.ports_run.stop(session);
         self.check_run.stop(session);
-        self.services_run.stop(session);
+        self.stop_services(session);
         0
     }
 
     fn session_lost(&mut self, context: &Context<'_>, session: SessionId) {
         self.ports_run.stop(session);
-        self.services_run.stop(session);
+        self.stop_services(session);
         self.stop_monitor(session);
         self.stop_containers(session);
         self.lose_logs_of(context, session);

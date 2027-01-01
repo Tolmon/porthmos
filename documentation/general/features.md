@@ -204,7 +204,9 @@ not supported yet.
   journal to follow, with OpenRC enable and disable apply to the `default`
   runlevel, and with runit a service's state can be unknown unless you are
   root. Porthmos uses `sudo` without a password when it is not root; `doas` is
-  not supported.
+  not supported. Where a Porthmos Node answers, the list is the one it last read,
+  a few seconds old, while status and changes still go over SSH; otherwise
+  the server is asked over SSH. The page says which of the two it shows.
 - **Ports** — listening ports grouped as open to the network or this machine
   only, with the usual use of each port number, plus open connections and
   network interfaces. Select a port to check it, open a tunnel to it or copy its

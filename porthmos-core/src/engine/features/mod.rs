@@ -40,7 +40,7 @@ fn server_tools_event(output: server_tools::Output) -> Event {
     match output {
         Output::Ports { session, state } => Event::Ports { session, state },
         Output::Connectivity { session, check, outcome } => Event::Connectivity { session, check, outcome },
-        Output::Services { session, state } => Event::Services { session, state },
+        Output::Services { session, state, node } => Event::Services { session, state, node },
         Output::ServiceStatus { session, unit, text } => Event::ServiceStatus { session, unit, text },
         Output::Monitor { session, state } => Event::Monitor { session, state },
         Output::ProcessEnded { session, pid } => Event::ProcessEnded { session, pid },

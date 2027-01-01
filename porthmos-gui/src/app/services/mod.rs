@@ -42,8 +42,8 @@ impl App {
         }
     }
 
-    pub(in crate::app) fn services_arrived(&mut self, session: SessionId, state: ServicesEvent) {
-        self.services.apply(session, state);
+    pub(in crate::app) fn services_arrived(&mut self, session: SessionId, state: ServicesEvent, node: bool) {
+        self.services.apply(session, state, node);
     }
 
     pub(in crate::app) fn service_status_arrived(&mut self, session: SessionId, unit: &str, text: String) {

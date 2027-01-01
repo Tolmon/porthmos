@@ -1,5 +1,7 @@
 use porthmos_protocol::testing::{Recorded, exec_error};
 use std::{
+    future::Future,
+    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -14,7 +16,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use porthmos_kernel::{Message, SessionId, Severity};
 
-use super::ServicesUpdate;
+use super::{NODE_SETTLES, ServicesUpdate};
 use crate::feature::{
     Request as Command, ServicesState, TaskEvent as Internal,
     testing::{Event, TestEngine, test_engine},
@@ -423,7 +425,8 @@ async fn stop_and_disconnect_discard_a_late_result() {
     let two = t.add_exec_session("other", other_slow.clone());
     start(&mut t, one);
     start(&mut t, two);
-    let stale = Internal::Services { session: one, generation: 0, update: ServicesUpdate::Failed("late".into()) };
+    let stale =
+        Internal::Services { session: one, generation: 0, update: ServicesUpdate::Failed("late".into()), node: None };
 
     t.engine.handle_command(Command::StopServices { session: one });
     t.engine.disconnect(two);
@@ -432,6 +435,7 @@ async fn stop_and_disconnect_discard_a_late_result() {
         session: two,
         generation: 1,
         update: ServicesUpdate::Unavailable(Message::new("late")),
+        node: None,
     });
     let seen = quiet(&mut t, Duration::from_secs(30)).await;
 
@@ -848,4 +852,109 @@ async fn an_action_that_ends_during_shutdown_is_still_reported_and_fetches_nothi
     assert_eq!(severity, Severity::Info);
     assert_eq!(services_events(&seen), 0);
     assert_eq!(fake.listings.load(Ordering::SeqCst), 1);
+}
+
+/// A server whose Node, when `node` is set, lists one service; the shell lists the usual four.
+#[derive(Default)]
+struct Noded {
+    node: bool,
+    asked: AtomicUsize,
+    listed: AtomicUsize,
+    stalled: bool,
+}
+
+#[async_trait]
+impl Exec for Noded {
+    async fn run_with_input(
+        &self, command: &porthmos_exec::Command, input: &[u8],
+    ) -> Result<CommandOutput, porthmos_exec::ExecError> {
+        if *command == porthmos_exec::Command::new("ask-node") {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            if self.stalled {
+                std::future::pending::<()>().await;
+            }
+            return exit(if self.node { 0 } else { 127 }, "", "");
+        }
+        let input = String::from_utf8_lossy(input);
+        if !is_listing(&input) {
+            return success(String::new());
+        }
+        self.listed.fetch_add(1, Ordering::SeqCst);
+        success(listing(&input, 1000))
+    }
+}
+
+fn ask_node(exec: Arc<dyn Exec>, t: String) -> Pin<Box<dyn Future<Output = Option<String>> + Send>> {
+    Box::pin(async move {
+        let output = exec.run(&porthmos_exec::Command::new("ask-node")).await.ok()?;
+        (output.status == Some(0)).then(|| {
+            format!(
+                "@@{t}:os\nLinux\n@@{t}:uid\n0\n@@{t}:systemd\nyes\n@@{t}:units\n\
+                 node.service loaded active running From the Node\n@@{t}:files\n@@{t}:end\n"
+            )
+        })
+    })
+}
+
+fn noded(server: Noded) -> (TestEngine, SessionId, Arc<Noded>) {
+    let mut t = test_engine();
+    t.engine.node_services = Some(ask_node);
+    let server = Arc::new(server);
+    let session = connect(&mut t, server.clone());
+    (t, session, server)
+}
+
+/// The names listed, and whether the Node gave them.
+async fn listed_by(t: &mut TestEngine) -> (Vec<String>, bool) {
+    loop {
+        let internal = timeout(Duration::from_secs(300), t.internal.recv()).await.expect("progress").unwrap();
+        t.engine.handle_internal(internal);
+        for event in t.drain() {
+            if let Event::Services { state: ServicesState::Snapshot(snapshot), node } = event {
+                return (snapshot.units.into_iter().map(|unit| unit.name).collect(), node);
+            }
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_node_that_answers_gives_the_list() {
+    let (mut t, session, server) = noded(Noded { node: true, ..Noded::default() });
+
+    start(&mut t, session);
+
+    assert_eq!(listed_by(&mut t).await, (vec!["node.service".to_string()], true));
+    assert_eq!(server.listed.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_node_the_shell_is_asked_and_the_node_not_again_until_reopened() {
+    for server in [Noded::default(), Noded { stalled: true, ..Noded::default() }] {
+        let (mut t, session, server) = noded(server);
+
+        start(&mut t, session);
+        assert!(!listed_by(&mut t).await.1);
+        refresh(&mut t, session);
+        assert!(!listed_by(&mut t).await.1);
+        assert_eq!((server.asked.load(Ordering::SeqCst), server.listed.load(Ordering::SeqCst)), (1, 2));
+
+        t.engine.handle_command(Command::StopServices { session });
+        start(&mut t, session);
+        listed_by(&mut t).await;
+        assert_eq!(server.asked.load(Ordering::SeqCst), 2);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_change_the_shell_is_asked_until_the_node_has_read_it() {
+    let (mut t, session, _) = noded(Noded { node: true, ..Noded::default() });
+    start(&mut t, session);
+    listed_by(&mut t).await;
+
+    act(&mut t, session, "node.service", ServiceVerb::Restart);
+    assert!(!listed_by(&mut t).await.1);
+
+    sleep(NODE_SETTLES).await;
+    refresh(&mut t, session);
+    assert!(listed_by(&mut t).await.1);
 }
