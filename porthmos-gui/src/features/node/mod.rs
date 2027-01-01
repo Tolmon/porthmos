@@ -1,4 +1,5 @@
-//! The desktop half of the Node page: what the server's Node can do, and the plan that installs or updates it.
+//! The desktop half of the Node page: what the server's Node can do and deploys, and the plan that installs or updates
+//! it.
 //! The one change made from here is silencing a check; a plan is read and approved on the Plans page.
 
 use std::collections::BTreeMap;
@@ -7,8 +8,8 @@ use iced::Task;
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{Command, Envelope};
 use porthmos_feature_node::{
-    Answered, CheckState, Checked, Checks, History, Hushed, ID as NODE_ID, Length, Node, NodeCommand, Part, Range,
-    Recalled, Silence,
+    Answered, Apps, CheckState, Checked, Checks, History, Hushed, ID as NODE_ID, Length, Listed, Node, NodeCommand,
+    Part, Range, Recalled, Silence,
 };
 
 use super::{FeatureAction, FeatureId, FeatureView, Page, RailEntry, RailGroup, Shell};
@@ -16,6 +17,7 @@ use crate::icons::Icon;
 use crate::theme::Palette;
 
 pub mod alerts;
+pub mod apps;
 pub mod history;
 pub mod view;
 
@@ -47,6 +49,7 @@ pub enum Tab {
     Overview,
     History,
     Alerts,
+    Apps,
 }
 
 /// What became of silencing one group on one server.
@@ -76,6 +79,10 @@ pub struct NodePage {
     /// Asked for the server and range on screen; `history` is `None` while the answer is on the way.
     recalled: bool,
     history: Option<Recalled>,
+    apps_run: u64,
+    /// Asked for the server on screen; `apps` is `None` while the answer is on the way.
+    listing: bool,
+    apps: Option<Listed>,
     checks_run: u64,
     /// The servers the latest `checks` question went to.
     checks_asked: Vec<String>,
@@ -176,6 +183,27 @@ impl NodePage {
         self.history_run += 1;
         self.recalled = false;
         self.history = None;
+        self.apps_run += 1;
+        self.listing = false;
+        self.apps = None;
+    }
+
+    /// Asks for the apps when they are on screen and the server's Node answers.
+    fn list(&mut self, shell: &mut Shell<'_, ()>) {
+        let ready = matches!(self.current(), Some(Some(Node::Ready { .. })));
+        let Some(connection) = self.connection.clone().filter(|_| ready && self.tab == Tab::Apps) else {
+            return;
+        };
+        self.apps_run += 1;
+        self.listing = true;
+        self.apps = None;
+        let command = NodeCommand::Apps { run: self.apps_run, connection };
+        shell.send(Command::Feature(Envelope::new(NODE_ID, command)));
+    }
+
+    /// `None` while on the way, `Some(None)`: not connected.
+    pub(crate) fn apps(&self) -> Option<Option<&Apps>> {
+        self.apps.as_ref().map(|listed| listed.apps.as_ref())
     }
 
     /// Asks for the history when it is on screen and the server's Node records one.
@@ -187,7 +215,8 @@ impl NodePage {
         let Some(connection) = self.connection.clone().filter(|_| records && self.tab == Tab::History) else {
             return;
         };
-        self.forget();
+        self.history_run += 1;
+        self.history = None;
         self.recalled = true;
         let command = NodeCommand::History { run: self.history_run, connection, range: self.range };
         shell.send(Command::Feature(Envelope::new(NODE_ID, command)));
@@ -221,6 +250,12 @@ impl FeatureView for NodePage {
         {
             self.answer = Some(answered.clone());
             self.recall(shell);
+            self.list(shell);
+        }
+        if let Some(listed) = event.payload::<Listed>()
+            && listed.run == self.apps_run
+        {
+            self.apps = Some(listed.clone());
         }
         if let Some(recalled) = event.payload::<Recalled>()
             && recalled.run == self.history_run
@@ -267,13 +302,17 @@ impl FeatureView for NodePage {
                     }
                 } else if self.current().is_none() && !self.waiting() {
                     self.ask(shell);
+                } else if tab == Tab::Apps && !self.listing {
+                    self.list(shell);
                 } else if !self.recalled {
                     self.recall(shell);
                 }
             }
             Message::Range(range) => {
                 self.range = range;
-                self.forget();
+                self.history_run += 1;
+                self.recalled = false;
+                self.history = None;
                 self.recall(shell);
             }
             Message::Container(name) => self.container = Some(name),

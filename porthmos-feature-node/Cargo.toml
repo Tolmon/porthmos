@@ -13,6 +13,7 @@ porthmos-api.workspace = true
 porthmos-exec.workspace = true
 porthmos-kernel.workspace = true
 porthmos-ops.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

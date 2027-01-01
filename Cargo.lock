@@ -4816,6 +4816,7 @@ dependencies = [
  "porthmos-exec",
  "porthmos-kernel",
  "porthmos-ops",
+ "serde",
  "serde_json",
  "tokio",
 ]

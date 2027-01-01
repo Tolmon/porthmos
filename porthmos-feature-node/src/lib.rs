@@ -2,6 +2,7 @@
 //! virtual machines. It asks through `porthmos-node bridge` on the SSH connection that is already open, so no port is
 //! opened; the one change it can make is silencing a check. Everything that comes back is untrusted.
 
+mod apps;
 mod checks;
 mod feature;
 mod history;
@@ -10,6 +11,7 @@ mod silence;
 
 use porthmos_kernel::FeatureId;
 
+pub use apps::{App, AppChange, AppEntry, AppPort, AppProject, AppSpec, Apps, apps};
 pub use checks::{Checks, checks};
 pub use feature::NodeFeature;
 pub use history::{Figures, History, Point, Range, Usage, history};
@@ -30,6 +32,10 @@ pub enum NodeCommand {
     History { run: u64, connection: String, range: Range },
     /// The end of that question (sent by the feature to itself).
     Recalled(Recalled),
+    /// Ask for the apps the Node of a connection deploys.
+    Apps { run: u64, connection: String },
+    /// The end of that question (sent by the feature to itself).
+    Listed(Listed),
     /// Ask how the checks of a connection stand.
     Checks { run: u64, connection: String },
     /// The end of that question (sent by the feature to itself).
@@ -54,6 +60,14 @@ pub struct Recalled {
     pub run: u64,
     /// `None` when the server is not connected.
     pub history: Option<History>,
+}
+
+/// The answer to [`NodeCommand::Apps`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub run: u64,
+    /// `None` when the server is not connected.
+    pub apps: Option<Apps>,
 }
 
 /// The answer to [`NodeCommand::Checks`].
