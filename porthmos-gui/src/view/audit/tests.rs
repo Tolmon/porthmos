@@ -81,6 +81,7 @@ fn every_tool_the_agent_can_call_has_a_name() {
         "run_command",
         "write_file",
         "get_service_status",
+        "plan.health",
         "plan.revert",
         "ssh_ca.trust",
         "hetzner.create",

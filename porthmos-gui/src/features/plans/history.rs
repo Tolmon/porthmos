@@ -46,7 +46,8 @@ fn result(record: &AuditRecord) -> Outcome {
     let ok = record.outcome == AuditOutcome::Ok;
     match record.action.as_str() {
         "plan.apply" if ok => Outcome::Done,
-        "plan.apply" => Outcome::Failed,
+        // A health entry is written only for a server that did not pass.
+        "plan.apply" | "plan.health" => Outcome::Failed,
         "plan.revert" if ok => Outcome::Undone,
         "plan.revert" => Outcome::UndoFailed,
         _ => Outcome::Unknown,

@@ -527,7 +527,10 @@ fn headline<'a>(chosen: &Chosen, palette: &Palette) -> Element<'a, Message> {
             let values: Vec<(&str, &str)> = values.iter().map(|(key, value)| (*key, value.as_str())).collect();
             column![label(words("progress", &values), palette.fg), bar].spacing(XS).into()
         }
-        Phase::Done => wrapped_label(format!("\u{2713} {}", word("all_done")), palette.ok).into(),
+        Phase::Done => {
+            let key = if chosen.rollout.is_some() { "all_healthy" } else { "all_done" };
+            wrapped_label(format!("\u{2713} {}", word(key)), palette.ok).into()
+        }
         Phase::Paused => match chosen.rollout {
             Some(size) => rollout::paused(chosen, state, size, palette),
             None => line("planned"),

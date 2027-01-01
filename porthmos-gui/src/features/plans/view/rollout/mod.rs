@@ -110,7 +110,9 @@ pub fn form<'a>(plans: &'a Plans, chosen: &'a Chosen, palette: &Palette) -> Elem
 /// The blueprint's commands, once for all servers: open while they wait for approval.
 fn blueprint<'a>(chosen: &'a Chosen, palette: &Palette) -> Element<'a, Message> {
     let planned = chosen.state.as_ref().is_some_and(|state| state.phase == Phase::Planned);
-    let mut list = column![bold_label(word("every_server"), palette.fg_bright).width(Length::Fill)].spacing(SM);
+    let mut list =
+        column![bold_label(word("every_server"), palette.fg_bright).wrapping(text::Wrapping::Word).width(Length::Fill)]
+            .spacing(SM);
     for (at, step) in chosen.parts[0].blueprint.steps().iter().enumerate() {
         let shown = planned || chosen.open.contains(&at);
         let runs_as = if step.root { word("root") } else { word("user") };

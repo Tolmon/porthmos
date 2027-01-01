@@ -581,6 +581,7 @@ async fn a_newly_failed_unit_stops_the_later_waves_and_a_retry_does_not_forget_i
     assert_eq!(state.problem.as_ref().unwrap().code, crate::UNHEALTHY);
     assert_eq!(state.unhealthy, [(13, Unhealthy::Units(vec!["app.service".into()]))]);
     assert_eq!((fleet.got("do-one"), fleet.got("undo-one")), (20, 0));
+    assert_eq!(fleet.audited("plan.health", false), 1);
 
     let state = fleet.apply().await;
     assert_eq!((state.phase, state.ran), (Phase::Failed, 20), "the unit failed since before the first run");
@@ -613,6 +614,7 @@ async fn units_that_had_failed_before_do_not_stop_a_rollout() {
     let state = fleet.apply().await;
     assert_eq!((state.phase, state.ran), (Phase::Done, HOSTS), "{:?}", state.unhealthy);
     assert_eq!(*old.lock().unwrap(), 2, "once before the change and once after");
+    assert_eq!(fleet.got("verify-two"), (HOSTS - 1) * 2, "every other host, the last wave too, is verified twice");
 }
 
 #[tokio::test]
@@ -669,4 +671,23 @@ async fn stopping_a_paused_rollout_ends_it_without_another_command() {
     assert!(state.problem.unwrap().stopped() && state.can_undo);
     fleet.run.send(PlanCommand::Continue { run: 1 });
     assert_eq!(fleet.log.lock().unwrap().len(), before);
+}
+
+#[tokio::test]
+async fn the_last_wave_is_checked_too_and_a_healthy_rollout_writes_no_health_entry() {
+    let mut fleet = Fleet::new(None);
+    fleet.check().await;
+    let state = fleet.apply().await;
+    assert_eq!((state.phase, state.ran), (Phase::Done, HOSTS));
+    assert_eq!((fleet.got(crate::FAILED_UNITS), fleet.audited("plan.health", false)), (HOSTS * 2, 0));
+
+    let mut fleet = Fleet::new(None);
+    fleet.sicken("host95", crate::FAILED_UNITS, 0, "app.service loaded failed failed App\n");
+    fleet.check().await;
+    let state = fleet.apply().await;
+    assert_eq!((state.phase, state.ran), (Phase::Failed, HOSTS));
+    assert_eq!(state.problem.as_ref().unwrap().code, crate::UNHEALTHY);
+    assert_eq!(state.unhealthy, [(95, Unhealthy::Units(vec!["app.service".into()]))]);
+    assert_eq!(fleet.audited("plan.health", false), 1);
+    assert!(state.can_apply && state.can_undo);
 }
