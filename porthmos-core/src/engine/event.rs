@@ -451,6 +451,8 @@ pub enum Event {
     Services {
         session: SessionId,
         state: ServicesState,
+        /// The server's Node gave this list.
+        node: bool,
     },
     Log {
         id: LogId,

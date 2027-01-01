@@ -57,6 +57,7 @@ fn engine_with(secrets: Secrets) -> TestEngine {
         transfers: TransferSettings::default(),
         bookmarks: Bookmarks::default(),
         features: Vec::new(),
+        node_services: None,
         snippets: crate::config::snippets::Snippets::default(),
         secrets,
         redaction: crate::config::RedactionSettings::default(),

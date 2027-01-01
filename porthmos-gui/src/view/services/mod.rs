@@ -15,8 +15,8 @@ use super::text_fit::{fit, full_text_hint};
 use super::{bold_label, hairline_down, label, wrapped_label};
 use crate::app::{App, Message};
 use crate::services_view::{
-    Group, ServicesState, active_text, boot_text, counts, grouped, init_script, shown_units, state_color, state_text,
-    status_blocked, verb_blocked,
+    Group, ServicesState, active_text, boot_text, counts, grouped, init_script, shown_units, source_text, state_color,
+    state_text, status_blocked, verb_blocked,
 };
 use crate::shortcuts::Action;
 use crate::theme::Palette;
@@ -364,6 +364,7 @@ fn filters<'a>(state: &ServicesState, snapshot: &ServicesSnapshot, palette: &Pal
             .size(porthmos_ui::text::BODY)
             .font(SANS)
             .width(Length::Fill),
+        label(source_text(state.from_node), palette.fg_dim),
     ]
     .spacing(SM)
     .align_y(Alignment::Center);

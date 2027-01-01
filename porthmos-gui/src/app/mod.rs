@@ -1367,7 +1367,7 @@ impl App {
                 self.containers.docker.details_arrived(session, kind, &reference, details)
             }
             Event::Connectivity { session, check, outcome } => self.ports.checks.arrived(session, check, outcome),
-            Event::Services { session, state } => self.services_arrived(session, state),
+            Event::Services { session, state, node } => self.services_arrived(session, state, node),
             Event::Containers { session, state } => self.containers_arrived(session, state),
             Event::ContainerDetails { session, container, details } => {
                 self.container_details_arrived(session, container, details)

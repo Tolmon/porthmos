@@ -7,6 +7,7 @@ mod checks;
 mod feature;
 mod history;
 mod probe;
+mod services;
 mod silence;
 
 use porthmos_kernel::FeatureId;
@@ -18,6 +19,7 @@ pub use history::{Figures, History, Point, Range, Usage, history};
 pub use porthmos_api::checks::{Check, Report, State as CheckState};
 pub use porthmos_api::discovery::Virtualization;
 pub use probe::{Host, Node, Part, probe};
+pub use services::services;
 pub use silence::{Failure, Length, Silence, silence};
 
 pub const ID: FeatureId = FeatureId("node");

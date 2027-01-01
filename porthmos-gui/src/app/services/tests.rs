@@ -52,7 +52,7 @@ fn watching(harness: &mut Harness, uid: u32) {
     harness.press(Message::HealthSectionChosen(HealthSection::Services));
     let mut snapshot = snapshot();
     snapshot.uid = uid;
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot)) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot)), node: false });
     harness.sent();
 }
 
@@ -168,11 +168,11 @@ fn events_update_the_state_for_the_shown_session_only() {
     harness.press(Message::HealthSessionChosen("alpha".into()));
     harness.press(Message::HealthSectionChosen(HealthSection::Services));
 
-    harness.feed(Event::Services { session: 4, state: ServicesEvent::Snapshot(Box::new(snapshot())) });
+    harness.feed(Event::Services { session: 4, state: ServicesEvent::Snapshot(Box::new(snapshot())), node: false });
     assert!(harness.app.services().state.is_none());
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())), node: false });
     assert!(harness.app.services().snapshot().is_some());
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("late".into()) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("late".into()), node: false });
     assert!(harness.app.services().failing() && harness.app.services().snapshot().is_some());
 }
 
@@ -185,7 +185,7 @@ fn a_late_event_after_switching_connection_is_not_shown_on_the_new_one() {
     harness.press(Message::HealthSectionChosen(HealthSection::Services));
     harness.press(Message::HealthSessionChosen("beta".into()));
 
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())), node: false });
 
     assert!(harness.app.services().state.is_none());
 }
@@ -197,7 +197,7 @@ fn an_event_after_the_tab_was_hidden_is_not_kept() {
     harness.press(Message::HealthSectionChosen(HealthSection::Services));
     harness.press(Message::RailChosen(Rail::Files));
 
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())), node: false });
 
     assert!(harness.app.services().state.is_none());
 }
@@ -220,7 +220,7 @@ fn refresh_sends_exactly_one_refresh_command() {
 fn retry_sends_one_refresh_and_keeps_the_dimmed_list() {
     let mut harness = Harness::new();
     watching(&mut harness, 1000);
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()), node: false });
     harness.sent();
 
     harness.press(Message::ServicesRetry);
@@ -251,7 +251,7 @@ fn the_filters_are_kept_across_events_and_tab_switches() {
     harness.press(Message::ServicesFilterChanged("ssh".into()));
     harness.press(Message::ServicesStatusFilterChanged(StatusFilter::Running));
 
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())), node: false });
     harness.press(Message::TransfersViewSelected);
     harness.press(Message::HealthSectionChosen(HealthSection::Services));
 
@@ -389,7 +389,7 @@ fn a_verb_during_a_failure_or_without_a_session_opens_nothing() {
     let mut harness = Harness::new();
     watching(&mut harness, 1000);
     harness.press(Message::ServiceSelected("nginx.service".into()));
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()), node: false });
 
     harness.press(Message::ServiceActionRequested(ServiceVerb::Start));
 
@@ -495,9 +495,9 @@ fn the_timer_slows_down_while_failing() {
     connect(&mut harness, 3, "alpha");
     harness.press(Message::HealthSectionChosen(HealthSection::Services));
 
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()), node: false });
     assert_eq!(harness.app.services_tick_interval(), Some(Duration::from_secs(30)));
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())), node: false });
     assert_eq!(harness.app.services_tick_interval(), Some(Duration::from_secs(10)));
 }
 
@@ -519,12 +519,12 @@ fn the_reading_note_does_not_stick_when_the_status_never_arrives() {
     harness.press(Message::ServiceStatusRequested);
     assert!(harness.app.services().status_text.is_some());
 
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()), node: false });
     assert!(harness.app.services().status_text.is_none());
 
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Snapshot(Box::new(snapshot())), node: false });
     harness.press(Message::ServiceStatusRequested);
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Unavailable("no systemd".into()) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Unavailable("no systemd".into()), node: false });
     assert!(harness.app.services().status_text.is_none());
 }
 
@@ -561,7 +561,7 @@ fn a_verb_or_status_during_a_failure_still_opens_nothing_and_sends_nothing() {
     let mut harness = Harness::new();
     watching(&mut harness, 1000);
     harness.press(Message::ServiceSelected("nginx.service".into()));
-    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()) });
+    harness.feed(Event::Services { session: 3, state: ServicesEvent::Failing("down".into()), node: false });
     harness.sent();
 
     harness.press(Message::ServiceStatusRequested);

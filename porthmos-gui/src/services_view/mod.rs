@@ -124,6 +124,8 @@ pub struct ServicesState {
     pub selected: Option<String>,
     pub status_text: Option<(String, String)>,
     status_pending: bool,
+    /// The list on screen came from the server's Node.
+    pub from_node: bool,
     kept: Option<Box<ServicesSnapshot>>,
 }
 
@@ -138,6 +140,7 @@ impl Default for ServicesState {
             selected: None,
             status_text: None,
             status_pending: false,
+            from_node: false,
             kept: None,
         }
     }
@@ -158,9 +161,13 @@ impl ServicesState {
         self.status_pending = false;
     }
 
-    pub fn apply(&mut self, session: SessionId, state: ServicesEvent) {
+    pub fn apply(&mut self, session: SessionId, state: ServicesEvent, node: bool) {
         if self.session != Some(session) {
             return;
+        }
+        // A failure keeps the old list on screen, and so its source.
+        if matches!(state, ServicesEvent::Snapshot(_)) {
+            self.from_node = node;
         }
         if let Some(ServicesEvent::Snapshot(snapshot)) = self.state.take() {
             self.kept = Some(snapshot);
@@ -209,6 +216,10 @@ impl ServicesState {
             self.status_pending = false;
         }
     }
+}
+
+pub fn source_text(from_node: bool) -> String {
+    i18n::text(if from_node { "gui.services.source_node" } else { "gui.services.source_ssh" })
 }
 
 pub fn shown_units<'a>(state: &ServicesState, snapshot: &'a ServicesSnapshot) -> Vec<&'a Unit> {

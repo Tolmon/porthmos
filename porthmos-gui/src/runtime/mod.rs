@@ -132,6 +132,7 @@ pub fn start(env: Environment, paths: Paths) -> Result<Started> {
     let hetzner = porthmos_feature_hetzner::HetznerFeature::new(&paths.state_dir, secrets.clone(), ssh_dir);
     let (core, receiver) = Core::builder()
         .secrets(secrets)
+        .node_services(porthmos_feature_node::services)
         .feature(Box::new(clusters))
         .feature(Box::new(hetzner))
         .feature(Box::new(authority))

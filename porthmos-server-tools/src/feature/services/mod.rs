@@ -7,9 +7,10 @@ use porthmos_monitor::{
 };
 use porthmos_protocol::exec_failure;
 use std::sync::Arc;
-use tokio::time::timeout;
+use std::time::Duration;
+use tokio::time::{Instant, timeout};
 
-use super::{Output, ServerTools, ServicesState, TaskEvent, emit, is_open, runner, send};
+use super::{NodeServices, Output, ServerTools, ServicesState, TaskEvent, emit, is_open, runner, send};
 use crate::{
     fetch::{FAILURES_BEFORE_NOTICE, first_line, run_change},
     i18n,
@@ -17,6 +18,10 @@ use crate::{
 
 const STATUS_LIMIT: usize = 16 * 1024;
 const SHOWN_NAME_LIMIT: usize = 100;
+/// How long the Node may take before the server is asked itself.
+const NODE_TIMEOUT: Duration = Duration::from_secs(5);
+/// After a change the server itself is asked for this long, until the Node has read it again.
+const NODE_SETTLES: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]
 pub(super) enum ServicesUpdate {
@@ -46,14 +51,33 @@ fn judge(ran: Result<Result<CommandOutput, ExecError>, tokio::time::error::Elaps
     }
 }
 
-async fn fetch(runner: Arc<dyn Exec>, session: SessionId, generation: u64, outbox: Outbox) {
+async fn from_node(node_services: NodeServices, runner: Arc<dyn Exec>) -> Option<ServicesUpdate> {
+    let token = Token::new();
+    let listing = timeout(NODE_TIMEOUT, node_services(runner, token.as_str().to_string())).await.ok()??;
+    match parse_services(listing.as_bytes(), &token) {
+        ParsedServices::Linux(snapshot) if !snapshot.units.is_empty() => Some(ServicesUpdate::Snapshot(snapshot)),
+        _ => None,
+    }
+}
+
+async fn fetch(
+    runner: Arc<dyn Exec>, node_services: Option<NodeServices>, session: SessionId, generation: u64, outbox: Outbox,
+) {
+    let mut node = None;
+    if let Some(node_services) = node_services {
+        let update = from_node(node_services, runner.clone()).await;
+        node = Some(update.is_some());
+        if let Some(update) = update {
+            return send(&outbox, TaskEvent::Services { session, generation, update, node });
+        }
+    }
     let token = Token::new();
     let ran = timeout(
         POLL_TIMEOUT,
         runner.run_with_input(&Command::shell(SHELL_COMMAND), services_command(&token).as_bytes()),
     )
     .await;
-    send(&outbox, TaskEvent::Services { session, generation, update: judge(ran, &token) });
+    send(&outbox, TaskEvent::Services { session, generation, update: judge(ran, &token), node });
 }
 
 fn clean_status(bytes: &[u8]) -> String {
@@ -106,11 +130,17 @@ impl ServerTools {
         }
     }
 
+    pub(super) fn stop_services(&mut self, session: SessionId) {
+        self.services_run.stop(session);
+        self.without_node.remove(&session);
+        self.services_changed.remove(&session);
+    }
+
     fn replay_services_unavailable(&mut self, context: &Context<'_>, session: SessionId) -> bool {
         let unavailable = self.services_run.slot(session).and_then(|slot| slot.unavailable.clone());
         let replayed = unavailable.is_some();
         if let Some(message) = unavailable {
-            emit(context, Output::Services { session, state: ServicesState::Unavailable(message) });
+            emit(context, Output::Services { session, state: ServicesState::Unavailable(message), node: false });
         }
         replayed
     }
@@ -125,24 +155,28 @@ impl ServerTools {
         }
         let Some(runner) = runner else {
             let message = Message::new(i18n::text("services.unavailable_no_runner"));
-            emit(context, Output::Services { session, state: ServicesState::Unavailable(message) });
+            emit(context, Output::Services { session, state: ServicesState::Unavailable(message), node: false });
             return;
         };
         let Some(generation) = self.services_run.begin(session) else {
             return;
         };
         let outbox = context.outbox();
-        context
-            .tasks()
-            .spawn("services-fetch", Scope::Session(session), move |_| fetch(runner, session, generation, outbox));
+        let settled = self.services_changed.get(&session).is_none_or(|changed| changed.elapsed() >= NODE_SETTLES);
+        let node_services = self.node_services.filter(|_| settled && !self.without_node.contains(&session));
+        context.tasks().spawn("services-fetch", Scope::Session(session), move |_| {
+            fetch(runner, node_services, session, generation, outbox)
+        });
     }
 
     pub(super) fn services_update(
         &mut self, context: &Context<'_>, session: SessionId, generation: u64, update: ServicesUpdate,
+        node: Option<bool>,
     ) {
         let Some(slot) = self.services_run.finish(session, generation) else {
             return;
         };
+        let from_node = node == Some(true);
         let (state, notice) = match update {
             ServicesUpdate::Snapshot(snapshot) => {
                 slot.failures = 0;
@@ -166,14 +200,21 @@ impl ServerTools {
         if let Some(message) = notice {
             context.report(Severity::Warning, message);
         }
-        emit(context, Output::Services { session, state });
+        if node == Some(false) {
+            self.without_node.insert(session);
+        }
+        emit(context, Output::Services { session, state, node: from_node });
         if refetch {
             self.fetch_services(context, session);
         }
     }
 
     pub(super) fn service_changed(&mut self, context: &Context<'_>, session: SessionId) {
-        if self.services_run.has(session) && !self.services_run.queue_refetch(session) {
+        if !self.services_run.has(session) {
+            return;
+        }
+        self.services_changed.insert(session, Instant::now());
+        if !self.services_run.queue_refetch(session) {
             self.fetch_services(context, session);
         }
     }

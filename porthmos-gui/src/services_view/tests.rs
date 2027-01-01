@@ -56,9 +56,9 @@ fn events_for_another_session_are_ignored() {
     let mut state = ServicesState::default();
     state.begin(3);
 
-    state.apply(4, snapshot_event());
+    state.apply(4, snapshot_event(), false);
     assert!(state.state.is_none());
-    state.apply(3, snapshot_event());
+    state.apply(3, snapshot_event(), false);
     assert!(state.snapshot().is_some());
 }
 
@@ -66,13 +66,13 @@ fn events_for_another_session_are_ignored() {
 fn a_failure_keeps_the_last_list_and_a_recovery_or_unavailable_drops_it() {
     let mut state = ServicesState::default();
     state.begin(3);
-    state.apply(3, snapshot_event());
+    state.apply(3, snapshot_event(), false);
 
-    state.apply(3, ServicesEvent::Failing("down".into()));
+    state.apply(3, ServicesEvent::Failing("down".into()), false);
     assert!(state.failing() && state.snapshot().is_some());
-    state.apply(3, ServicesEvent::Failing("still down".into()));
+    state.apply(3, ServicesEvent::Failing("still down".into()), false);
     assert!(state.failing() && state.snapshot().is_some());
-    state.apply(3, ServicesEvent::Unavailable("no systemd".into()));
+    state.apply(3, ServicesEvent::Unavailable("no systemd".into()), false);
     assert!(!state.failing() && state.snapshot().is_none());
 }
 
@@ -81,7 +81,7 @@ fn a_failure_without_a_list_has_nothing_to_keep() {
     let mut state = ServicesState::default();
     state.begin(3);
 
-    state.apply(3, ServicesEvent::Failing("down".into()));
+    state.apply(3, ServicesEvent::Failing("down".into()), false);
 
     assert!(state.failing() && state.snapshot().is_none());
 }
@@ -90,13 +90,13 @@ fn a_failure_without_a_list_has_nothing_to_keep() {
 fn beginning_or_clearing_forgets_the_list_the_selection_and_the_status() {
     let mut state = ServicesState::default();
     state.begin(3);
-    state.apply(3, snapshot_event());
+    state.apply(3, snapshot_event(), false);
     state.select("nginx.service".into());
     state.status_arrived(3, "nginx.service", "text".into());
 
     state.begin(4);
     assert!(state.state.is_none() && state.selected.is_none() && state.status_text.is_none());
-    state.apply(4, snapshot_event());
+    state.apply(4, snapshot_event(), false);
     state.select("nginx.service".into());
     state.clear();
     assert!(state.session.is_none() && state.snapshot().is_none() && state.selected.is_none());
@@ -120,13 +120,13 @@ fn selecting_the_same_unit_again_deselects_it_and_a_change_drops_the_old_status(
 fn a_unit_that_left_the_list_is_deselected() {
     let mut state = ServicesState::default();
     state.begin(3);
-    state.apply(3, snapshot_event());
+    state.apply(3, snapshot_event(), false);
     state.select("nginx.service".into());
     state.status_arrived(3, "nginx.service", "text".into());
     let mut smaller = snapshot();
     smaller.units.retain(|unit| unit.name != "nginx.service");
 
-    state.apply(3, ServicesEvent::Snapshot(Box::new(smaller)));
+    state.apply(3, ServicesEvent::Snapshot(Box::new(smaller)), false);
 
     assert!(state.selected.is_none() && state.status_text.is_none());
 }
@@ -135,10 +135,10 @@ fn a_unit_that_left_the_list_is_deselected() {
 fn the_selection_survives_a_failure() {
     let mut state = ServicesState::default();
     state.begin(3);
-    state.apply(3, snapshot_event());
+    state.apply(3, snapshot_event(), false);
     state.select("nginx.service".into());
 
-    state.apply(3, ServicesEvent::Failing("down".into()));
+    state.apply(3, ServicesEvent::Failing("down".into()), false);
 
     assert_eq!(state.selected.as_deref(), Some("nginx.service"));
 }
@@ -464,7 +464,7 @@ fn every_new_text_exists_in_both_languages() {
 fn pending_state() -> ServicesState {
     let mut state = ServicesState::default();
     state.begin(3);
-    state.apply(3, snapshot_event());
+    state.apply(3, snapshot_event(), false);
     state.select("nginx.service".into());
     state.status_requested("nginx.service");
     assert!(state.status_text.is_some());
@@ -475,7 +475,7 @@ fn pending_state() -> ServicesState {
 fn the_reading_note_is_dropped_when_a_failure_arrives() {
     let mut state = pending_state();
 
-    state.apply(3, ServicesEvent::Failing("down".into()));
+    state.apply(3, ServicesEvent::Failing("down".into()), false);
 
     assert!(state.status_text.is_none());
 }
@@ -484,7 +484,7 @@ fn the_reading_note_is_dropped_when_a_failure_arrives() {
 fn the_reading_note_is_dropped_when_the_services_become_unavailable() {
     let mut state = pending_state();
 
-    state.apply(3, ServicesEvent::Unavailable("no systemd".into()));
+    state.apply(3, ServicesEvent::Unavailable("no systemd".into()), false);
 
     assert!(state.status_text.is_none());
 }
@@ -493,7 +493,7 @@ fn the_reading_note_is_dropped_when_the_services_become_unavailable() {
 fn the_reading_note_survives_a_fresh_snapshot() {
     let mut state = pending_state();
 
-    state.apply(3, snapshot_event());
+    state.apply(3, snapshot_event(), false);
 
     assert!(state.status_text.is_some());
     state.status_arrived(3, "nginx.service", "late text".into());
@@ -518,7 +518,7 @@ fn the_reading_note_is_dropped_when_the_selection_changes_and_does_not_come_back
     state.select("cron.service".into());
     assert!(state.status_text.is_none());
     state.select("nginx.service".into());
-    state.apply(3, ServicesEvent::Failing("down".into()));
+    state.apply(3, ServicesEvent::Failing("down".into()), false);
     assert!(state.status_text.is_none());
 }
 
@@ -527,7 +527,7 @@ fn a_status_that_arrived_stays_through_a_failure() {
     let mut state = pending_state();
     state.status_arrived(3, "nginx.service", "active".into());
 
-    state.apply(3, ServicesEvent::Failing("down".into()));
+    state.apply(3, ServicesEvent::Failing("down".into()), false);
 
     assert_eq!(state.status_text.map(|(_, text)| text), Some("active".to_string()));
 }
@@ -536,7 +536,7 @@ fn a_status_that_arrived_stays_through_a_failure() {
 fn while_updating_has_failed_every_verb_and_status_is_blocked_with_one_reason() {
     let mut state = ServicesState::default();
     state.begin(3);
-    state.apply(3, snapshot_event());
+    state.apply(3, snapshot_event(), false);
     state.select("nginx.service".into());
     let snapshot = snapshot();
     for verb in ALL_VERBS.into_iter().filter(|verb| *verb != ServiceVerb::Start) {
@@ -544,7 +544,7 @@ fn while_updating_has_failed_every_verb_and_status_is_blocked_with_one_reason() 
     }
     assert_eq!(status_blocked(&state, &snapshot), None);
 
-    state.apply(3, ServicesEvent::Failing("down".into()));
+    state.apply(3, ServicesEvent::Failing("down".into()), false);
 
     let reason = i18n::text("gui.services.retry_first");
     assert_eq!(reason, "Updating failed, retry first");
@@ -558,7 +558,7 @@ fn while_updating_has_failed_every_verb_and_status_is_blocked_with_one_reason() 
 fn without_a_failure_the_blocking_reason_is_the_unit_specific_one() {
     let mut state = ServicesState::default();
     state.begin(3);
-    state.apply(3, snapshot_event());
+    state.apply(3, snapshot_event(), false);
     state.select("masked.service".into());
     let snapshot = snapshot();
 
@@ -578,4 +578,16 @@ fn a_service_without_a_suffix_is_usable_on_a_non_systemd_host() {
 
     assert!(status_allowed(&snapshot, name));
     assert_eq!(action_state(&snapshot, name, ServiceVerb::Restart), ActionState::Allowed);
+}
+
+#[test]
+fn the_source_follows_the_list_on_screen() {
+    let mut state = ServicesState::default();
+    state.begin(3);
+    state.apply(3, ServicesEvent::Snapshot(Box::new(snapshot())), true);
+    assert!(state.from_node);
+    state.apply(3, ServicesEvent::Failing("down".into()), false);
+    assert!(state.from_node, "the list kept on screen is the Node's");
+    state.apply(3, ServicesEvent::Snapshot(Box::new(snapshot())), false);
+    assert!(!state.from_node);
 }
