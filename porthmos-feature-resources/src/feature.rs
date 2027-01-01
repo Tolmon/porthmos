@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use porthmos_exec::Exec;
+use porthmos_feature_node::apps;
 use porthmos_feature_score::{Refusal as InventoryRefusal, inventory};
 use porthmos_kernel::{Context, Envelope, Feature, FeatureId, tasks::Scope};
 
-use crate::{ID, Inspected, Listing, Refusal, ResourcesCommand, list::list};
+use crate::{ID, Inspected, Listing, Refusal, ResourcesCommand, Worked, Workloads, list::list, services::services};
 
 /// Keeps nothing between requests and writes nothing, on either end.
 #[derive(Default)]
@@ -48,6 +49,18 @@ impl Feature for ResourcesFeature {
                 });
             }
             ResourcesCommand::Inspected(inspected) => context.emit(ID, *inspected),
+            ResourcesCommand::Workloads { run, connection } => {
+                let Some(exec) = exec(&connection) else {
+                    return context.emit(ID, Worked { run, found: None });
+                };
+                let outbox = context.outbox();
+                context.tasks().spawn("resources", Scope::Background, move |_| async move {
+                    let found = Workloads { services: services(exec.as_ref()).await, apps: apps(exec.as_ref()).await };
+                    let worked = Worked { run, found: Some(found) };
+                    outbox(Envelope::new(ID, ResourcesCommand::Worked(Box::new(worked))));
+                });
+            }
+            ResourcesCommand::Worked(worked) => context.emit(ID, *worked),
         }
     }
 }

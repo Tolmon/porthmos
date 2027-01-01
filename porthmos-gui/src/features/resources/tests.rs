@@ -4,8 +4,8 @@ use iced::advanced::widget::Operation;
 use iced_runtime::user_interface::{Cache, UserInterface};
 use porthmos_core::{AuditStatus, Command, Envelope};
 use porthmos_feature_resources::{
-    Certificate, Container, Expiry, Inspected, InventoryRefusal, Listener, Listing, Owner, Reason, Refusal,
-    ResourcesCommand, State,
+    AppEntry, Apps, Certificate, Container, Expiry, Inspected, InventoryRefusal, Listener, Listing, Owner, Reason,
+    Refusal, ResourcesCommand, Service, State, Worked, Workloads,
 };
 
 use super::view::{self, owner};
@@ -130,6 +130,9 @@ fn ports_and_certificates_belong_to_the_request_and_server_they_were_read_for() 
     let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, inspected(1)));
     assert!(resources.inspected().is_some() && resources.waiting(), "the containers are still on the way");
     answer(&mut resources, 1);
+    assert!(resources.waiting(), "services and apps are still on the way");
+    let worked = Worked { run: 1, found: None };
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, worked));
     assert!(!resources.waiting());
     sent(&mut resources, Message::Connection("db".into()));
     assert!(resources.inspected().is_none());
@@ -203,6 +206,38 @@ fn a_search_asks_for_lists_only_and_leaves_the_page_listing_alone() {
     assert!(!resources.search.running());
 }
 
+fn entries() -> Vec<AppEntry> {
+    serde_json::from_value(serde_json::json!([
+        {"entry": "project", "project": "shop", "environment": "prod"},
+        {"entry": "app", "project": "shop", "name": "web", "state": "applied", "spec": {"image": "nginx:1"}},
+        {"entry": "app", "project": "shop", "name": "planned"},
+        {"entry": "app", "project": "other", "name": "x\u{202e}", "state": "failed"},
+    ]))
+    .expect("entries")
+}
+
+#[test]
+fn only_deployed_node_apps_are_listed_and_owned_only_with_a_whole_id() {
+    let entries = entries();
+    let found = workloads::deployed(&entries);
+    assert_eq!(found.iter().map(|(_, app)| app.name.as_str()).collect::<Vec<_>>(), ["web", "x\u{202e}"]);
+    assert!(matches!(found[0].0, Owner::Porthmos(_)));
+    assert_eq!(found[1].0, Owner::Unknown);
+}
+
+#[tokio::test]
+async fn services_and_apps_fit_a_small_window() {
+    let mut resources = Resources::default();
+    sent(&mut resources, Message::Refresh);
+    let long = format!("{}\u{202e}.service", "x".repeat(300));
+    let services = Ok(vec![Service { name: long, active: "active".into(), sub: "running".into() }]);
+    let apps = Apps::Read { entries: entries(), truncated: true };
+    let worked = Worked { run: 1, found: Some(Workloads { services, apps }) };
+    let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, worked));
+    let wanted = ["Services", "Apps deployed by Porthmos Node", "shop / web", "Applied \u{b7} nginx:1"];
+    drawn(&resources, &wanted.map(str::to_string)).await;
+}
+
 /// Draws the page off screen: nothing may stick out sideways, also in a small window.
 #[tokio::test]
 async fn the_search_results_fit_a_small_window() {
@@ -214,18 +249,23 @@ async fn the_search_results_fit_a_small_window() {
     let _ = resources.event(&mut shell("web"), &Envelope::new(RESOURCES_ID, listing));
     answer(&mut resources, asked[1].0);
 
+    let wanted = [view::progress(&resources.search), "db".to_string(), "Close search".to_string()];
+    drawn(&resources, &wanted).await;
+}
+
+async fn drawn(resources: &Resources, wanted: &[String]) {
     let mut renderer =
         <iced::Renderer as Headless>::new(porthmos_ui::SANS, iced::Pixels(13.0), Some("tiny-skia")).await.unwrap();
     let palette = crate::theme::palette_for(&Default::default());
     for width in [1100.0, 420.0] {
         let window = iced::Size::new(width, 900.0);
-        let body = view::body(&resources, &palette);
+        let body = view::body(resources, &palette);
         let mut ui = UserInterface::build(body, window, Cache::new(), &mut renderer);
         let mut texts = Texts::default();
         ui.operate(&renderer, &mut texts);
         assert!(texts.0.iter().all(|(text, _)| !text.contains('\u{202e}')), "server text is cleaned");
-        for wanted in [view::progress(&resources.search), "db".to_string(), "Close search".to_string()] {
-            let (_, at) = texts.0.iter().find(|(text, _)| *text == wanted).unwrap_or_else(|| panic!("{wanted}"));
+        for wanted in wanted {
+            let (_, at) = texts.0.iter().find(|(text, _)| text == wanted).unwrap_or_else(|| panic!("{wanted}"));
             assert!(at.width > 0.0 && at.x + at.width <= width, "{wanted} {at:?}");
         }
         assert!(texts.0.iter().all(|(_, at)| at.x + at.width <= width), "{width}");

@@ -19,7 +19,7 @@ const LONG_CELLS: usize = 240;
 type Line = (String, Color);
 
 /// Why there is nothing to list.
-pub(super) fn failure(apps: &Apps, server: &str) -> Option<String> {
+pub(crate) fn failure(apps: &Apps, server: &str) -> Option<String> {
     let say = |key: &str| words(key, &[("server", server)]);
     Some(match apps {
         Apps::Read { .. } => return None,
@@ -35,7 +35,7 @@ pub(super) fn failure(apps: &Apps, server: &str) -> Option<String> {
 }
 
 /// One of `apps_state_*`; a state this app does not know is shown as the Node names it.
-fn state(app: &App, palette: &Palette) -> Line {
+pub(crate) fn state(app: &App, palette: &Palette) -> (String, Color) {
     let (key, color) = match app.state.as_deref() {
         Some("pending") => ("apps_state_pending", palette.fg_dim),
         Some("pulling") => ("apps_state_pulling", palette.fg_dim),

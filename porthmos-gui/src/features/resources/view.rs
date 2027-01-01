@@ -9,7 +9,7 @@ use porthmos_feature_resources::{Container, Difference, Owner, Refusal, compare}
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
 use super::search::{Answer, Search};
-use super::{Message, Resources, SEARCH_INPUT, network};
+use super::{Message, Resources, SEARCH_INPUT, network, workloads};
 use crate::theme::Palette;
 use crate::view::audit;
 use crate::view::button::{Look, text_button};
@@ -315,6 +315,7 @@ pub fn body<'a>(resources: &'a Resources, palette: &'a Palette) -> Element<'a, M
             page = page.push(list);
         }
     }
+    page = page.push(workloads::sections(resources, palette));
     page = page.push(network::sections(resources, palette));
     // The log is this computer's own: it is shown whether or not the server answered.
     page = page.push(changes(resources, palette));

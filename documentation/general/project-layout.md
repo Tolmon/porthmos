@@ -57,7 +57,8 @@ The repository is a Cargo workspace:
   `[gui.theme]`, installing a staged update, the headless update command and the
   update badge.
 - `porthmos-feature-resources` — the engine half of the Resources page: it
-  lists a server's containers, listening ports and certificates, says who owns
+  lists a server's containers, services, Node apps, listening ports and
+  certificates, says who owns
   them as far as that shows and compares the containers with a manifest, read
   only. Ports and certificates are read by the security score crate.
 - `porthmos-feature-score` — the engine half of the Security score page: it
