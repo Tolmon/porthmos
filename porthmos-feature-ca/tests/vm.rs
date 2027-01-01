@@ -6,8 +6,9 @@
 //! ```
 
 use std::{
+    io::{BufRead, BufReader},
     path::PathBuf,
-    process::Command,
+    process::{Child, Command, Stdio},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -18,7 +19,7 @@ use std::{
 use porthmos_exec::{Exec, Privilege};
 use porthmos_feature_ca::{
     store::{Holder, Store, own_user},
-    trust::{Trust, TrustError, key_line, revoke_server, trust_server},
+    trust::{Cleaned, Cleanup, Kept, Trust, TrustError, clean_server, key_line, listed, revoke_server, trust_server},
 };
 use porthmos_ssh::{Answer, ConnectOptions, Prompter, Question, SshExec, Target, connect, test_certificate_login};
 use porthmos_vfs::async_trait;
@@ -57,6 +58,10 @@ impl Machine {
 
     /// The system `ssh`, with nothing of this computer's own configuration or keys.
     fn ssh(&self, user: &str, key: &std::path::Path, certificate: Option<&std::path::Path>) -> bool {
+        self.command(user, key, certificate).arg("true").status().unwrap().success()
+    }
+
+    fn command(&self, user: &str, key: &std::path::Path, certificate: Option<&std::path::Path>) -> Command {
         let mut ssh = Command::new("ssh");
         ssh.args(["-F", "/dev/null", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none"])
             .arg("-o")
@@ -67,7 +72,18 @@ impl Machine {
         if let Some(certificate) = certificate {
             ssh.arg("-o").arg(format!("CertificateFile={}", certificate.display()));
         }
-        ssh.arg(format!("{user}@127.0.0.1")).arg("true").status().unwrap().success()
+        ssh.arg(format!("{user}@127.0.0.1"));
+        ssh
+    }
+
+    /// A login that stays open, returned once the server runs it.
+    fn session(&self, user: &str, key: &std::path::Path, certificate: Option<&std::path::Path>) -> Child {
+        let mut ssh = self.command(user, key, certificate);
+        let mut child = ssh.arg("echo up; exec sleep 600").stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.as_mut().unwrap()).read_line(&mut line).unwrap();
+        assert_eq!(line, "up\n", "{user} could not log in");
+        child
     }
 }
 
@@ -320,4 +336,86 @@ async fn a_certificate_is_accepted_until_it_expires_and_a_failed_test_changes_no
     assert_eq!(outcome, Err(TrustError::Undone("test refused".into())));
     assert!(machine.ssh("root", &recovery, None), "the recovery key is locked out");
     assert!(owner_works());
+
+    // Revoking a whole user: carol has an account of her own and shares one with dave.
+    sh(
+        &exec,
+        "for g in porthmos porthmos-operator porthmos-owner; do groupadd $g; done\n\
+         for a in carol ops; do useradd -m -s /bin/sh $a; usermod -p '*' $a; done\n\
+         usermod -aG porthmos,porthmos-operator,porthmos-owner carol; usermod -aG porthmos ops",
+    )
+    .await;
+    let (carol_key, carol) = theirs("carol");
+    let (dave_key, dave) = theirs("dave");
+    for (name, users) in [("carol", vec!["carol"]), ("ops", vec!["carol", "dave"])] {
+        let users: Vec<String> = users.into_iter().map(String::from).collect();
+        let account = Trust { account: name, users: &users, serials: &serials, ..trust };
+        let test = async {
+            machine.ssh(name, &carol_key, Some(&carol)).then_some(()).ok_or_else(|| "carol was refused".to_string())
+        };
+        trust_server(&exec, &account, test).await.unwrap();
+    }
+    // A plain key of someone's on carol's account, which is none of the revocation's business.
+    let plain = files.path().join("plain");
+    let keygen = Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-f"]).arg(&plain).status();
+    assert!(keygen.unwrap().success());
+    let line = key_line(&std::fs::read_to_string(plain.with_extension("pub")).unwrap()).unwrap();
+    sh(
+        &exec,
+        &format!(
+            "install -d -m 700 -o carol -g carol /home/carol/.ssh; echo '{line}' > /home/carol/.ssh/authorized_keys; \
+         chown carol: /home/carol/.ssh/authorized_keys"
+        ),
+    )
+    .await;
+
+    let mut carols =
+        [machine.session("carol", &carol_key, Some(&carol)), machine.session("ops", &carol_key, Some(&carol))];
+    let mut others = [
+        machine.session("ops", &dave_key, Some(&dave)),
+        machine.session("carol", &plain, None),
+        machine.session("root", &recovery, None),
+        machine.session("root", &store.device_key(), Some(&store.certificate())),
+    ];
+
+    store.revoke("carol", None).unwrap();
+    let serials = store.revoked_serials().unwrap();
+    let test = async { owner_works().then_some(()).ok_or_else(|| "the owner was refused".to_string()) };
+    revoke_server(&exec, &ca_line, &serials, test).await.unwrap();
+    let cleanup = Cleanup { ca_key: &ca_line, serials: &serials, user: Some("carol"), login: "porthmos" };
+    let cleaned = clean_server(&exec, &cleanup).await.unwrap();
+    assert_eq!(cleaned.ended, 2, "{cleaned:?}");
+    assert_eq!(cleaned.removed, ["carol", "ops"]);
+    assert_eq!(cleaned.ungrouped, ["carol"]);
+    assert_eq!(cleaned.kept, [("carol".to_string(), Kept::LastOwner), ("ops".to_string(), Kept::Shared)]);
+
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    for child in &mut carols {
+        assert!(child.try_wait().unwrap().is_some(), "a revoked session is still open");
+    }
+    for (number, child) in others.iter_mut().enumerate() {
+        assert!(child.try_wait().unwrap().is_none(), "session {number}, not carol's certificate, was ended");
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    assert_eq!(sh(&exec, "id -nG carol").await.split_whitespace().collect::<Vec<_>>(), ["carol", "porthmos-owner"]);
+    assert_eq!(sh(&exec, "id -nG ops").await.split_whitespace().collect::<Vec<_>>(), ["ops", "porthmos"]);
+    // Her account stays, with its files and its plain key.
+    sh(
+        &exec,
+        "test -s /home/carol/.ssh/authorized_keys && test ! -e /etc/ssh/porthmos/principals/carol && \
+         test ! -e /etc/porthmos/ssh-ca/principals/carol",
+    )
+    .await;
+    assert!(machine.ssh("carol", &plain, None));
+    assert!(machine.ssh("ops", &dave_key, Some(&dave)));
+    assert!(machine.ssh("root", &recovery, None) && owner_works());
+    let accepted = listed(&exec).await.unwrap().unwrap();
+    assert!(accepted.iter().all(|(_, line)| line != "porthmos-user:carol"), "{accepted:?}");
+
+    // Again, with nothing left to do, and the server still takes a change.
+    let again = clean_server(&exec, &cleanup).await.unwrap();
+    assert_eq!(again, Cleaned::default());
+    let test = async { owner_works().then_some(()).ok_or_else(|| "the owner was refused".to_string()) };
+    assert_eq!(revoke_server(&exec, &ca_line, &serials, test).await, Ok(()));
 }

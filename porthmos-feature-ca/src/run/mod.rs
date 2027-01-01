@@ -10,7 +10,7 @@ use porthmos_ssh::{ConnectOptions, test_certificate_login};
 use crate::{
     CaCommand, CaState, Done, HandedCertificate, ID, Revocation, ServerResult, TrustRequest,
     store::{Holder, Server, Store, own_user},
-    trust::{Trust, TrustError, key_line, revoke_server, trust_server},
+    trust::{Cleaned, Cleanup, Kept, Trust, TrustError, clean_server, key_line, listed, revoke_server, trust_server},
 };
 
 /// The test certificate is used at once.
@@ -235,20 +235,24 @@ async fn revoke(
 ) -> Result<Done, String> {
     let who = device.as_ref().map_or_else(|| user.clone(), |device| format!("{user}/{device}"));
     let signer = store.clone();
-    let (ca, serials) = blocking(move || {
+    // A whole user loses their place on the servers too; a device only its certificates.
+    let whole = device.is_none().then(|| user.clone());
+    let (ca, serials, revoked) = blocking(move || {
         // The passphrase first: a wrong one records nothing.
         let ca = signer.unlock(passphrase.as_str())?;
         signer.revoke(&user, device.as_deref())?;
-        Ok((Arc::new(ca), signer.revoked_serials()?))
+        Ok((Arc::new(ca), signer.revoked_serials()?, signer.revoked()?))
     })
     .await?;
+    let revocation = Revoking { store, ca, serials, revoked, whole };
     let mut servers = Vec::new();
     for (server, link) in links {
-        let problem = match link {
-            None => Some(i18n::text_with("ca.not_connected", &[("name", &server.connection)])),
-            Some(link) => revoke_on(&store, &ca, &server, link, &serials).await.err(),
-        };
-        servers.push(ServerResult { server: label(&server), problem });
+        let mut result = ServerResult { server: label(&server), problem: None, done: Vec::new(), unfinished: None };
+        match link {
+            None => result.problem = Some(i18n::text_with("ca.not_connected", &[("name", &server.connection)])),
+            Some(link) => revocation.on(&server, link, &mut result).await,
+        }
+        servers.push(result);
     }
     let reached = servers.iter().filter(|server| server.problem.is_none()).count().to_string();
     let total = servers.len().to_string();
@@ -256,16 +260,98 @@ async fn revoke(
     Ok(Done { notice, handed: None, revocation: Some(Revocation { who, servers }) })
 }
 
-async fn revoke_on(store: &Store, ca: &Arc<CaKey>, server: &Server, link: Link, serials: &[u64]) -> Result<(), String> {
-    let Link { exec, target, trail } = link;
-    let (signer, ca, user) = (store.clone(), ca.clone(), server.user.clone());
-    let ca_key = blocking(move || test_certificate(&signer, &ca, user)).await?;
-    let ca_key = key_line(&ca_key).ok_or_else(|| i18n::text("ca.bad_key"))?;
-    let login = test_login(test_target(target, &server.account, store));
-    let outcome = revoke_server(exec.as_ref(), &ca_key, serials, login).await;
-    remove_test_certificate(store);
-    trail("ssh_ca.revoke", outcome.is_ok(), &format!("serials={}", serials.len()));
-    outcome.map_err(explain)
+/// What every server is told.
+struct Revoking {
+    store: Store,
+    ca: Arc<CaKey>,
+    serials: Vec<u64>,
+    /// Users and devices, as [`Store::revoked`] lists them.
+    revoked: Vec<String>,
+    whole: Option<String>,
+}
+
+impl Revoking {
+    async fn on(&self, server: &Server, link: Link, result: &mut ServerResult) {
+        let Link { exec, target, trail } = link;
+        let login = target.username.clone();
+        let (pushed, ca_key) = match self.push(server, exec.as_ref(), target).await {
+            Ok(pushed) => pushed,
+            Err(problem) => (Err(problem), String::new()),
+        };
+        trail("ssh_ca.revoke", pushed.is_ok(), &format!("serials={}", self.serials.len()));
+        if let Err(problem) = pushed {
+            result.problem = Some(problem);
+            return;
+        }
+        let cleanup = Cleanup { ca_key: &ca_key, serials: &self.serials, user: self.whole.as_deref(), login: &login };
+        let cleaned = clean_server(exec.as_ref(), &cleanup).await;
+        let summary = cleaned.as_ref().map_or_else(
+            |_| String::new(),
+            |c| format!("sessions={} accounts={} ungrouped={}", c.ended, c.removed.join(","), c.ungrouped.join(",")),
+        );
+        trail("ssh_ca.cleanup", cleaned.is_ok(), &summary);
+        match cleaned {
+            Ok(cleaned) => result.done = describe(&cleaned),
+            Err(why) => result.unfinished = Some(why),
+        }
+    }
+
+    /// Puts the serials on the server's list. Also returns the CA's public key.
+    async fn push(
+        &self, server: &Server, exec: &dyn Exec, target: Target,
+    ) -> Result<(Result<(), String>, String), String> {
+        let listed = listed(exec).await.map_err(explain)?;
+        // Once the last user is removed no certificate is accepted there, and trusting again sends the list.
+        let nobody = listed.as_ref().is_some_and(Vec::is_empty);
+        let (account, user) = test_as(&listed.unwrap_or_default(), server, &self.revoked)
+            .unwrap_or_else(|| (server.account.clone(), server.user.clone()));
+        let (signer, ca) = (self.store.clone(), self.ca.clone());
+        let ca_key = blocking(move || test_certificate(&signer, &ca, user)).await?;
+        let ca_key = key_line(&ca_key).ok_or_else(|| i18n::text("ca.bad_key"))?;
+        let outcome = if nobody {
+            Ok(())
+        } else {
+            let login = test_login(test_target(target, &account, &self.store));
+            revoke_server(exec, &ca_key, &self.serials, login).await.map_err(explain)
+        };
+        remove_test_certificate(&self.store);
+        Ok((outcome, ca_key))
+    }
+}
+
+/// The account and user of the test login: one the server still accepts, since a revoked user's name is removed
+/// after the first time. Someone not revoked, then the account the server is listed by, then this computer's user.
+fn test_as(listed: &[(String, String)], server: &Server, revoked: &[String]) -> Option<(String, String)> {
+    let me = own_user();
+    listed
+        .iter()
+        .filter_map(|(account, line)| Some((account, line.strip_prefix(porthmos_ca::USER_PREFIX)?)))
+        .min_by_key(|(account, user)| {
+            let gone = revoked.iter().any(|entry| entry == user);
+            (gone, **account != server.account, *user != me, *user != server.user)
+        })
+        .map(|(account, user)| (account.clone(), user.to_string()))
+}
+
+fn describe(cleaned: &Cleaned) -> Vec<String> {
+    let Cleaned { ended, removed, ungrouped, kept } = cleaned;
+    let mut done = vec![i18n::text_with("ca.ended", &[("count", &ended.to_string())])];
+    if !removed.is_empty() {
+        done.push(i18n::text_with("ca.removed", &[("accounts", &removed.join(", "))]));
+    }
+    if !ungrouped.is_empty() {
+        done.push(i18n::text_with("ca.ungrouped", &[("accounts", &ungrouped.join(", "))]));
+    }
+    done.extend(kept.iter().map(|(account, why)| {
+        let key = match why {
+            Kept::Shared => "ca.kept_shared",
+            Kept::Root => "ca.kept_root",
+            Kept::Login => "ca.kept_login",
+            Kept::LastOwner => "ca.kept_owner",
+        };
+        i18n::text_with(key, &[("account", account)])
+    }));
+    done
 }
 
 impl Feature for CaFeature {
@@ -286,7 +372,11 @@ impl Feature for CaFeature {
             match result {
                 Ok(done) => {
                     self.handed = done.handed;
-                    let missed = done.revocation.iter().flat_map(|r| &r.servers).any(|s| s.problem.is_some());
+                    let missed = done
+                        .revocation
+                        .iter()
+                        .flat_map(|r| &r.servers)
+                        .any(|server| server.problem.is_some() || server.unfinished.is_some());
                     self.revocation = done.revocation.or(self.revocation.take());
                     if missed {
                         context.report(Severity::Warning, done.notice);
