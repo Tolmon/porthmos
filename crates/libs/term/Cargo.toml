@@ -1,0 +1,31 @@
+[package]
+name = "porthmos-term"
+description = "Headless terminal emulator, input encoding and sessions for any GUI toolkit"
+readme = "README.md"
+keywords = ["terminal", "emulator", "pty", "ansi", "vt100"]
+categories = ["command-line-interface", "gui"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["local"]
+# run shells on this machine through a pseudo-terminal
+local = ["dep:portable-pty"]
+
+[[example]]
+name = "local_shell"
+required-features = ["local"]
+
+[dependencies]
+alacritty_terminal.workspace = true
+portable-pty = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["rt", "sync", "io-util", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "test-util", "rt"] }
