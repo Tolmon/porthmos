@@ -138,3 +138,37 @@ fn a_built_app_matches_only_the_image_of_its_own_source() {
         [Difference::Image { ref app, .. }] if app == "web"
     ));
 }
+
+#[test]
+fn a_tls_route_is_matched_to_a_certificate_under_its_name() {
+    let mut manifest = manifest();
+    let routes = &mut manifest.environments.get_mut("dev").unwrap().routes;
+    let route = |app: &str, tls| porthmos_manifest::Route { app: app.into(), port: 80.try_into().unwrap(), tls };
+    for name in ["bot.example", "caddy.example", "gone.example", "old.example"] {
+        routes.insert(name.into(), route("web", Tls::Auto));
+    }
+    routes.insert("plain.example".into(), route("web", Tls::Off));
+    routes.insert("elsewhere.example".into(), route("worker", Tls::Auto));
+    let certificate = |path: &str, expiry| Certificate { path: path.into(), expiry };
+    let caddy = |name: &str| format!("/var/lib/caddy/.local/share/caddy/certificates/a/{name}/{name}.crt");
+    let mut found = Part {
+        state: State::Checked,
+        items: vec![
+            certificate("/etc/letsencrypt/live/bot.example/cert.pem", Expiry::Soon),
+            certificate(&caddy("caddy.example"), Expiry::Valid),
+            certificate("/etc/letsencrypt/live/caddy.example/cert.pem", Expiry::Expired),
+            certificate(&caddy("old.example"), Expiry::Expired),
+        ],
+    };
+    assert_eq!(
+        compare_certificates(&manifest, "dev", "web1", &found).unwrap(),
+        [
+            Difference::CertificateMissing { route: "gone.example".into() },
+            Difference::CertificateExpired { route: "old.example".into() },
+        ]
+    );
+    found.state = State::Partial(Reason::CertificatesUnreadable);
+    assert_eq!(compare_certificates(&manifest, "dev", "web1", &found), None);
+    let none = Part { state: State::Unknown(Reason::NoCertificates), items: Vec::new() };
+    assert_eq!(compare_certificates(&manifest, "dev", "web1", &none).unwrap().len(), 4);
+}
