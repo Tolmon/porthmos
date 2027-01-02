@@ -1,0 +1,27 @@
+[package]
+name = "porthmos-vfs"
+description = "An async file system contract for local and remote backends"
+version = "0.9.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.89"
+readme = "README.md"
+keywords = ["vfs", "filesystem", "async", "remote", "sftp"]
+categories = ["filesystem", "asynchronous", "network-programming"]
+
+[features]
+testing = ["dep:tempfile"]
+
+[dependencies]
+async-trait.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["sync", "io-util", "fs", "time", "rt"] }
+unicode-width.workspace = true
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+toml.workspace = true
+porthmos-vfs = { path = ".", features = ["testing"] }

@@ -33,11 +33,27 @@ ALLOWED = {
     "porthmos-server-tools": ["porthmos-exec", "porthmos-i18n", "porthmos-kernel", "porthmos-monitor", "porthmos-protocol", "porthmos-vfs"],
     "porthmos-storage": ["porthmos-kernel", "porthmos-vfs"],
     "porthmos-transfers": ["porthmos-copy", "porthmos-i18n", "porthmos-kernel", "porthmos-lfs", "porthmos-vfs"],
+    # crates/libs: MIT or Apache, so never a crate of the app
+    "porthmos-ftp": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
+    "porthmos-harness": ["porthmos-blueprint", "porthmos-exec", "porthmos-ssh"],
+    "porthmos-keys": [],
+    "porthmos-lfs": ["porthmos-vfs"],
+    "porthmos-protocol": ["porthmos-error", "porthmos-exec", "porthmos-vfs"],
+    "porthmos-s3": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
+    "porthmos-scp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
+    "porthmos-sftp": ["porthmos-exec", "porthmos-protocol", "porthmos-ssh", "porthmos-vfs"],
+    "porthmos-ssh": ["porthmos-error", "porthmos-exec", "porthmos-protocol", "porthmos-vfs"],
+    "porthmos-term": [],
+    "porthmos-tls": ["porthmos-protocol", "porthmos-vfs"],
+    "porthmos-tunnel": ["porthmos-vfs"],
+    "porthmos-ui": [],
+    "porthmos-vfs": [],
+    "porthmos-webdav": ["porthmos-protocol", "porthmos-tls", "porthmos-vfs"],
 }
 # A published library depending on a `publish = false` crate. Only what already existed; add no more.
 EXCEPTIONS = set()
 # Third-party crates no workspace crate may reach, directly or not (except those named).
-BANNED = {"iced": ["porthmos-gui"]}
+BANNED = {"iced": ["porthmos-gui", "porthmos-ui"]}
 
 meta = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--all-features"]))
 packages = {p["id"]: p for p in meta["packages"]}

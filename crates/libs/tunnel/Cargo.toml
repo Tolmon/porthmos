@@ -1,0 +1,21 @@
+[package]
+name = "porthmos-tunnel"
+description = "Local, remote and dynamic (SOCKS) port forwarding over an existing connection"
+version = "0.21.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.89"
+readme = "README.md"
+keywords = ["ssh", "tunnel", "port-forwarding", "socks", "proxy"]
+categories = ["network-programming", "asynchronous"]
+
+[dependencies]
+porthmos-vfs.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "time", "io-util", "sync"] }
+
+[dev-dependencies]
+porthmos-vfs = { workspace = true, features = ["testing"] }
+anyhow.workspace = true
+russh.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "time", "io-util", "sync", "macros", "test-util"] }

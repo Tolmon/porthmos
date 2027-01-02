@@ -1,0 +1,24 @@
+[package]
+name = "porthmos-protocol"
+description = "The connection model: a protocol, the fields it asks for, its prompts and what connecting gives"
+version = "0.9.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.89"
+readme = "README.md"
+keywords = ["remote", "protocol", "connection", "prompt", "vfs"]
+categories = ["network-programming", "asynchronous"]
+
+[features]
+testing = ["porthmos-vfs/testing", "dep:porthmos-error"]
+
+[dependencies]
+porthmos-error = { workspace = true, optional = true }
+porthmos-exec.workspace = true
+porthmos-vfs.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+porthmos-error.workspace = true
+porthmos-vfs = { workspace = true, features = ["testing"] }

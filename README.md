@@ -79,5 +79,8 @@ Porthmos is source-available, not open source, under the
 for noncommercial purposes; commercial use is not allowed. The license text is
 what applies.
 
+The libraries under `crates/libs/` are licensed MIT or Apache-2.0 instead, as the
+license files in each of them say.
+
 Versions published earlier under MIT stay MIT; this license covers new versions
 only. Third-party components keep their own licenses.

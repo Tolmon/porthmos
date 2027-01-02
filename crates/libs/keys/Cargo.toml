@@ -1,0 +1,19 @@
+[package]
+name = "porthmos-keys"
+description = "SSH key files and authorized_keys editing: generate keys, import PuTTY .ppk"
+version = "0.21.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.89"
+readme = "README.md"
+keywords = ["ssh", "authorized-keys", "openssh", "putty", "ppk"]
+categories = ["authentication", "filesystem"]
+
+[dependencies]
+rand = "0.10"
+ssh-key = { version = "0.7.1", features = ["ed25519", "rsa", "encryption", "rand_core", "std", "ppk"] }
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
