@@ -1,0 +1,18 @@
+[package]
+name = "porthmos-harness"
+description = "Runs a blueprint twice against a throwaway Debian container over SSH"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+readme = "README.md"
+
+[dependencies]
+porthmos-ssh = { path = "../porthmos-ssh" }
+porthmos-exec.workspace = true
+async-trait.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-common", tag = "v0.20.0" }
