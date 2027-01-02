@@ -17,7 +17,7 @@ ALLOWED = {
     "porthmos-feature-ca": ["porthmos-blueprint", "porthmos-ca", "porthmos-core", "porthmos-exec", "porthmos-kernel", "porthmos-protocol", "porthmos-ssh", "porthmos-storage", "porthmos-vfs"],
     "porthmos-feature-kubernetes": ["porthmos-connections", "porthmos-exec", "porthmos-kernel", "porthmos-storage"],
     "porthmos-feature-hetzner": ["porthmos-connections", "porthmos-kernel", "porthmos-storage"],
-    "porthmos-feature-node": ["porthmos-api", "porthmos-exec", "porthmos-kernel", "porthmos-monitor", "porthmos-ops"],
+    "porthmos-feature-node": ["porthmos-api", "porthmos-client", "porthmos-exec", "porthmos-kernel", "porthmos-monitor", "porthmos-ops"],
     "porthmos-feature-plans": ["porthmos-blueprint", "porthmos-core", "porthmos-error", "porthmos-exec", "porthmos-kernel", "porthmos-manifest", "porthmos-redact", "porthmos-ssh", "porthmos-vfs"],
     "porthmos-feature-score": ["porthmos-exec", "porthmos-kernel", "porthmos-monitor"],
     "porthmos-feature-resources": ["porthmos-exec", "porthmos-feature-node", "porthmos-feature-score", "porthmos-kernel", "porthmos-manifest"],

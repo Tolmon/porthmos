@@ -3,12 +3,11 @@
 
 use std::{fmt::Write as _, future::Future, pin::Pin, sync::Arc};
 
-use porthmos_api::MAX_MESSAGE_BYTES;
 use porthmos_api::discovery::{self, Report};
 use porthmos_exec::{Command, Exec};
 use porthmos_ops::Subject;
 
-use crate::probe::{Node, Part, bridge, greeting, read, run};
+use crate::probe::{client, run};
 
 /// The Node reads every few seconds: a reading older than this, by the server's clock, is a Node that stopped.
 const MAX_AGE_SECONDS: u64 = 60;
@@ -26,19 +25,9 @@ async fn ask(exec: &dyn Exec, token: &str) -> Option<String> {
     let (account, uid, now) = (lines.next()?, lines.next()?, lines.next()?);
     let (uid, now): (u32, u64) = (uid.parse().ok()?, now.parse().ok()?);
     let question = discovery::Message::Discovery { subject: Subject::user(account) };
-    let mut input = greeting()?;
-    input.extend(discovery::encode(&question).ok()?);
-    input.push(b'\n');
-    let output = run(exec, bridge(), &input).await?;
-    if !matches!(read(&output), Node::Ready { missing, .. } if !missing.contains(&Part::Discovery)) {
-        return None;
-    }
-    // The Node's `hello` comes first.
-    let answer = output.stdout.split(|byte| *byte == b'\n').nth(1)?;
-    if answer.len() > MAX_MESSAGE_BYTES {
-        return None;
-    }
-    let Ok(discovery::Message::DiscoveryReport { report: Some(report) }) = discovery::decode(answer) else {
+    let question = discovery::encode(&question).ok()?;
+    let answer = client(exec).ask(Some(discovery::CAPABILITY), &question).await.ok()?;
+    let Ok(discovery::Message::DiscoveryReport { report: Some(report) }) = discovery::decode(&answer) else {
         return None;
     };
     (now.saturating_sub(report.at / 1000) <= MAX_AGE_SECONDS).then(|| listing(&report, uid, token))?

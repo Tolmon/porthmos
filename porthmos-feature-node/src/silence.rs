@@ -4,12 +4,12 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, SecondsFormat};
-use porthmos_api::{MAX_MESSAGE_BYTES, Message, decode};
-use porthmos_exec::{Command, CommandOutput, Exec};
+use porthmos_client::Unusable;
+use porthmos_exec::{Command, Exec};
 use porthmos_ops::Subject;
 use serde_json::{Value, json};
 
-use crate::probe::{Node, bridge, greeting, read, run};
+use crate::probe::{Node, client, run};
 
 /// What a Node advertises when it answers `silence_check`.
 const CAPABILITY: &str = "silence";
@@ -67,7 +67,7 @@ pub async fn silence(exec: &dyn Exec, names: &[String], length: Length) -> Silen
 }
 
 fn unreachable() -> Failure {
-    Failure::Node(Node::Unreachable)
+    Failure::Node(Unusable::Unreachable.into())
 }
 
 async fn text(exec: &dyn Exec, command: Command) -> Result<String, Failure> {
@@ -93,33 +93,29 @@ async fn apply(exec: &dyn Exec, names: &[String], length: Length, done: &mut Sil
             "type": "silence_check", "subject": &subject, "operation_id": &id, "epoch": 0,
             "name": name, "until": &until,
         });
-        let mut input = greeting().ok_or(Failure::NoAnswer)?;
-        input.extend(question.to_string().into_bytes());
-        input.push(b'\n');
-        let output = run(exec, bridge(), &input).await.ok_or_else(unreachable)?;
-        confirmed(&output, &id)?;
+        let answer = client(exec).ask(Some(CAPABILITY), question.to_string().as_bytes()).await?;
+        confirmed(&answer, &id)?;
         done.applied += 1;
     }
     Ok(())
 }
 
 /// Only a `check_silenced` of our own operation says it was done.
-fn confirmed(output: &CommandOutput, id: &str) -> Result<(), Failure> {
-    match read(output) {
-        Node::Ready { .. } => {}
-        node => return Err(Failure::Node(node)),
-    }
-    let mut lines = output.stdout.split(|byte| *byte == b'\n');
-    let hello = lines.next().and_then(|line| decode(line).ok());
-    if !matches!(hello, Some(Message::Hello(hello)) if hello.capabilities.iter().any(|one| one == CAPABILITY)) {
-        return Err(Failure::NotOffered);
-    }
-    let answer = lines.next().filter(|line| line.len() <= MAX_MESSAGE_BYTES).ok_or(Failure::NoAnswer)?;
-    if let Ok(Message::Refused { code, .. }) = decode(answer) {
-        return Err(Failure::Refused(code));
-    }
+fn confirmed(answer: &[u8], id: &str) -> Result<(), Failure> {
     let answer: Value = serde_json::from_slice(answer).map_err(|_| Failure::NoAnswer)?;
     if answer["type"] == "check_silenced" && answer["operation_id"] == id { Ok(()) } else { Err(Failure::NoAnswer) }
+}
+
+impl From<porthmos_client::Failure> for Failure {
+    fn from(failure: porthmos_client::Failure) -> Self {
+        use porthmos_client::Failure as Asked;
+        match failure {
+            Asked::Node(why) => Failure::Node(why.into()),
+            Asked::NotOffered => Failure::NotOffered,
+            Asked::Refused(code) => Failure::Refused(code),
+            Asked::NoAnswer => Failure::NoAnswer,
+        }
+    }
 }
 
 #[cfg(test)]

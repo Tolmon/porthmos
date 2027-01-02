@@ -3,19 +3,13 @@
 use std::time::Duration;
 
 use porthmos_api::discovery::Virtualization;
-use porthmos_api::{
-    API_VERSIONS, EVENTS_CAPABILITY, Hello, MAX_MESSAGE_BYTES, Message, checks, control, decode, discovery, encode,
-    logs, metrics, negotiate, secret, write,
-};
+use porthmos_api::{EVENTS_CAPABILITY, Hello, checks, control, discovery, logs, metrics, secret, write};
+use porthmos_client::{Client, Failure, Unusable, account};
 use porthmos_exec::{Command, CommandOutput, Exec};
-use porthmos_ops::Subject;
 use tokio::time::timeout;
 
+/// How long the commands beside the Node's are given.
 const TIMEOUT: Duration = Duration::from_secs(20);
-/// What a shell exits with when it finds no such program.
-const NOT_FOUND: u32 = 127;
-/// `EACCES`, as the bridge prints it in any language: the account is not in the `porthmos` group.
-const DENIED: &[u8] = b"(os error 13)";
 
 /// Something a Node can do, which the desktop may need.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,70 +104,57 @@ pub async fn probe(exec: &dyn Exec) -> Node {
     node
 }
 
-/// Our `hello` as the line it is sent as.
-pub(crate) fn greeting() -> Option<Vec<u8>> {
-    let hello = Hello::new(concat!("porthmos ", env!("CARGO_PKG_VERSION")));
-    let mut line = encode(&Message::Hello(hello)).ok()?;
-    line.push(b'\n');
-    Some(line)
+pub(crate) fn client(exec: &dyn Exec) -> Client<'_, dyn Exec + '_> {
+    Client::new(exec, concat!("porthmos ", env!("CARGO_PKG_VERSION")))
 }
 
 pub(crate) async fn run(exec: &dyn Exec, command: Command, input: &[u8]) -> Option<CommandOutput> {
     timeout(TIMEOUT, exec.run_with_input(&command, input)).await.ok()?.ok()
 }
 
-pub(crate) fn bridge() -> Command {
-    Command::new("porthmos-node").arg("bridge")
-}
-
 async fn greet(exec: &dyn Exec) -> Node {
-    let Some(line) = greeting() else {
-        return Node::Silent;
-    };
-    run(exec, bridge(), &line).await.map_or(Node::Unreachable, |output| read(&output))
+    match client(exec).hello().await {
+        Ok(theirs) => ready(theirs),
+        Err(why) => why.into(),
+    }
 }
 
 /// The Node only answers a question that claims the account it sees on its socket, so that is asked first.
 async fn ask_host(exec: &dyn Exec) -> Option<Host> {
-    let account = run(exec, Command::new("id").arg("-un"), &[]).await?;
-    let account = String::from_utf8(account.stdout).ok()?;
-    let question = discovery::Message::Discovery { subject: Subject::user(account.trim_end_matches('\n')) };
-    let mut input = greeting()?;
+    let question = discovery::Message::Discovery { subject: account(exec).await.ok()? };
     // `encode` refuses a name that is empty, too long or holds a control character.
-    input.extend(discovery::encode(&question).ok()?);
-    input.push(b'\n');
-    let output = run(exec, bridge(), &input).await?;
-    // The Node's `hello` comes first.
-    let answer = output.stdout.split(|byte| *byte == b'\n').nth(1)?;
-    if let Ok(discovery::Message::DiscoveryReport { report }) = discovery::decode(answer) {
-        return Some(match report {
-            None => Host::NotYet,
-            Some(report) => report.virtualization.map_or(Host::NotRead, Host::Reported),
-        });
-    }
-    match decode(answer) {
-        Ok(Message::Refused { code, .. }) => Some(Host::Refused(code)),
+    let question = discovery::encode(&question).ok()?;
+    let answer = match client(exec).ask(None, &question).await {
+        Ok(answer) => answer,
+        Err(Failure::Refused(code)) => return Some(Host::Refused(code)),
+        Err(_) => return None,
+    };
+    match discovery::decode(&answer) {
+        Ok(discovery::Message::DiscoveryReport { report: None }) => Some(Host::NotYet),
+        Ok(discovery::Message::DiscoveryReport { report: Some(report) }) => {
+            Some(report.virtualization.map_or(Host::NotRead, Host::Reported))
+        }
         _ => None,
     }
 }
 
-pub(crate) fn read(output: &CommandOutput) -> Node {
-    let first = output.stdout.split(|byte| *byte == b'\n').next().unwrap_or_default();
-    let message = (first.len() <= MAX_MESSAGE_BYTES).then(|| decode(first).ok()).flatten();
-    match message {
-        Some(Message::Hello(theirs)) => match negotiate(&API_VERSIONS, &theirs) {
-            Ok(_) => {
-                let has = |name: &&str| theirs.capabilities.iter().any(|capability| capability == name);
-                let missing = Part::ALL.into_iter().filter(|part| !part.capabilities().iter().all(has)).collect();
-                Node::Ready { version: theirs.product_version, missing, host: Host::NotOffered }
-            }
-            Err(error) if &*error.code == "api.peer_too_old" => Node::TooOld { version: theirs.product_version },
-            Err(_) => Node::TooNew { version: theirs.product_version },
-        },
-        Some(Message::Refused { code, .. }) => Node::Refused(code),
-        _ if output.status == Some(NOT_FOUND) => Node::Absent,
-        _ if output.stderr.windows(DENIED.len()).any(|bytes| bytes == DENIED) => Node::Denied,
-        _ => Node::Silent,
+fn ready(theirs: Hello) -> Node {
+    let has = |name: &&str| theirs.capabilities.iter().any(|capability| capability == name);
+    let missing = Part::ALL.into_iter().filter(|part| !part.capabilities().iter().all(has)).collect();
+    Node::Ready { version: theirs.product_version, missing, host: Host::NotOffered }
+}
+
+impl From<Unusable> for Node {
+    fn from(why: Unusable) -> Self {
+        match why {
+            Unusable::TooOld { version } => Node::TooOld { version },
+            Unusable::TooNew { version } => Node::TooNew { version },
+            Unusable::Absent => Node::Absent,
+            Unusable::Denied => Node::Denied,
+            Unusable::Refused(code) => Node::Refused(code),
+            Unusable::Silent => Node::Silent,
+            Unusable::Unreachable => Node::Unreachable,
+        }
     }
 }
 

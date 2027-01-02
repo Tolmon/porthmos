@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use porthmos_api::MAX_MESSAGE_BYTES;
 use porthmos_exec::{CommandOutput, FakeExec};
 
 use super::*;

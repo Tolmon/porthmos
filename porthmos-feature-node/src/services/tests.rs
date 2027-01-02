@@ -1,3 +1,4 @@
+use porthmos_api::MAX_MESSAGE_BYTES;
 use porthmos_api::discovery::{Message, Report, Service, encode};
 use porthmos_exec::{CommandOutput, FakeExec};
 
