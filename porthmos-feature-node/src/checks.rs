@@ -2,11 +2,10 @@
 //! group and its state, not what it tries, so nothing here can change one (see `silence`).
 
 use porthmos_api::checks::{self, Report};
-use porthmos_api::{MAX_MESSAGE_BYTES, Message, decode};
-use porthmos_exec::{Command, Exec};
-use porthmos_ops::Subject;
+use porthmos_client::{Failure, account};
+use porthmos_exec::Exec;
 
-use crate::probe::{Node, Part, bridge, greeting, read, run};
+use crate::probe::{Node, client};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Checks {
@@ -24,41 +23,30 @@ pub enum Checks {
 }
 
 pub async fn checks(exec: &dyn Exec) -> Checks {
-    ask(exec).await.unwrap_or(Checks::Node(Node::Unreachable))
+    ask(exec).await.unwrap_or_else(Checks::from)
 }
 
-/// `None` when a command did not run or did not end in time.
-async fn ask(exec: &dyn Exec) -> Option<Checks> {
-    let account = run(exec, Command::new("id").arg("-un"), &[]).await?;
-    let Ok(account) = String::from_utf8(account.stdout) else {
-        return Some(Checks::NoAnswer);
-    };
-    let question = checks::Message::Checks { subject: Subject::user(account.trim_end_matches('\n')) };
-    let mut input = greeting()?;
+async fn ask(exec: &dyn Exec) -> Result<Checks, Failure> {
+    let question = checks::Message::Checks { subject: account(exec).await? };
     // `encode` refuses a name that is empty, too long or holds a control character.
-    let Ok(question) = checks::encode(&question) else {
-        return Some(Checks::NoAnswer);
-    };
-    input.extend(question);
-    input.push(b'\n');
-    let output = run(exec, bridge(), &input).await?;
-    match read(&output) {
-        Node::Ready { missing, .. } if missing.contains(&Part::Checks) => return Some(Checks::NotOffered),
-        Node::Ready { .. } => {}
-        node => return Some(Checks::Node(node)),
+    let question = checks::encode(&question).map_err(|_| Failure::NoAnswer)?;
+    let answer = client(exec).ask(Some(checks::CAPABILITY), &question).await?;
+    // `decode` holds the count and the texts to their bounds.
+    match checks::decode(&answer) {
+        Ok(checks::Message::ChecksReport { report }) => Ok(report.map_or(Checks::NotYet, Checks::Read)),
+        _ => Err(Failure::NoAnswer),
     }
-    // The Node's `hello` comes first. `decode` holds the count and the texts to their bounds.
-    let answer = output.stdout.split(|byte| *byte == b'\n').nth(1).unwrap_or_default();
-    if answer.len() > MAX_MESSAGE_BYTES {
-        return Some(Checks::NoAnswer);
+}
+
+impl From<Failure> for Checks {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Node(why) => Checks::Node(why.into()),
+            Failure::NotOffered => Checks::NotOffered,
+            Failure::Refused(code) => Checks::Refused(code),
+            Failure::NoAnswer => Checks::NoAnswer,
+        }
     }
-    Some(match checks::decode(answer) {
-        Ok(checks::Message::ChecksReport { report }) => report.map_or(Checks::NotYet, Checks::Read),
-        _ => match decode(answer) {
-            Ok(Message::Refused { code, .. }) => Checks::Refused(code),
-            _ => Checks::NoAnswer,
-        },
-    })
 }
 
 #[cfg(test)]

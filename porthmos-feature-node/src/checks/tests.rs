@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use porthmos_api::checks::{MAX_CHECKS, State};
 use porthmos_exec::{CommandOutput, FakeExec};
+use porthmos_ops::Subject;
 
 use super::*;
 

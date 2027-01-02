@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use porthmos_exec::FakeExec;
+use porthmos_exec::{CommandOutput, FakeExec};
 
 use super::*;
 
@@ -65,15 +65,7 @@ async fn a_node_that_refuses_or_cannot_silence_says_so() {
 
 #[test]
 fn only_the_confirmation_of_the_same_operation_counts() {
-    let output = |id: &str| CommandOutput {
-        stdout: format!(
-            "{}\n{{\"type\":\"check_silenced\",\"operation_id\":\"{id}\",\"revision\":2}}\n",
-            hello("silence")
-        )
-        .into(),
-        stderr: Vec::new(),
-        status: Some(0),
-    };
-    assert_eq!(confirmed(&output("a"), "a"), Ok(()));
-    assert_eq!(confirmed(&output("b"), "a"), Err(Failure::NoAnswer));
+    let answer = |id: &str| format!("{{\"type\":\"check_silenced\",\"operation_id\":\"{id}\",\"revision\":2}}");
+    assert_eq!(confirmed(answer("a").as_bytes(), "a"), Ok(()));
+    assert_eq!(confirmed(answer("b").as_bytes(), "a"), Err(Failure::NoAnswer));
 }

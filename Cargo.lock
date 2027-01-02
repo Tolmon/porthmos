@@ -5016,7 +5016,7 @@ dependencies = [
 [[package]]
 name = "porthmos-api"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "porthmos-error",
  "porthmos-ops",
@@ -5028,7 +5028,7 @@ dependencies = [
 [[package]]
 name = "porthmos-audit"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "chrono",
  "hmac 0.12.1",
@@ -5040,7 +5040,7 @@ dependencies = [
 [[package]]
 name = "porthmos-blueprint"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "porthmos-error",
  "porthmos-exec",
@@ -5075,13 +5075,25 @@ dependencies = [
 [[package]]
 name = "porthmos-ca"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "bcrypt-pbkdf",
  "blowfish",
  "ed25519-dalek",
  "ssh-key",
  "zeroize",
+]
+
+[[package]]
+name = "porthmos-client"
+version = "0.20.0"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
+dependencies = [
+ "async-trait",
+ "porthmos-api",
+ "porthmos-exec",
+ "porthmos-ops",
+ "tokio",
 ]
 
 [[package]]
@@ -5174,7 +5186,7 @@ dependencies = [
 [[package]]
 name = "porthmos-error"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "serde",
  "tracing",
@@ -5183,7 +5195,7 @@ dependencies = [
 [[package]]
 name = "porthmos-exec"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "async-trait",
  "porthmos-error",
@@ -5248,6 +5260,7 @@ version = "2026.5.0-dev.4"
 dependencies = [
  "chrono",
  "porthmos-api",
+ "porthmos-client",
  "porthmos-exec",
  "porthmos-kernel",
  "porthmos-monitor",
@@ -5503,7 +5516,7 @@ dependencies = [
 [[package]]
 name = "porthmos-manifest"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "porthmos-error",
  "porthmos-ops",
@@ -5516,7 +5529,7 @@ dependencies = [
 [[package]]
 name = "porthmos-monitor"
 version = "0.14.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "base64 0.22.1",
  "porthmos-error",
@@ -5525,7 +5538,7 @@ dependencies = [
 [[package]]
 name = "porthmos-ops"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "porthmos-error",
  "porthmos-shell-risk",
@@ -5568,7 +5581,7 @@ dependencies = [
 [[package]]
 name = "porthmos-redact"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "regex",
 ]
@@ -5655,7 +5668,7 @@ dependencies = [
 [[package]]
 name = "porthmos-shell-risk"
 version = "0.20.0"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 
 [[package]]
 name = "porthmos-ssh"
@@ -5765,7 +5778,7 @@ dependencies = [
 [[package]]
 name = "porthmos-update"
 version = "0.3.2"
-source = "git+https://github.com/Tolmon/porthmos-node?tag=shared-1#7675d79b869aa4b002dcdf3ed33d822bbbbad202"
+source = "git+https://github.com/Tolmon/porthmos-node?rev=2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7#2defe5dc919879a9d5f1c5356df8bbf0bc7afaa7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

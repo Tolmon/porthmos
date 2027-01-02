@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 chrono.workspace = true
 porthmos-api.workspace = true
+porthmos-client.workspace = true
 porthmos-exec.workspace = true
 porthmos-kernel.workspace = true
 porthmos-monitor.workspace = true
