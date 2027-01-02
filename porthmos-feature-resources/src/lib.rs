@@ -12,7 +12,7 @@ mod services;
 
 use porthmos_kernel::FeatureId;
 
-pub use drift::{Difference, compare, compare_ports, compare_routes};
+pub use drift::{Difference, compare, compare_certificates, compare_ports, compare_routes};
 pub use feature::ResourcesFeature;
 pub use list::{Container, MAX_CONTAINERS, Refusal};
 pub use owner::{app_owner, certificate_owner};

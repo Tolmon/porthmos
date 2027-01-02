@@ -5,7 +5,9 @@ use iced::widget::{Column, column, container, pick_list, row, text_input};
 use iced::{Element, Length, alignment};
 use porthmos_core::i18n::{self, label as tr};
 use porthmos_core::{AuditRecord, AuditStatus};
-use porthmos_feature_resources::{Container, Difference, Owner, Refusal, compare, compare_ports, compare_routes};
+use porthmos_feature_resources::{
+    Container, Difference, Owner, Refusal, compare, compare_certificates, compare_ports, compare_routes,
+};
 use porthmos_ui::spacing::{LG, MD, SM, XS};
 
 use super::search::{Search, Server};
@@ -100,6 +102,8 @@ pub fn difference(difference: &Difference) -> String {
             words("route_differs", &[("route", route), ("wanted", wanted), ("found", &name(found))])
         }
         Difference::RouteExtra { route } => words("route_extra", &[("route", &name(route))]),
+        Difference::CertificateMissing { route } => words("certificate_missing", &[("route", route)]),
+        Difference::CertificateExpired { route } => words("certificate_expired_route", &[("route", route)]),
     }
 }
 
@@ -165,10 +169,14 @@ fn drift<'a>(resources: &'a Resources, found: &[Container], palette: &Palette) -
                 return page.push(wrapped_label(word("choose"), palette.fg_dim)).into();
             };
             let mut skipped = Vec::new();
-            let ports = resources.inspected().and_then(|inspected| inspected.result.as_ref().ok());
-            match ports.and_then(|found| compare_ports(manifest, environment, host, &found.ports)) {
+            let read = resources.inspected().and_then(|inspected| inspected.result.as_ref().ok());
+            match read.and_then(|found| compare_ports(manifest, environment, host, &found.ports)) {
                 Some(more) => differences.extend(more),
                 None => skipped.push("ports_not_compared"),
+            }
+            match read.and_then(|found| compare_certificates(manifest, environment, host, &found.certificates)) {
+                Some(more) => differences.extend(more),
+                None => skipped.push("certificates_not_compared"),
             }
             let held = resources.routed().and_then(|routed| routed.found.as_ref()?.as_ref().ok());
             match held.and_then(|held| compare_routes(manifest, environment, host, held)) {

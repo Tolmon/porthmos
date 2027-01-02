@@ -1,8 +1,8 @@
-//! How the containers, ports and routes of one server differ from one environment of a manifest. A report only.
+//! How the containers, ports, routes and certificates of one server differ from one environment of a manifest. A report only.
 
 use porthmos_feature_node::Routes;
-use porthmos_feature_score::{Listener, Part, State};
-use porthmos_manifest::{Build, Manifest, Owner};
+use porthmos_feature_score::{Certificate, Expiry, Listener, Part, Reason, State};
+use porthmos_manifest::{Build, Manifest, Owner, Tls};
 use sha2::{Digest, Sha256};
 
 use crate::Container;
@@ -50,6 +50,14 @@ pub enum Difference {
     },
     /// The Node holds it for this environment; the manifest no longer puts it on this server.
     RouteExtra {
+        route: String,
+    },
+    /// The route asks for TLS; neither certbot's nor Caddy's store has a certificate under its name.
+    CertificateMissing {
+        route: String,
+    },
+    /// Every certificate stored under the route's name has expired.
+    CertificateExpired {
         route: String,
     },
 }
@@ -162,6 +170,34 @@ pub fn compare_routes(manifest: &Manifest, environment: &str, host: &str, held: 
         let wanted = declared.routes.iter().any(|(name, route)| key(name) == key(&one.host) && on_host(&route.app));
         if !wanted {
             differences.push(Difference::RouteExtra { route: one.host.clone() });
+        }
+    }
+    Some(differences)
+}
+
+/// The TLS routes to apps on `host` against the certificates stored under their names. A certificate a web server
+/// keeps elsewhere has no name to match by. `None` unless every store was read.
+pub fn compare_certificates(
+    manifest: &Manifest, environment: &str, host: &str, found: &Part<Certificate>,
+) -> Option<Vec<Difference>> {
+    let declared = manifest.environments.get(environment)?;
+    // `NoCertificates` is a whole read that found none.
+    if !matches!(found.state, State::Checked | State::Unknown(Reason::NoCertificates)) {
+        return None;
+    }
+    let mut differences = Vec::new();
+    for (name, route) in &declared.routes {
+        let here = declared.apps.get(&route.app).is_some_and(|app| app.hosts.iter().any(|on| on == host));
+        if !here || route.tls != Tls::Auto {
+            continue;
+        }
+        let certbot = format!("/etc/letsencrypt/live/{name}/cert.pem");
+        let caddy = format!("/{name}/{name}.crt");
+        let mut stored = found.items.iter().filter(|one| one.path == certbot || one.path.ends_with(&caddy)).peekable();
+        if stored.peek().is_none() {
+            differences.push(Difference::CertificateMissing { route: name.clone() });
+        } else if stored.all(|one| one.expiry == Expiry::Expired) {
+            differences.push(Difference::CertificateExpired { route: name.clone() });
         }
     }
     Some(differences)
