@@ -2,13 +2,12 @@
 //! Read only. The messages are read here: the pinned `porthmos-api` does not hold them yet. Of an app's environment
 //! only names are read, so an answer that carries values is no answer.
 
-use porthmos_api::{MAX_MESSAGE_BYTES, Message, decode};
-use porthmos_exec::{Command, Exec};
-use porthmos_ops::Subject;
+use porthmos_client::{Failure, Page, account};
+use porthmos_exec::Exec;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::probe::{Node, bridge, greeting, read, run};
+use crate::probe::{Node, client};
 
 /// What a Node advertises when it answers `apps`.
 const CAPABILITY: &str = "apps";
@@ -92,68 +91,37 @@ pub struct AppChange {
 }
 
 pub async fn apps(exec: &dyn Exec) -> Apps {
-    ask(exec).await.unwrap_or(Apps::Node(Node::Unreachable))
+    ask(exec).await.unwrap_or_else(Apps::from)
 }
 
-/// `None` when a command did not run or did not end in time.
-async fn ask(exec: &dyn Exec) -> Option<Apps> {
-    let subject = match account(exec).await? {
-        Ok(subject) => subject,
-        Err(failed) => return Some(failed),
-    };
-    let (mut entries, mut after) = (Vec::new(), Value::Null);
-    for _ in 0..MAX_PAGES {
+async fn ask(exec: &dyn Exec) -> Result<Apps, Failure> {
+    let subject = account(exec).await?;
+    let mut entries = Vec::new();
+    let question = |after: Option<Value>| {
         let mut question = json!({ "type": "apps", "subject": &subject });
-        if !after.is_null() {
+        if let Some(after) = after {
             question["after"] = after;
         }
-        let answer = match answer(exec, CAPABILITY, question.to_string().into_bytes()).await? {
-            Ok(answer) => answer,
-            Err(failed) => return Some(failed),
-        };
-        let Some((page, next)) = page(&answer) else {
-            return Some(Apps::NoAnswer);
-        };
-        entries.extend(page);
-        if next.is_null() {
-            return Some(Apps::Read { entries, truncated: false });
+        Some(question.to_string().into_bytes())
+    };
+    let read = |answer: &[u8]| {
+        let (found, next) = page(answer)?;
+        entries.extend(found);
+        Some(if next.is_null() { Page::Last } else { Page::More(next) })
+    };
+    let whole = client(exec).pages(Some(CAPABILITY), MAX_PAGES, question, read).await?;
+    Ok(Apps::Read { entries, truncated: !whole })
+}
+
+impl From<Failure> for Apps {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Node(why) => Apps::Node(why.into()),
+            Failure::NotOffered => Apps::NotOffered,
+            Failure::Refused(code) => Apps::Refused(code),
+            Failure::NoAnswer => Apps::NoAnswer,
         }
-        after = next;
     }
-    Some(Apps::Read { entries, truncated: true })
-}
-
-/// Who a question claims to be: the Node only answers for the account it sees on its socket.
-pub(crate) async fn account(exec: &dyn Exec) -> Option<Result<Subject, Apps>> {
-    let account = run(exec, Command::new("id").arg("-un"), &[]).await?;
-    let Ok(account) = String::from_utf8(account.stdout) else {
-        return Some(Err(Apps::NoAnswer));
-    };
-    Some(Ok(Subject::user(account.trim_end_matches('\n'))))
-}
-
-/// The line a Node that advertises `capability` answers `question` with, or why there is none (never `Apps::Read`).
-pub(crate) async fn answer(exec: &dyn Exec, capability: &str, question: Vec<u8>) -> Option<Result<Vec<u8>, Apps>> {
-    let mut input = greeting()?;
-    input.extend(question);
-    input.push(b'\n');
-    let output = run(exec, bridge(), &input).await?;
-    match read(&output) {
-        Node::Ready { .. } => {}
-        node => return Some(Err(Apps::Node(node))),
-    }
-    let mut lines = output.stdout.split(|byte| *byte == b'\n');
-    let hello = lines.next().and_then(|line| decode(line).ok());
-    if !matches!(hello, Some(Message::Hello(hello)) if hello.capabilities.iter().any(|one| one == capability)) {
-        return Some(Err(Apps::NotOffered));
-    }
-    let Some(answer) = lines.next().filter(|line| line.len() <= MAX_MESSAGE_BYTES) else {
-        return Some(Err(Apps::NoAnswer));
-    };
-    if let Ok(Message::Refused { code, .. }) = decode(answer) {
-        return Some(Err(Apps::Refused(code)));
-    }
-    Some(Ok(answer.to_vec()))
 }
 
 /// The entries of an `apps_page` and its `next`, which is `null` on the last.

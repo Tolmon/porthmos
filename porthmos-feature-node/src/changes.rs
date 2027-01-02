@@ -2,11 +2,12 @@
 //! it started (`events`). Read only, and both are messages a Node already answers.
 
 use porthmos_api::{EVENTS_CAPABILITY, MAX_EVENTS_PER_BATCH, Message, control, decode};
+use porthmos_client::{Failure, Page, account};
 use porthmos_exec::Exec;
 use serde::Deserialize;
 
-use crate::apps::{Apps, account, answer};
-use crate::probe::Node;
+use crate::apps::Apps;
+use crate::probe::client;
 
 /// The most pages asked for; what is past them is said to be left out.
 const MAX_PAGES: usize = 16;
@@ -64,66 +65,55 @@ fn add(found: &mut Vec<HeldRoute>, item: &control::Item) -> bool {
 
 /// The `Err` is why there is nothing, never `Apps::Read`.
 pub async fn routes(exec: &dyn Exec) -> Result<Routes, Apps> {
-    ask_routes(exec).await.unwrap_or(Err(Apps::Node(Node::Unreachable)))
+    ask_routes(exec).await.map_err(Apps::from)
 }
 
-async fn ask_routes(exec: &dyn Exec) -> Option<Result<Routes, Apps>> {
-    let subject = match account(exec).await? {
-        Ok(subject) => subject,
-        Err(failed) => return Some(Err(failed)),
-    };
-    let (mut found, mut after, mut first, mut whole) = (Vec::new(), None, None, true);
-    for _ in 0..MAX_PAGES {
-        let question = control::encode(&control::Message::Control { subject: subject.clone(), after }).ok()?;
-        let line = match answer(exec, control::CAPABILITY, question).await? {
-            Ok(line) => line,
-            Err(failed) => return Some(Err(failed)),
-        };
-        let Ok(control::Message::ControlPage { revision, items, next }) = control::decode(&line) else {
-            return Some(Err(Apps::NoAnswer));
+async fn ask_routes(exec: &dyn Exec) -> Result<Routes, Failure> {
+    let subject = account(exec).await?;
+    let (mut found, mut first, mut whole) = (Vec::new(), None, true);
+    let question = |after| control::encode(&control::Message::Control { subject: subject.clone(), after }).ok();
+    let read = |line: &[u8]| {
+        let Ok(control::Message::ControlPage { revision, items, next }) = control::decode(line) else {
+            return None;
         };
         // Pages of two revisions are not one list.
         whole &= *first.get_or_insert(revision) == revision;
         for item in &items {
             whole &= add(&mut found, item);
         }
-        if next.is_none() {
-            return Some(Ok(Routes { routes: found, complete: whole }));
-        }
-        after = next;
-    }
-    Some(Ok(Routes { routes: found, complete: false }))
+        Some(next.map_or(Page::Last, Page::More))
+    };
+    let all = client(exec).pages(Some(control::CAPABILITY), MAX_PAGES, question, read).await?;
+    Ok(Routes { routes: found, complete: all && whole })
 }
 
 /// As [`routes`]. A Node with nothing to tell answers after a few seconds.
 pub async fn events(exec: &dyn Exec) -> Result<Announced, Apps> {
-    ask_events(exec).await.unwrap_or(Err(Apps::Node(Node::Unreachable)))
+    ask_events(exec).await.map_err(Apps::from)
 }
 
-async fn ask_events(exec: &dyn Exec) -> Option<Result<Announced, Apps>> {
-    let subject = match account(exec).await? {
-        Ok(subject) => subject,
-        Err(failed) => return Some(Err(failed)),
+async fn ask_events(exec: &dyn Exec) -> Result<Announced, Failure> {
+    let subject = account(exec).await?;
+    let mut events = Vec::new();
+    let question = |cursor: Option<(String, u64)>| {
+        let (boot, after) = cursor.unzip();
+        porthmos_api::encode(&Message::Events { subject: subject.clone(), boot, after }).ok()
     };
-    let (mut events, mut boot, mut after) = (Vec::new(), None, None);
-    for _ in 0..MAX_PAGES {
-        let question = Message::Events { subject: subject.clone(), boot, after };
-        let line = match answer(exec, EVENTS_CAPABILITY, porthmos_api::encode(&question).ok()?).await? {
-            Ok(line) => line,
-            Err(failed) => return Some(Err(failed)),
-        };
-        let Ok(Message::EventBatch { boot: now, next, lost, events: batch }) = decode(&line) else {
-            return Some(Err(Apps::NoAnswer));
+    let read = |line: &[u8]| {
+        let Ok(Message::EventBatch { boot, next, lost, events: batch }) = decode(line) else {
+            return None;
         };
         // Asking again after a short batch would only wait for something new.
         let last = batch.len() < MAX_EVENTS_PER_BATCH;
         events.extend(batch);
-        if last || lost {
-            return Some(Ok(Announced { events, complete: !lost }));
-        }
-        (boot, after) = (Some(now), Some(next));
-    }
-    Some(Ok(Announced { events, complete: false }))
+        Some(match (lost, last) {
+            (true, _) => Page::Cut,
+            (false, true) => Page::Last,
+            (false, false) => Page::More((boot, next)),
+        })
+    };
+    let complete = client(exec).pages(Some(EVENTS_CAPABILITY), MAX_PAGES, question, read).await?;
+    Ok(Announced { events, complete })
 }
 
 #[cfg(test)]

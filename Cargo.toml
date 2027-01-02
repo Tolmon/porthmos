@@ -53,21 +53,22 @@ porthmos-lfs = { path = "crates/libs/lfs", version = "0.9" }
 porthmos-ssh = { path = "crates/libs/ssh", version = "0.21" }
 porthmos-term = { path = "crates/libs/term", version = "0.2" }
 porthmos-ui = { path = "crates/libs/ui", version = "0.3" }
-porthmos-monitor = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1" }
+porthmos-monitor = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
 porthmos-highlight = { path = "porthmos-highlight" }
 porthmos-keys = { path = "crates/libs/keys", version = "0.21" }
 porthmos-tunnel = { path = "crates/libs/tunnel", version = "0.21" }
-porthmos-update = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1" }
-porthmos-audit = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1" }
-porthmos-redact = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1" }
-porthmos-ops = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1" }
-porthmos-error = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1", version = "0.20.0" }
-porthmos-exec = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1", version = "0.20.0" }
-porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1" }
-porthmos-manifest = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1" }
-porthmos-ca = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1" }
+porthmos-update = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
+porthmos-audit = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
+porthmos-redact = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
+porthmos-ops = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
+porthmos-error = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2", version = "0.20.0" }
+porthmos-exec = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2", version = "0.20.0" }
+porthmos-blueprint = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
+porthmos-manifest = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
+porthmos-ca = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
+porthmos-client = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
 porthmos-feature-kubernetes = { path = "porthmos-feature-kubernetes" }
-porthmos-api = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-1" }
+porthmos-api = { git = "https://github.com/Tolmon/porthmos-node", tag = "shared-2" }
 porthmos-feature-score = { path = "porthmos-feature-score" }
 porthmos-feature-hetzner = { path = "porthmos-feature-hetzner" }
 porthmos-feature-node = { path = "porthmos-feature-node" }

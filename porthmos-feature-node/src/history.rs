@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 
 use porthmos_api::metrics::{self, ContainerState, Sample};
-use porthmos_api::{MAX_MESSAGE_BYTES, Message, decode};
+use porthmos_client::{Failure, Page};
 use porthmos_exec::{Command, Exec};
 use porthmos_ops::Subject;
 use serde_json::Value;
 
-use crate::probe::{bridge, greeting, run};
+use crate::probe::{client, run};
 
 /// The most pages asked for one range, and containers kept, whatever the Node sends.
 const MAX_PAGES: usize = 24;
@@ -113,28 +113,20 @@ async fn ask(exec: &dyn Exec, range: Range) -> Option<History> {
     let to = seconds.checked_mul(1000)?;
     let from = to.saturating_sub(range.length());
     let mut figures = Figures { from, to, ..Figures::default() };
-    let mut next = from;
-    for _ in 0..MAX_PAGES {
+    let question = |after: Option<u64>| {
         let question = metrics::Message::Metrics {
             subject: Subject::user(account.as_str()),
-            from: next,
+            from: after.unwrap_or(from),
             to,
             step: Some(range.step()),
         };
-        let mut input = greeting()?;
-        input.extend(metrics::encode(&question).ok()?);
-        input.push(b'\n');
-        let output = run(exec, bridge(), &input).await?;
-        let answer = output.stdout.split(|byte| *byte == b'\n').nth(1)?;
-        if answer.len() > MAX_MESSAGE_BYTES {
-            return None;
-        }
+        metrics::encode(&question).ok()
+    };
+    let mut next = from;
+    let read = |answer: &[u8]| {
         // `decode` holds the counts and names to their bounds, and the samples to rising order.
         let Ok(metrics::Message::MetricsPage { samples, next: more }) = metrics::decode(answer) else {
-            return match decode(answer) {
-                Ok(Message::Refused { code, .. }) => Some(History::Refused(code)),
-                _ => None,
-            };
+            return None;
         };
         // shortcut: the pinned porthmos-api drops the container rates, so they are read from the JSON beside it;
         // read them from `ContainerState` once the pin reaches 0.18.0.
@@ -147,15 +139,24 @@ async fn ask(exec: &dyn Exec, range: Range) -> Option<History> {
                 add(&mut figures, sample, &raw["samples"][index]["containers"]);
             }
         }
-        match more {
-            None => return Some(History::Read(figures)),
+        Some(match more {
+            None => Page::Last,
             // A cursor that does not move would ask for the same page again.
-            Some(more) if more > next => next = more,
-            Some(_) => break,
+            Some(more) if more > next => {
+                next = more;
+                Page::More(more)
+            }
+            Some(_) => Page::Cut,
+        })
+    };
+    match client(exec).pages(None, MAX_PAGES, question, read).await {
+        Ok(whole) => {
+            figures.partial |= !whole;
+            Some(History::Read(figures))
         }
+        Err(Failure::Refused(code)) => Some(History::Refused(code)),
+        Err(_) => None,
     }
-    figures.partial = true;
-    Some(History::Read(figures))
 }
 
 /// `raw` is the sample's container list as sent, in the same order.

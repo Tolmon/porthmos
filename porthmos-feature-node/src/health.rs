@@ -5,12 +5,12 @@
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use porthmos_api::discovery::{self, Report};
-use porthmos_api::{MAX_MESSAGE_BYTES, processes};
+use porthmos_api::processes;
 use porthmos_exec::{Command, Exec};
 use porthmos_monitor::{Cpu, Disk, Host, Interface, Load, Memory, Process, Snapshot, hides_or_reorders_text};
 use porthmos_ops::Subject;
 
-use crate::probe::{Node, Part, bridge, greeting, read, run};
+use crate::probe::{client, run};
 
 /// The Node reads every five seconds: an older reading than this, by the server's clock, is not shown as current.
 const MAX_AGE_SECONDS: u64 = 20;
@@ -59,15 +59,11 @@ async fn ask(exec: &dyn Exec) -> Option<(Snapshot, Duration)> {
 
 /// The lines the Node answers `question` with, after its `hello`.
 async fn answered(exec: &dyn Exec, question: Vec<u8>) -> Option<Vec<Vec<u8>>> {
-    let mut input = greeting()?;
-    input.extend(question);
-    input.push(b'\n');
-    let output = run(exec, bridge(), &input).await?;
-    if !matches!(read(&output), Node::Ready { missing, .. } if !missing.contains(&Part::Discovery)) {
+    let reply = client(exec).exchange(&question).await?;
+    if !reply.hello().is_ok_and(|hello| hello.capabilities.iter().any(|one| one == discovery::CAPABILITY)) {
         return None;
     }
-    let lines = output.stdout.split(|byte| *byte == b'\n').skip(1).filter(|line| !line.is_empty());
-    lines.map(|line| (line.len() <= MAX_MESSAGE_BYTES).then(|| line.to_vec())).collect()
+    Some(reply.answers()?.into_iter().map(<[u8]>::to_vec).collect())
 }
 
 /// The whole list and when it was read. A viewer is refused it, and an old Node does not know the question.
