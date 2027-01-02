@@ -12,7 +12,7 @@ unsound = "all"
 # A yanked version was withdrawn by its author and `cargo update` moves off it.
 yanked = "deny"
 ignore = [
-    { id = "RUSTSEC-2026-0253", reason = "Fixed in lru 0.18.2; 0.16 is held by iced 0.14 (cryoglyph). Needs a key whose Drop panics inside a glyph cache. Review by 2027-03-15." },
+    { id = "RUSTSEC-2026-0253", reason = "Fixed in lru 0.18.2; 0.16 is held by iced 0.14 (cryoglyph) and dav-server (porthmos-webdav's test server). Needs a key whose Drop panics inside a glyph cache. Review by 2027-03-15." },
     { id = "RUSTSEC-2024-0429", reason = "glib 0.18 comes from the gtk3 stack of the drag crate. Porthmos does not use VariantStrIter. Review by 2027-03-15." },
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, not known vulnerable. Replacing it with jiff or time is its own change. Review by 2027-03-15." },
 ]
@@ -43,13 +43,4 @@ deny = ["openssl", "openssl-sys", "native-tls"]
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = [
-    "https://github.com/Tolmon/porthmos-access",
-    "https://github.com/Tolmon/porthmos-common",
-    "https://github.com/Tolmon/porthmos-monitor",
-    "https://github.com/Tolmon/porthmos-term",
-    "https://github.com/Tolmon/porthmos-ui",
-    "https://github.com/Tolmon/porthmos-vfs",
-    # The updater moves to its own repository; unused until then.
-    "https://github.com/Tolmon/porthmos-update",
-]
+allow-git = ["https://github.com/Tolmon/porthmos-node"]

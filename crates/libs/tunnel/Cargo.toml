@@ -1,11 +1,11 @@
 [package]
 name = "porthmos-tunnel"
 description = "Local, remote and dynamic (SOCKS) port forwarding over an existing connection"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-rust-version.workspace = true
+version = "0.21.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.89"
 readme = "README.md"
 keywords = ["ssh", "tunnel", "port-forwarding", "socks", "proxy"]
 categories = ["network-programming", "asynchronous"]

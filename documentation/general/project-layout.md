@@ -1,23 +1,32 @@
 # Project layout
 
-The repository is a Cargo workspace:
+The repository is a Cargo workspace. The app's crates are at the root. The
+libraries under `crates/libs/` are licensed MIT or Apache-2.0, not PolyForm, and
+use no crate of the app:
 
-- `porthmos-vfs` — from the `porthmos-vfs` repository by tag; `scripts/link-vfs.sh` links a local checkout. The virtual filesystem contract every protocol
+- `crates/libs/`: `vfs`, `lfs`, `protocol`, `tls`, `ftp`, `webdav`, `s3`,
+  `ssh`, `sftp`, `scp`, `keys`, `tunnel`, `term`, `ui`, and `harness`, which runs
+  the sample blueprint against a container.
+
+Crates shared with the Node come from the `porthmos-node` repository, all from
+one commit or `shared-N` tag; CI fails when a newer tag exists.
+`scripts/link-shared.sh` links a local checkout.
+
+
+- `porthmos-vfs` — the virtual filesystem contract every protocol
   implements (`FileSystem`) and the shared file types.
-- `porthmos-lfs` — from the same repository. The local file system as a `FileSystem`.
+- `porthmos-lfs` — the local file system as a `FileSystem`.
 - `porthmos-ssh` — SSH connections (including hops through `ProxyJump`
   bastion hosts and connections through HTTP, SOCKS or command proxies), host
   keys, `~/.ssh/config` discovery and the `ssh` terminal hand-off, shared by the
-  SFTP and SCP protocols. Lives in the `porthmos-access` repository with `porthmos-tunnel` and `porthmos-keys`, used by tag; `scripts/link-access.sh` links a local checkout.
+  SFTP and SCP protocols.
 - `porthmos-protocol` — the connection model: `Protocol`, the fields it asks
   for, its prompts, and what connecting gives (the file system and, where the
-  server takes commands, an `Exec` from `porthmos-common`). From the
-  `porthmos-vfs` repository; its bridge to SSH is the `protocol` feature of
-  `porthmos-ssh`.
+  server takes commands, an `Exec` from `porthmos-exec`). Its bridge to SSH is
+  the `protocol` feature of `porthmos-ssh`.
 - `porthmos-tls`, `porthmos-ftp`, `porthmos-webdav`, `porthmos-s3` — certificate
-  trust and the protocols that need no SSH, from the `porthmos-vfs` repository.
-- `porthmos-sftp`, `porthmos-scp` — SFTP, and SCP for SSH servers without SFTP,
-  from the `porthmos-access` repository.
+  trust and the protocols that need no SSH.
+- `porthmos-sftp`, `porthmos-scp` — SFTP, and SCP for SSH servers without SFTP.
 - `porthmos-core` — the UI-free engine: connections, listings, transfers,
   sync, folder comparison, editing, search, history, profiles, bookmarks,
   settings and import of connections from other programs. A frontend drives
@@ -76,26 +85,22 @@ The repository is a Cargo workspace:
 - `porthmos-provider` — the model services the agent can talk to.
 - `porthmos-broker` — the tools the agent may use, the permission modes and the
   command checks. Everything the agent does on a server goes through it.
-- `porthmos-redact` — removes secrets from text and keeps secret files out. Lives in the `porthmos-common` repository, used by tag.
-- `porthmos-audit` — the hash-chained audit log. Also from `porthmos-common`; `scripts/link-common.sh` links a local checkout.
+- `porthmos-redact` — removes secrets from text and keeps secret files out. Shared with the Node.
+- `porthmos-audit` — the hash-chained audit log. Shared with the Node.
 - `porthmos-monitor` — builds the monitoring, service, port, log and Docker
-  commands and reads their output. It runs nothing itself. Lives in the
-  `porthmos-monitor` repository, used by tag; `scripts/link-monitor.sh` links a
-  local checkout.
-- `porthmos-term` — the terminal emulator behind the terminals in the window. Lives in the `porthmos-term` repository, used by tag; `scripts/link-term.sh` links a local checkout.
-- `porthmos-tunnel` — port forwarding, from `porthmos-access`.
-- `porthmos-keys` — SSH key generation, import and `authorized_keys`, from `porthmos-access`.
+  commands and reads their output. It runs nothing itself. Shared with the Node.
+- `porthmos-term` — the terminal emulator behind the terminals in the window.
+- `porthmos-tunnel` — port forwarding.
+- `porthmos-keys` — SSH key generation, import and `authorized_keys`.
 - `porthmos-highlight` — syntax colouring for file previews.
 - `porthmos-ui` — the design tokens of the window: colours, type scale, spacing
-  and corner radii, and the bundled IBM Plex fonts. Lives in the `porthmos-ui`
-  repository, used by tag; `scripts/link-ui.sh` links a local checkout.
+  and corner radii, and the bundled IBM Plex fonts.
 - `porthmos-gui` — the window interface, built as the `porthmos-gui`
   binary. It drives the `porthmos-core` engine.
 - `porthmos-update` — the release manifest, signatures and digests shared by
   the release tool and the updater. It and `porthmos-release`, the tool that
-  packages, signs and verifies release assets, live in the `porthmos-update`
-  repository, used by tag; `scripts/link-update.sh` links a local checkout and
-  `scripts/release/porthmos-release.sh` runs the tool from the pinned tag.
+  packages, signs and verifies release assets, are shared with the Node;
+  `scripts/release/porthmos-release.sh` runs the tool from the pinned commit.
 
 Besides the crates:
 

@@ -57,6 +57,6 @@ font. `set_mono_fonts` picks other monospace fonts for terminals and code; it ca
 
 ## License
 
-The code is licensed under either of [Apache License, Version 2.0](https://github.com/Tolmon/porthmos-ui/blob/main/porthmos-ui/LICENSE-APACHE) or [MIT license](https://github.com/Tolmon/porthmos-ui/blob/main/porthmos-ui/LICENSE-MIT) at your option. Versions released earlier under MIT alone stay MIT; the dual licence covers new versions.
+The code is licensed under either of [Apache License, Version 2.0](https://github.com/Tolmon/porthmos/blob/development/crates/libs/ui/LICENSE-APACHE) or [MIT license](https://github.com/Tolmon/porthmos/blob/development/crates/libs/ui/LICENSE-MIT) at your option. Versions released earlier under MIT alone stay MIT; the dual licence covers new versions.
 The bundled IBM Plex fonts are under the SIL Open Font License 1.1,
-see [fonts/OFL.txt](https://github.com/Tolmon/porthmos-ui/blob/main/porthmos-ui/fonts/OFL.txt).
+see [fonts/OFL.txt](https://github.com/Tolmon/porthmos/blob/development/crates/libs/ui/fonts/OFL.txt).

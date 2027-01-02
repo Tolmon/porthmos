@@ -4,11 +4,11 @@ description = "Headless terminal emulator, input encoding and sessions for any G
 readme = "README.md"
 keywords = ["terminal", "emulator", "pty", "ansi", "vt100"]
 categories = ["command-line-interface", "gui"]
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-rust-version.workspace = true
+version = "0.2.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.89"
 
 [features]
 default = ["local"]

@@ -1,11 +1,11 @@
 [package]
 name = "porthmos-protocol"
 description = "The connection model: a protocol, the fields it asks for, its prompts and what connecting gives"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-rust-version.workspace = true
+version = "0.9.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.89"
 readme = "README.md"
 keywords = ["remote", "protocol", "connection", "prompt", "vfs"]
 categories = ["network-programming", "asynchronous"]

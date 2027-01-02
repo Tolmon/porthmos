@@ -15,7 +15,7 @@ spec.validate()?;
 
 `RunningTunnel::start(&spec, forwarder)` runs it on the current Tokio runtime, `stats()` reads the counters and `stop()` closes it.
 
-[`examples/russh_forward.rs`](https://github.com/Tolmon/porthmos-access/blob/main/porthmos-tunnel/examples/russh_forward.rs) implements `PortForwarder` on a [`russh`](https://crates.io/crates/russh) connection and runs a local tunnel.
+[`examples/russh_forward.rs`](https://github.com/Tolmon/porthmos/blob/development/crates/libs/tunnel/examples/russh_forward.rs) implements `PortForwarder` on a [`russh`](https://crates.io/crates/russh) connection and runs a local tunnel.
 
 ## Security notes
 

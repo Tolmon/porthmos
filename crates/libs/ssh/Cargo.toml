@@ -1,11 +1,11 @@
 [package]
 name = "porthmos-ssh"
 description = "SSH connections over russh with jump hosts, proxies, known_hosts checks and ssh_config"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-rust-version.workspace = true
+version = "0.21.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.89"
 readme = "README.md"
 keywords = ["ssh", "russh", "proxy", "jump-host", "known-hosts"]
 categories = ["network-programming", "asynchronous"]
@@ -33,6 +33,7 @@ tempfile = { workspace = true, optional = true }
 libc.workspace = true
 
 [dev-dependencies]
+porthmos-monitor.workspace = true
 async-trait.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "process"] }

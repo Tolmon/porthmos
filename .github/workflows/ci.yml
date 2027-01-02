@@ -67,19 +67,24 @@ jobs:
           forbid_dependency porthmos-core russh --no-default-features
           forbid_dependency porthmos-core onig --target all
           forbid_dependency porthmos-gui onig --target all
+          forbid_dependency porthmos-term russh
       - name: No local link committed
         run: |
           if [ -n "$(git ls-files '.cargo/local*.toml')" ] || grep -rn '^\[patch' Cargo.toml .cargo/config.toml; then
-            echo "the local porthmos-common link must not be committed"
+            echo "the local porthmos-node link must not be committed"
             exit 1
           fi
+      - name: Shared crates are at the latest shared tag
+        run: |
+          bash scripts/test-shared-tag.sh
+          bash scripts/check-shared-tag.sh
       - name: Installer
         run: |
           shellcheck scripts/install/*.sh
           bash scripts/install/test.sh
       - name: Release scripts
         run: |
-          shellcheck scripts/release/*.sh
+          shellcheck scripts/release/*.sh scripts/*.sh
           bash scripts/release/test.sh
 
   test:
@@ -95,6 +100,44 @@ jobs:
       - run: cargo test --workspace
       - run: cargo test -p porthmos-core --no-default-features
       - run: cargo test -p porthmos-connections --no-default-features
+      # the libraries without their default features: no local shells, no bundled fonts
+      - run: cargo test -p porthmos-term -p porthmos-ui --no-default-features
+
+  blueprint:
+    # The sample blueprint, twice, on a throwaway Debian container over SSH.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
+      - run: cargo run --locked -p porthmos-harness
+
+  msrv:
+    # The oldest Rust the libraries in crates/libs support (their `rust-version`).
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.89
+      - uses: dtolnay/rust-toolchain@1.90
+      # These cargos cannot read the optional includes in there, and they only serve local links.
+      - run: rm .cargo/config.toml
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/development' }}
+      # porthmos-s3's test server (s3s) needs a newer Rust, so only its library is checked.
+      - run: >
+          cargo +1.89 check --locked --all-targets --all-features
+          -p porthmos-vfs -p porthmos-lfs -p porthmos-protocol -p porthmos-tls -p porthmos-ftp -p porthmos-webdav
+          -p porthmos-ssh -p porthmos-sftp -p porthmos-scp -p porthmos-keys -p porthmos-tunnel -p porthmos-term
+          -p porthmos-harness
+      - run: cargo +1.89 check --locked -p porthmos-s3
+      - run: cargo +1.90 check --locked --all-targets -p porthmos-ui
 
   windows-lint:
     needs: changes
@@ -244,7 +287,7 @@ jobs:
   ci:
     # The one check to require. A skipped job passes; a failed or cancelled one does not.
     if: always()
-    needs: [changes, lint, test, windows-lint, windows, windows-package, linux-packages, macos]
+    needs: [changes, lint, test, blueprint, msrv, windows-lint, windows, windows-package, linux-packages, macos]
     runs-on: ubuntu-latest
     steps:
       # Only success or skipped pass: a job no runner picked up reports neither failure nor cancelled.

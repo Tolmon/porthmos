@@ -74,7 +74,8 @@ Use [Conventional Commits](https://www.conventionalcommits.org/):
 ## License
 
 Porthmos is source-available, not open source, under the
-[PolyForm Noncommercial License 1.0.0](LICENSE).
+[PolyForm Noncommercial License 1.0.0](LICENSE). The libraries under
+`crates/libs/` are licensed MIT or Apache-2.0.
 
 By submitting a contribution you confirm that you have the right to submit it,
 and you grant Smyrnis Giannis a perpetual, worldwide, royalty-free, irrevocable

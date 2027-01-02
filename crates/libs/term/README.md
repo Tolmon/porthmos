@@ -21,7 +21,7 @@ assert_eq!(terminal.snapshot().row_text(0), "hello world");
 
 `Terminal::feed` returns the bytes the terminal wants to send back (answers to queries) and the events it saw. Send the replies to the program yourself, or use `TerminalSession`, which does it for you. A session needs a Tokio runtime.
 
-More in [`examples/`](https://github.com/Tolmon/porthmos-term/tree/main/porthmos-term/examples): `render_text` draws a snapshot as text, `local_shell` drives a shell.
+More in [`examples/`](https://github.com/Tolmon/porthmos/tree/development/crates/libs/term/examples): `render_text` draws a snapshot as text, `local_shell` drives a shell.
 
 ## Features
 

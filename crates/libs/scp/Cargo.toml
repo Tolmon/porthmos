@@ -1,11 +1,11 @@
 [package]
 name = "porthmos-scp"
 description = "SCP as a porthmos-vfs file system, for SSH servers without SFTP"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-rust-version.workspace = true
+version = "0.21.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.89"
 readme = "README.md"
 keywords = ["scp", "ssh", "vfs", "async", "remote"]
 categories = ["network-programming", "filesystem", "asynchronous"]

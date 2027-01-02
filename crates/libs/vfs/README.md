@@ -11,7 +11,7 @@ It is built for interactive remote browsing:
 
 `VfsPath` is a `/`-separated path that does not depend on the operating system. The `testing` feature adds fake backends for your own tests.
 
-The local disk backend is [porthmos-lfs](https://github.com/Tolmon/porthmos-vfs/tree/main/porthmos-lfs).
+The local disk backend is [porthmos-lfs](https://github.com/Tolmon/porthmos/tree/development/crates/libs/lfs).
 
 ## Minimum Rust version
 

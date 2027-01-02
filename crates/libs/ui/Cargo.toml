@@ -1,11 +1,11 @@
 [package]
 name = "porthmos-ui"
 description = "A dense desktop theme and widget kit for iced: colour roles, spacing, page templates and page states"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true
-rust-version.workspace = true
+version = "0.3.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Tolmon/porthmos"
+rust-version = "1.90"
 readme = "README.md"
 keywords = ["iced", "gui", "theme", "widgets", "design-system"]
 categories = ["gui"]
