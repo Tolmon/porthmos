@@ -1,0 +1,24 @@
+[package]
+name = "porthmos-ui"
+description = "A dense desktop theme and widget kit for iced: colour roles, spacing, page templates and page states"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["iced", "gui", "theme", "widgets", "design-system"]
+categories = ["gui"]
+
+[features]
+default = ["fonts"]
+# Embeds the IBM Plex font files (about 1.3 MB) and provides `fonts()`.
+fonts = []
+
+[dependencies]
+iced = { workspace = true, features = ["advanced", "svg", "canvas"] }
+unicode-width.workspace = true
+
+[[example]]
+name = "gallery"
+required-features = ["fonts"]
